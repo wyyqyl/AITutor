@@ -19,7 +19,7 @@ from alembic.command import upgrade
 from alembic.config import Config
 from conftest import FakeClock, FakeIdentity
 from fastapi.testclient import TestClient
-from PIL import Image
+from PIL import Image, ImageDraw
 from pypdf import PdfWriter
 from sqlalchemy import create_engine, text
 from test_identity import key
@@ -1166,18 +1166,35 @@ def test_attachment_repairs_cover_all_missing_formats_after_two_batch_timeouts(w
     assert peak == 2 and active == 0
 
 
-def test_dictation_reads_original_files_and_merges_only_valid_words(world, monkeypatch):
+@pytest.mark.parametrize("mime", ["application/pdf", "image/jpeg"])
+def test_dictation_reads_original_files_and_merges_only_valid_words(world, monkeypatch, mime):
     client, identity, (uid, _) = world
     parent = identity.credential(uid)
     alias = "Synthetic dictation pupil"
     _, _, child, *_ = enrolled_child(client, identity, parent, alias)
     route = EvaluationRoute("https://provider.example.invalid/v1", "openai/test-model", "fake-key")
     client.app.state.practice_draft_provider = LiteLLMDraftProvider(route)
-    pdf = b64encode(reference_pdf()).decode()
+    sentences = [
+        "On Monday, Mia planted beans in the garden.",
+        "She couldn't wait to see them grow!",
+    ]
+    if mime == "image/jpeg":
+        image = Image.new("RGB", (360, 120), "white")
+        ImageDraw.Draw(image).multiline_text(
+            (10, 10),
+            "On Monday, Mia planted beans\nin the garden. She couldn't wait\nto see them grow!",
+            fill="black",
+        )
+        buffer = BytesIO()
+        image.save(buffer, "JPEG")
+        original = buffer.getvalue()
+    else:
+        original = reference_pdf()
+    encoded = b64encode(original).decode()
     payload = {
         "subject": "english",
         "words": ["Apple", "Pear"],
-        "attachments": [{"mime": "application/pdf", "data": pdf}],
+        "attachments": [{"mime": mime, "data": encoded}],
         "references_are_non_personal": True,
     }
     path = "/api/v1/tasks/dictation/read-words"
@@ -1185,12 +1202,22 @@ def test_dictation_reads_original_files_and_merges_only_valid_words(world, monke
 
     async def reply(request):
         wire = json.loads(request.content)
-        user = wire["messages"][1]["content"]
+        system, message = wire["messages"]
+        user = message["content"]
         sent.append(user)
         assert json.loads(user[0]["text"]) == {"language": "english"}
-        assert user[1]["file"]["file_data"] == f"data:application/pdf;base64,{pdf}"
+        inline = f"data:{mime};base64,{encoded}"
+        if mime == "image/jpeg":
+            assert user[1]["image_url"]["url"] == inline
+            assert "join lines that belong to the same sentence" in system["content"]
+            assert "one sentence per entry" in system["content"]
+            assert "160 characters" in system["content"]
+            recognized = sentences
+        else:
+            assert user[1]["file"]["file_data"] == inline
+            recognized = ["banana", "green apple"]
         assert "Pear" not in json.dumps(user)
-        answer = json.dumps({"words": ["apple", "banana", "green apple", alias, "word#"]})
+        answer = json.dumps({"words": ["apple", *recognized, alias, "word#"]})
         return httpx.Response(
             200,
             json={
@@ -1216,7 +1243,8 @@ def test_dictation_reads_original_files_and_merges_only_valid_words(world, monke
     assert not sent
     result = client.post(path, headers=parent, json=payload)
     assert result.status_code == 200, result.text
-    assert result.json() == {"words": ["Apple", "Pear", "banana", "green apple"]}
+    expected = sentences if mime == "image/jpeg" else ["banana", "green apple"]
+    assert result.json() == {"words": ["Apple", "Pear", *expected]}
     assert len(sent) == 1 and client.get("/api/v1/tasks", headers=parent).json() == []
 
 
