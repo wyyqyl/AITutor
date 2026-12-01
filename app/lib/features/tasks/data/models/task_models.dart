@@ -4,6 +4,14 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 part 'task_models.freezed.dart';
 part 'task_models.g.dart';
 
+typedef RevisionSeed = ({
+  String subject,
+  String prompt,
+  String difficulty,
+  String? original,
+  String? format,
+});
+
 @Freezed(toStringOverride: false)
 abstract class HouseholdTask with _$HouseholdTask {
   const HouseholdTask._();
@@ -53,6 +61,7 @@ abstract class AudioIssue with _$AudioIssue {
 abstract class TaskDraft with _$TaskDraft {
   const factory TaskDraft({
     required String prompt,
+    @JsonKey(includeIfNull: false) String? avoidQuestion,
     required String language,
     required String subject,
     required int grade,

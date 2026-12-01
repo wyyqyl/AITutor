@@ -1734,6 +1734,8 @@ def test_practice_feedback_replays_only_for_the_submitted_assignment(world):
                     "choices": ["Finch", "Cat", "Crow"],
                     "targets": ["Bird", "Mammal"],
                     "correct_choices": [0, 1, 0],
+                    "hint": "Think about how each animal moves.",
+                    "more_hints": ["Look for animals with feathers."],
                     "explanation": "Finches and crows are birds.",
                 }
             ],
@@ -1753,9 +1755,16 @@ def test_practice_feedback_replays_only_for_the_submitted_assignment(world):
     opened = client.post(play, headers=profile, json=position).json()
     assert "feedback" not in str(opened) and "Finches and crows" not in str(opened)
     attempt = f"{root}/exercises/{opened['exercise']['id']}/attempts"
+    hint = attempt.removesuffix("/attempts") + "/hint"
+    assert client.post(hint, headers=key(profile)).json()["has_more"] is True
+    assert client.post(hint + "?level=2", headers=key(profile)).json() == {
+        "text": "Look for animals with feathers."
+    }
+    assert client.post(hint + "?level=3", headers=key(profile)).status_code == 404
     headers, response = key(profile), {"response": "t0,t0,t0"}
     graded = client.post(attempt, headers=headers, json=response).json()
     assert graded["outcome"] == "incorrect"
+    assert graded["attempt_kind"] == "assisted"
     assert graded["feedback"] == {
         "correct_response": "t0,t1,t0",
         "explanation": "Finches and crows are birds.",

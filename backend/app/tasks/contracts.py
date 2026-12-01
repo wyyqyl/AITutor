@@ -129,6 +129,7 @@ class LibraryTask(TaskView):
 
 class AIDraft(practice.Input):
     prompt: practice.Brief
+    avoid_question: practice.Prompt | None = None
     language: practice.ExerciseLanguage = "en"
     subject: practice.Subject
     grade: practice.Grade

@@ -1568,6 +1568,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(session.repository.evidenceGroup, 'skill:addition-id');
     expect(find.text('Add two-digit numbers'), findsOneWidget);
+    await tester.tap(find.text('Create similar exercises'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'Create new examples that practise this skill: Add two-digit numbers.',
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('Child Progress charts handle periods with no answers', (

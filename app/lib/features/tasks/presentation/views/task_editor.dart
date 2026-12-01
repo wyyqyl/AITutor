@@ -232,6 +232,11 @@ class _TaskEditorState extends State<TaskEditor> {
             for (final question in _questions)
               question.copyWith(
                 hint: question.hint == '' ? null : question.hint,
+                moreHints: (question.hint ?? '').trim().isEmpty
+                    ? []
+                    : question.moreHints
+                          .where((hint) => hint.trim().isNotEmpty)
+                          .toList(),
                 explanation: question.explanation == ''
                     ? null
                     : question.explanation,

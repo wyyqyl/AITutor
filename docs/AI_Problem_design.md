@@ -1261,6 +1261,7 @@ Prefer static JSON fixtures and mocked provider responses for routine automated 
 - Question number navigation is available in the editor and the numbered practice and exam players. The player autosaves edits and restores them on reopening. Timed papers include saved review flags, explicit submission with an unanswered-question summary, and separate retakes of the assigned version. The server blocks Tutor while a timed paper is active and grades complete saved drafts when it closes. A parent can edit choices and keys together. The parent drafting route sends original images and PDFs with the prompt. [Attachments](DEPLOYMENT.md#parent-reference-attachments)
 
 - The parent editor supports named sections, paper and section instructions, and separate printable question papers and answer keys. Timed papers can be answered as a whole paper or one question at a time. Printed dictation uses the answer key as the examiner’s script.
+- Parents can start targeted revision from Progress, the mistake notebook or a supported Tutor history topic. Skill recommendations use fresh independent evidence and are editable in the exercise creator. Practice questions can offer up to three progressively specific hints.
 
 The next design work includes reusable worksheet links, bilingual wording, scoped child generation and the advanced multimedia renderers. Curriculum mapping and live semantic grading quality need their own validation evidence.
 

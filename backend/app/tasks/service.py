@@ -334,9 +334,13 @@ async def draft_aliases(db, household, body, attachments):
         text("SELECT alias FROM children WHERE household_id=:household"), {"household": household}
     )
     names = list(aliases)
-    if not rules.brief_allowed(body.prompt, names, allow_references=bool(attachments)) or any(
-        mime == "text/plain" and not rules.brief_allowed(data.decode("utf-8-sig"), names)
-        for mime, data in attachments
+    if (
+        (body.avoid_question and not rules.brief_allowed(body.avoid_question, names))
+        or not rules.brief_allowed(body.prompt, names, allow_references=bool(attachments))
+        or any(
+            mime == "text/plain" and not rules.brief_allowed(data.decode("utf-8-sig"), names)
+            for mime, data in attachments
+        )
     ):
         raise Failure.PRACTICE_BRIEF_PRIVATE.error()
     return names

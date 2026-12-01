@@ -186,6 +186,35 @@ class QuestionFields extends StatelessWidget {
                     limit: 250,
                     optional: true,
                   ),
+                if (item.hint != null && !paper) ...[
+                  for (final (index, hint) in item.moreHints.indexed)
+                    _text(
+                      context,
+                      c.exerciseNextHint,
+                      hint,
+                      (value) {
+                        final hints = [...item.moreHints]..[index] = value;
+                        change(item.copyWith(moreHints: hints));
+                      },
+                      limit: 250,
+                      optional: true,
+                    ),
+                  if (item.moreHints.length < 2)
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: TextButton.icon(
+                        onPressed: busy
+                            ? null
+                            : () => change(
+                                item.copyWith(
+                                  moreHints: [...item.moreHints, ''],
+                                ),
+                              ),
+                        icon: const Icon(Icons.add),
+                        label: Text(c.exerciseAddHint),
+                      ),
+                    ),
+                ],
                 if (parts > 1 &&
                     const {
                       'multiple_choice',
@@ -226,6 +255,15 @@ class QuestionFields extends StatelessWidget {
                     optional: true,
                   ),
               ],
+            ),
+          ),
+        if (!paper && !dictation && item.hint == null)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              icon: const Icon(Icons.lightbulb_outline),
+              label: Text(c.exerciseAddHint),
+              onPressed: busy ? null : () => change(item.copyWith(hint: '')),
             ),
           ),
       ],

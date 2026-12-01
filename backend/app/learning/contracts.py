@@ -136,6 +136,7 @@ class ExerciseView(BaseModel):
 
 class HintView(BaseModel):
     text: str
+    has_more: bool = Field(default=False, exclude_if=lambda value: not value)
 
 
 class AttemptSubmit(BaseModel):
@@ -208,6 +209,10 @@ class EvidenceEntry(AttemptView):
     item_version: int
     correction_reason: str | None
     max_marks: int | None = None
+    primary_skill: str | None = None
+    review_attempts: int = 0
+    last_reviewed_at: datetime | None = None
+    next_review_at: datetime | None = None
 
 
 class ReviewItemView(ItemView):

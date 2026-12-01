@@ -102,6 +102,9 @@ class QuestionDraft(Input):
         Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=250)]
         | None
     ) = None
+    more_hints: list[
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=250)]
+    ] = Field(default_factory=list, max_length=2)
     explanation: Answer | None = None
     rubric: list[Choice] = Field(default_factory=list, max_length=5)
     rubric_marks: list[Annotated[StrictInt, Field(ge=1, le=10)]] = Field(
@@ -134,6 +137,8 @@ class QuestionDraft(Input):
             and format not in ("fill_blank", "short_answer", "error_correction")
             or self.blank_answers
             and format != "fill_blank"
+            or self.more_hints
+            and not self.hint
             or self.rubric_marks
             and (len(self.rubric_marks) != len(self.rubric) or sum(self.rubric_marks) != self.marks)
             or self.partial_credit

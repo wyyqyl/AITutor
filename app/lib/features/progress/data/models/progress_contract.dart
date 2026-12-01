@@ -48,6 +48,10 @@ abstract class EvidenceEntry with _$EvidenceEntry {
     List<RubricFeedback>? aiCriteria,
     num? earnedMarks,
     int? maxMarks,
+    String? primarySkill,
+    @Default(0) int reviewAttempts,
+    DateTime? lastReviewedAt,
+    DateTime? nextReviewAt,
     ChoiceFeedback? feedback,
     @JsonKey(name: 'attempt_kind') required String kind,
     required bool fresh,
@@ -198,6 +202,7 @@ abstract class DailyAccuracy with _$DailyAccuracy {
 
 @freezed
 abstract class SkillActivity with _$SkillActivity {
+  const SkillActivity._();
   const factory SkillActivity({
     required String skillId,
     required String subject,
@@ -207,6 +212,18 @@ abstract class SkillActivity with _$SkillActivity {
   }) = _SkillActivity;
   factory SkillActivity.fromJson(Map<String, dynamic> json) =>
       _$SkillActivityFromJson(json);
+
+  int? get masteryEstimate => independent < 5
+      ? null
+      : ((correct + 2) * 100 / (independent + 4)).round();
+
+  String get suggestedDifficulty {
+    final estimate = masteryEstimate;
+    if (estimate == null) return 'mixed';
+    if (estimate <= 55) return 'easy';
+    if (estimate >= 82) return 'hard';
+    return 'medium';
+  }
 }
 
 @freezed

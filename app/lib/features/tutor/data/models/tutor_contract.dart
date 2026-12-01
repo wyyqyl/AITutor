@@ -57,6 +57,7 @@ abstract class TutorHistoryEntry with _$TutorHistoryEntry {
   const factory TutorHistoryEntry({
     required DateTime date,
     required String subject,
+    String? topic,
     String? response,
     required LessonFeedback feedback,
   }) = _TutorHistoryEntry;

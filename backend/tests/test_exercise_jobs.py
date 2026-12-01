@@ -16,6 +16,39 @@ from app.tasks.exercise_drafts import generate
 from app.tutor.external import EvaluationError, EvaluationRoute
 
 
+def test_similar_question_generation_replaces_the_source_question():
+    source = "How many sides does a triangle have?"
+    fresh = "How many sides does a pentagon have?"
+
+    class Model:
+        async def generate(self, context):
+            assert source in context.previous_questions
+            return GeneratedSet.model_validate(
+                {
+                    "title": "Polygon sides",
+                    "questions": [
+                        {
+                            "format": "numeric_answer",
+                            "prompt": fresh if context.replacement else source,
+                            "answer": "5" if context.replacement else "3",
+                        }
+                    ]
+                }
+            )
+
+    body = dto.AIDraft(
+        prompt="Practise counting polygon sides.",
+        subject="math",
+        grade=4,
+        counts={"numeric_answer": 1},
+        avoid_question=source,
+    )
+    result = asyncio.run(
+        generate(body, Model(), asyncio.Semaphore(1), request_id="synthetic-revision")
+    )
+    assert not result.missing and result.draft.questions[0].prompt == fresh
+
+
 def test_draft_repair_gets_schema_feedback_without_logging_invalid_field_names(monkeypatch, caplog):
     model = LiteLLMDraftProvider(
         EvaluationRoute("https://gateway.example.invalid/v1", "openai/test", "synthetic-key")

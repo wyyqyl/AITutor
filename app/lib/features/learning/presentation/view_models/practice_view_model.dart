@@ -47,6 +47,8 @@ abstract class PracticeViewState with _$PracticeViewState {
     @Default('') String input,
     String? selection,
     String? hint,
+    @Default(0) int hintLevel,
+    @Default(false) bool moreHints,
     String? pendingAnswer,
     @Default(PracticeResponseMode.typed) PracticeResponseMode pendingMode,
     PracticeVoice? voice,
@@ -75,6 +77,8 @@ abstract class PracticeViewState with _$PracticeViewState {
 typedef _AnswerDraft = ({
   bool paper,
   String? hint,
+  int hintLevel,
+  bool moreHints,
   String? pending,
   PracticeResponseMode mode,
 });
@@ -109,6 +113,8 @@ class PracticeViewModel extends _$PracticeViewModel {
       _drafts[id] = (
         paper: before.paper,
         hint: before.hint,
+        hintLevel: before.hintLevel,
+        moreHints: before.moreHints,
         pending: before.pendingAnswer,
         mode: before.pendingMode,
       );
@@ -152,6 +158,8 @@ class PracticeViewModel extends _$PracticeViewModel {
             : null,
         paper: answer?.responseMode == 'paper' || (draft?.paper ?? false),
         hint: draft?.hint,
+        hintLevel: draft?.hintLevel ?? 0,
+        moreHints: draft?.moreHints ?? false,
         pendingAnswer: draft?.pending,
         pendingMode: draft?.mode ?? PracticeResponseMode.typed,
       );
@@ -322,10 +330,17 @@ class PracticeViewModel extends _$PracticeViewModel {
     }
   }
 
-  Future<void> hint(String exercise, String hintLanguage) => _action(
-    (repo) => repo.practiceHint(child, exercise, hintLanguage),
-    (hint) => state = state.copyWith(hint: hint),
-  );
+  Future<void> hint(String exercise, String hintLanguage) {
+    final level = state.hintLevel + 1;
+    return _action(
+      (repo) => repo.practiceHint(child, exercise, hintLanguage, level),
+      (hint) => state = state.copyWith(
+        hint: hint.text,
+        hintLevel: level,
+        moreHints: hint.hasMore,
+      ),
+    );
+  }
 
   Future<void> solution(String exercise, String language) => _action(
     (repo) => repo.practiceSolution(child, exercise, language),

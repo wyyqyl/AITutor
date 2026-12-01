@@ -7,6 +7,7 @@ import 'package:ai_tutor/core/session/identity_session.dart';
 
 import 'package:ai_tutor/features/learning/data/models/practice_contract.dart';
 import 'package:ai_tutor/features/tutor/data/models/tutor_contract.dart';
+import 'package:ai_tutor/features/tasks/data/models/task_models.dart';
 
 import '../view_models/tutor_chat_view_model.dart';
 
@@ -48,6 +49,23 @@ class TutorHistory extends ConsumerWidget {
                           Text(
                             '${local.formatShortDate(entry.time)} · ${local.formatTimeOfDay(TimeOfDay.fromDateTime(entry.time))}',
                           ),
+                          if (entry.topic case final topic?)
+                            IconButton(
+                              tooltip: c.progressCreateRevision,
+                              icon: const Icon(Icons.auto_awesome_outlined),
+                              onPressed: () {
+                                final RevisionSeed seed = (
+                                  subject: entry.subject,
+                                  prompt: c.progressPracticeSkill(
+                                    c.tutorTopicName(topic),
+                                  ),
+                                  difficulty: 'mixed',
+                                  original: null,
+                                  format: null,
+                                );
+                                Navigator.pop(context, seed);
+                              },
+                            ),
                         ],
                       ),
                       if (entry.response case final value?)

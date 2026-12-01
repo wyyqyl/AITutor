@@ -6,6 +6,7 @@ import 'package:ai_tutor/core/ui/stat_card.dart';
 import 'package:ai_tutor/features/auth/presentation/views/identity_components.dart';
 import 'package:ai_tutor/core/navigation/workspace_screen.dart';
 import 'package:ai_tutor/features/tasks/presentation/views/parent_tasks.dart';
+import 'package:ai_tutor/features/tasks/data/models/task_models.dart';
 import 'package:ai_tutor/features/tasks/presentation/view_models/task_view_models.dart';
 import 'package:go_router/go_router.dart';
 import 'package:ai_tutor/features/tutor/presentation/views/tutor_history.dart';
@@ -30,11 +31,13 @@ class ProgressOverview extends HookConsumerWidget {
     required this.child,
     this.parent = false,
     this.initialPeriod = ReportPeriod.today,
+    this.grade,
   });
   final IdentitySession session;
   final String child;
   final bool parent;
   final ReportPeriod initialPeriod;
+  final int? grade;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -71,6 +74,8 @@ class ProgressOverview extends HookConsumerWidget {
               'subject': subject,
               if (skill != null) 'task': 'skill:${skill.skillId}',
               'title': ?skill?.label,
+              'difficulty': ?skill?.suggestedDifficulty,
+              if (grade != null) 'grade': '$grade',
               'period': period.value.name,
               'date': ?date,
             },
@@ -302,6 +307,7 @@ class ProgressOverview extends HookConsumerWidget {
                         child: child,
                         parent: true,
                         detail: 'answers',
+                        grade: grade,
                         period: period.value,
                         date: date,
                       ),
@@ -341,7 +347,14 @@ class ProgressOverview extends HookConsumerWidget {
                               _DetailCard(
                                 title: skill.label,
                                 subtitle: Text(
-                                  subjectLabel(context, skill.subject),
+                                  [
+                                    subjectLabel(context, skill.subject),
+                                    if (skill.masteryEstimate
+                                        case final estimate?)
+                                      c.progressMasteryEstimate(estimate)
+                                    else
+                                      c.progressMasteryInsufficient,
+                                  ].join(' · '),
                                 ),
                                 trailing:
                                     '${skill.correct} / ${skill.independent}',
@@ -371,11 +384,26 @@ class ProgressOverview extends HookConsumerWidget {
                           ],
                           _DetailCard(
                             title: c.tutorHistory,
-                            open: () => showSelectableSheet<void>(
-                              context: context,
-                              builder: (_) =>
-                                  TutorHistory(session: session, child: child),
-                            ),
+                            open: () async {
+                              final revision =
+                                  await showSelectableSheet<RevisionSeed>(
+                                    context: context,
+                                    builder: (_) => TutorHistory(
+                                      session: session,
+                                      child: child,
+                                    ),
+                                  );
+                              if (revision == null || !context.mounted) return;
+                              context.push(
+                                Uri(
+                                  path: WorkspaceScreen.exercise.path,
+                                  queryParameters: {
+                                    if (grade != null) 'grade': '$grade',
+                                  },
+                                ).toString(),
+                                extra: revision,
+                              );
+                            },
                           ),
                         ],
                       ),

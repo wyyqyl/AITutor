@@ -6,6 +6,7 @@ import 'package:ai_tutor/features/progress/data/repositories/progress_repository
 import 'package:ai_tutor/core/session/identity_session.dart';
 import 'package:ai_tutor/core/ui/question_navigator.dart';
 import 'package:ai_tutor/features/learning/data/models/practice_contract.dart';
+import 'package:ai_tutor/features/learning/data/models/learning_dto.dart';
 import 'package:ai_tutor/features/learning/presentation/views/practice_layout.dart';
 import 'package:ai_tutor/features/learning/presentation/views/practice_player.dart';
 import 'package:ai_tutor/core/ui/design.dart';
@@ -233,13 +234,14 @@ class _PracticeRepository implements LearningRepository, ProgressRepository {
   }
 
   @override
-  Future<String> practiceHint(
+  Future<HintDto> practiceHint(
     String child,
     String exercise,
     String language,
+    int level,
   ) async {
     relevantHint = true;
-    return 'Find a common denominator.';
+    return const HintDto(text: 'Find a common denominator.');
   }
 
   @override

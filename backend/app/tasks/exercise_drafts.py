@@ -114,6 +114,7 @@ async def generate(
     accepted = list(previous.questions) if previous else []
     passages = list(previous.passages) if previous else []
     title = previous.title if previous else None
+    avoid_question = getattr(body, "avoid_question", None)
     seen = {("dictation", rules.comparison_key(word)) for word in body.words}
     seen.update(rules.question_identity(question) for question in accepted)
     used = Counter(question.format for question in accepted)
@@ -121,7 +122,7 @@ async def generate(
 
     def request(batch, replacement):
         # Only model-authored items go back to the provider for duplicate avoidance.
-        previous = tuple(
+        previous = ((avoid_question,) if avoid_question else ()) + tuple(
             (q.prompt or q.answer or str(q.calculation.operands))[:200] for q in accepted
         )
         return ask(
@@ -171,7 +172,7 @@ async def generate(
             question = (
                 item
                 if body.guidance
-                else item.model_copy(update={"hint": None, "explanation": None})
+                else item.model_copy(update={"hint": None, "more_hints": [], "explanation": None})
             )
             question = question.model_copy(
                 update=distinct_labels(
@@ -212,6 +213,11 @@ async def generate(
                     shared = source.model_copy(update={"id": f"passage_{len(passages) + 1}"})
                     passages.append(shared)
                 question = question.model_copy(update={"passage_id": shared.id})
+            if avoid_question and rules.comparison_key(
+                rules.question_view(question).prompt
+            ) == rules.comparison_key(avoid_question):
+                rejected["repeated_source_question"] += 1
+                continue
             seen.add(identity)
             accepted.append(question)
             pending[kind] -= 1

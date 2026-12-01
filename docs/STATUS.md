@@ -26,6 +26,7 @@ AI Tutor is a self-hosted family learning app. It uses one Flutter client for we
 
 ## Local verification
 
+- Progress includes a mistake notebook with previous and next review information. Parents can open a new exercise draft from a mistake, a skill or a supported Tutor history topic. Skill suggestions use fresh independent answers and display an estimate after five graded answers. Targeted tests covered authoring from a skill, rejecting repeat questions, hint progression and assisted-answer recording.
 - Multi-blank answers support accepted variants per blank. Parents can opt into equal or weighted partial credit and define criterion marks for written answers. AI rubric feedback remains provisional until parent review. Targeted tests verified fractional scores, mark bounds, rubric feedback, correction history, and exam redaction.
 - The exercise editor adds paper and section instructions. Timed papers can be answered one question at a time or as a whole paper. Parents can export separate question and answer PDFs. Targeted Flutter, PDF and PostgreSQL tests checked answer-key separation, shared passages, marks and drafts across views.
 - The question player saves edits to the child's exercise and restores them on reopening. Timed papers grade the latest complete saved drafts on submission or expiry. Targeted Flutter and disposable PostgreSQL checks covered restoration, cross-child isolation, expired writes and idempotent scoring.

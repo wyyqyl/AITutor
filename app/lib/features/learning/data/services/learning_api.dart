@@ -108,6 +108,7 @@ abstract class LearningApi {
     @Path() String child,
     @Path() String exercise,
     @Query('language') String language,
+    @Query('level') int level,
     @Header('Idempotency-Key') String key,
   );
 

@@ -94,7 +94,8 @@ abstract class ExamCommand with _$ExamCommand {
 
 @Freezed(toStringOverride: false)
 abstract class HintDto with _$HintDto {
-  const factory HintDto({required String text}) = _HintDto;
+  const factory HintDto({required String text, @Default(false) bool hasMore}) =
+      _HintDto;
   factory HintDto.fromJson(Map<String, dynamic> json) =>
       _$HintDtoFromJson(json);
 }

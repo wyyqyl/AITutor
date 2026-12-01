@@ -50,6 +50,7 @@ abstract class PracticeQuestionDraft with _$PracticeQuestionDraft {
     @Default([]) List<String> variants,
     @Default([]) List<List<String>> blankAnswers,
     String? hint,
+    @Default([]) List<String> moreHints,
     String? explanation,
     @Default([]) List<String> rubric,
     @Default([]) List<int> rubricMarks,

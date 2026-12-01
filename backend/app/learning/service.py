@@ -793,6 +793,7 @@ class LearningService:
         child_id: UUID,
         exercise_id: UUID,
         language: dto.PracticeLanguage = "en",
+        level: int = 1,
     ) -> dto.HintView:
         async with self.engine.begin() as connection:
             params = {
@@ -803,6 +804,12 @@ class LearningService:
             if not exercise["hint"] or await exam_for_item(
                 connection, params, exercise["item_version_id"]
             ):
+                raise Failure.NOT_FOUND.error()
+            hints = [
+                (exercise["hint_zh"] if language == "zh-HK" else None) or exercise["hint"],
+                *exercise["details"].get("more_hints", []),
+            ]
+            if level > len(hints):
                 raise Failure.NOT_FOUND.error()
             if (
                 exercise["source_kind"] == "authored"
@@ -828,8 +835,7 @@ class LearningService:
                     """),
                     {**params, "now": self.clock.now()},
                 )
-            translated = exercise["hint_zh"] if language == "zh-HK" else None
-            return dto.HintView(text=translated or exercise["hint"])
+            return dto.HintView(text=hints[level - 1], has_more=level < len(hints))
 
     async def solution(
         self, actor: Actor, child_id: UUID, exercise_id: UUID, language: dto.PracticeLanguage
@@ -1232,6 +1238,8 @@ class LearningService:
                 SELECT a.*, e.dictation_round, {EFFECTIVE_OUTCOME} AS effective_outcome,
                     {memory.effective_marks("task_group.marks")} AS effective_marks,
                     task_group.marks AS max_marks,ai.criteria AS ai_criteria,
+                    skill.label AS primary_skill, recall.review_attempts, recall.last_reviewed_at,
+                    cards.due_at AS next_review_at,
                     CASE WHEN revision.revision IS NULL THEN ai.outcome END AS ai_suggestion,
                     COALESCE(revision.revision,0) AS revision, revision.reason AS correction_reason,
                     v.version AS item_version,v.source_reference,v.subject,
@@ -1252,6 +1260,15 @@ class LearningService:
                     WHERE pi.item_version_id=v.id AND p.household_id=a.household_id AND p.child_id=a.child_id
                     LIMIT 1
                 ) task_group ON true
+                LEFT JOIN exercise_skills skill ON skill.id=task_group.primary_skill_id AND skill.household_id=a.household_id
+                LEFT JOIN review_cards cards ON (cards.household_id,cards.child_id,cards.item_version_id)
+                    =(a.household_id,a.child_id,a.item_version_id)
+                LEFT JOIN LATERAL (
+                    SELECT count(*) AS review_attempts,max(recalled.submitted_at) AS last_reviewed_at
+                    FROM learning_exercises re JOIN learning_attempts recalled ON recalled.exercise_id=re.id
+                    WHERE (re.household_id,re.child_id,re.item_version_id)=(a.household_id,a.child_id,a.item_version_id)
+                      AND re.review_due_at IS NOT NULL
+                ) recall ON true
                 LEFT JOIN subject_practice_items s ON s.item_version_id=v.id
                 LEFT JOIN math_items m ON m.item_version_id=v.id
                 LEFT JOIN tutor_bank b ON b.item_version_id=v.id

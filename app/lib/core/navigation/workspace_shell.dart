@@ -21,6 +21,7 @@ import 'package:ai_tutor/features/tutor/presentation/views/tutor_chat_page.dart'
 import 'package:ai_tutor/features/tutor/presentation/views/tutor_chat_history.dart';
 import 'package:ai_tutor/features/tutor/presentation/view_models/tutor_chat_view_model.dart';
 import 'package:ai_tutor/core/ui/design.dart';
+import 'package:ai_tutor/features/tasks/data/models/task_models.dart';
 import 'package:ai_tutor/core/ui/workspace_content.dart';
 
 import 'workspace_actions.dart';
@@ -395,6 +396,11 @@ class WorkspacePage extends StatelessWidget {
         detail: query['kind'],
         task: query['task'],
         subject: subject,
+        grade: int.tryParse(query['grade'] ?? ''),
+        practiceSkill: query['task']?.startsWith('skill:') == true
+            ? query['title']
+            : null,
+        practiceDifficulty: query['difficulty'],
         period: ReportPeriod.values.asNameMap()[query['period']],
         date: query['date'],
       );
@@ -420,12 +426,14 @@ class WorkspacePage extends StatelessWidget {
       return TaskLibrary(session: identity);
     }
     if (screen == WorkspaceScreen.exercise) {
+      final seed = GoRouterState.of(context).extra;
       return ExerciseAuthorPage(
-        key: ValueKey(query['id']),
+        key: ValueKey((query['id'], seed)),
         session: identity,
         exitGuard: exerciseGuard!,
         exerciseId: query['id'],
         suggestedGrade: int.tryParse(query['grade'] ?? ''),
+        revision: seed is RevisionSeed ? seed : null,
       );
     }
     final child = identity.actor?.childId;

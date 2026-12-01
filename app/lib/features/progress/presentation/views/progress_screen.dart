@@ -19,6 +19,7 @@ import 'package:ai_tutor/features/learning/presentation/views/practice_answers.d
 import 'package:ai_tutor/features/learning/presentation/views/practice_question_view.dart';
 import 'package:ai_tutor/features/learning/data/models/practice_contract.dart';
 import 'package:ai_tutor/features/progress/data/models/progress_contract.dart';
+import 'package:ai_tutor/features/tasks/data/models/task_models.dart';
 
 String _outcome(BuildContext context, PracticeOutcome value) => switch (value) {
   PracticeOutcome.correct => context.copy.correct,
@@ -77,6 +78,7 @@ class FamilyProgress extends StatelessWidget {
       key: ValueKey((selected.id, initialPeriod)),
       session: session,
       child: selected.id,
+      grade: selected.grade,
       parent: true,
       initialPeriod: initialPeriod,
     ),
@@ -97,6 +99,7 @@ String progressDetailTitle(BuildContext context, Map<String, String> query) =>
             : subjectLabel(context, query['subject']!),
       'usage' => context.copy.focusToday,
       'task' => query['title'] ?? context.copy.progressEvidence,
+      'mistakes' => context.copy.progressMistakes,
       _ => context.copy.exerciseProgress,
     };
 
@@ -199,12 +202,17 @@ class ChildProgress extends HookConsumerWidget {
     this.subject,
     this.period,
     this.date,
+    this.grade,
+    this.practiceSkill,
+    this.practiceDifficulty,
   });
   final IdentitySession session;
   final String child;
   final bool parent;
   final String? detail, task, subject, date;
   final ReportPeriod? period;
+  final int? grade;
+  final String? practiceSkill, practiceDifficulty;
 
   void _go(BuildContext context, String kind, {String? task, String? title}) =>
       context.push(
@@ -217,6 +225,7 @@ class ChildProgress extends HookConsumerWidget {
             'period': ?period?.name,
             'date': ?date,
             'title': ?title,
+            if (grade != null) 'grade': '$grade',
           },
         ).toString(),
       );
@@ -226,19 +235,31 @@ class ChildProgress extends HookConsumerWidget {
     EvidenceEntry entry,
     ChildProgressViewModel model,
   ) async {
-    final saved = await showSelectableSheet<bool>(
+    final saved = await showSelectableSheet<Object>(
       context: context,
       maxWidth: 720,
       builder: (_) =>
           _EvidenceDialog(entry: entry, session: session, child: child),
     );
     if (!context.mounted) return;
-    if (saved != null) model.refresh();
+    if (saved is RevisionSeed) {
+      _revise(context, saved);
+      return;
+    }
+    if (saved is bool) model.refresh();
     if (saved == true) {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(context.copy.progressSaved)));
     }
   }
+
+  void _revise(BuildContext context, RevisionSeed seed) => context.push(
+    Uri(
+      path: WorkspaceScreen.exercise.path,
+      queryParameters: {if (grade != null) 'grade': '$grade'},
+    ).toString(),
+    extra: seed,
+  );
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -257,7 +278,7 @@ class ChildProgress extends HookConsumerWidget {
           subject: subject,
           period: period,
           date: date,
-          outcome: outcome,
+          outcome: detail == 'mistakes' ? PracticeOutcome.incorrect : outcome,
         );
     final all = ref.watch(providerFor(null)).value?.evidence.firstOrNull;
     final count = (
@@ -293,6 +314,31 @@ class ChildProgress extends HookConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: detail == 'accuracy' ? 12 : 8,
               children: [
+                if (parent && detail == 'answers')
+                  Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: TextButton.icon(
+                      onPressed: () => _go(context, 'mistakes'),
+                      icon: const Icon(Icons.history_edu_outlined),
+                      label: Text(c.progressMistakes),
+                    ),
+                  ),
+                if (practiceSkill case final skill?
+                    when parent && subject != null)
+                  Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: TextButton.icon(
+                      onPressed: () => _revise(context, (
+                        subject: subject!,
+                        prompt: c.progressPracticeSkill(skill),
+                        difficulty: practiceDifficulty ?? 'mixed',
+                        original: null,
+                        format: null,
+                      )),
+                      icon: const Icon(Icons.auto_awesome_outlined),
+                      label: Text(c.progressCreateRevision),
+                    ),
+                  ),
                 if (detail == 'answers') ...[
                   for (final group in groups.entries)
                     Panel(
@@ -555,6 +601,17 @@ class _EvidenceDialogState extends ConsumerState<_EvidenceDialog> {
                 '${copy.progressRevision(e.revision)} · $reason',
                 style: context.type.bodySmall,
               ),
+            if (e.primarySkill case final skill?) MetadataBadge(skill),
+            if (e.lastReviewedAt case final last?)
+              Text(
+                '${copy.progressReviewCount(e.reviewAttempts)} · ${_answeredAt(context, last.toLocal())}',
+                style: context.type.bodySmall,
+              ),
+            if (e.nextReviewAt case final next?)
+              Text(
+                copy.progressNextReview(_answeredAt(context, next.toLocal())),
+                style: context.type.bodySmall,
+              ),
             if (_editing) ...[
               const Divider(height: 1),
               DropdownButtonFormField<PracticeOutcome>(
@@ -611,6 +668,37 @@ class _EvidenceDialogState extends ConsumerState<_EvidenceDialog> {
         ),
       ),
       actions: [
+        if (!_editing &&
+            (e.outcome == PracticeOutcome.incorrect ||
+                e.outcome == PracticeOutcome.partial))
+          TextButton.icon(
+            icon: const Icon(Icons.auto_awesome_outlined),
+            onPressed: busy
+                ? null
+                : () {
+                    final original = e.question.split('\n\n').last;
+                    final example = original.runes
+                        .take(360)
+                        .map(String.fromCharCode)
+                        .join();
+                    final RevisionSeed seed = (
+                      subject: e.subject,
+                      prompt: e.primarySkill == null
+                          ? copy.progressPracticeQuestion(example)
+                          : copy.progressPracticeSkill(e.primarySkill!),
+                      original:
+                          e.item.format == AnswerFormat.dictation ||
+                              original.length > 500 ||
+                              original.length < 4
+                          ? null
+                          : original,
+                      difficulty: 'easy',
+                      format: e.item.typeCode,
+                    );
+                    Navigator.pop(context, seed);
+                  },
+            label: Text(copy.progressCreateRevision),
+          ),
         TextButton(
           onPressed: busy
               ? null

@@ -453,12 +453,12 @@ class PracticePlayer extends HookConsumerWidget {
       if (exercise != null &&
           !inExam &&
           question.hasHint &&
-          view.hint == null &&
+          (view.hint == null || view.moreHints) &&
           editable)
         TextButton.icon(
           onPressed: () => model.hint(exercise, language),
           icon: const Icon(Icons.lightbulb_outline),
-          label: Text(c.hint),
+          label: Text(view.hint == null ? c.hint : c.exerciseNextHint),
         ),
       if (dictation && !inExam && editable)
         TextButton(

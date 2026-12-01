@@ -136,8 +136,9 @@ async def hint(
     service: Learning,
     key: RequestKey,
     language: dto.PracticeLanguage = "en",
+    level: Annotated[int, Query(ge=1, le=3)] = 1,
 ) -> dto.HintView:
-    return await service.hint(actor, child_id, exercise_id, language)
+    return await service.hint(actor, child_id, exercise_id, language, level)
 
 
 @router.post(

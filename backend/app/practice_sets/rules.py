@@ -216,16 +216,18 @@ def validate_question(question, subject, grade, excerpts=()):
             question.answer or "",
             quote or "",
             question.hint or "",
+            *question.more_hints,
             question.explanation or "",
         )
     ):
         raise ValueError("Question contains an instruction or unsafe text.")
     if question.hint and question.format not in ("dictation", "long_answer"):
         correct = question_view(question).answer
-        if ANSWER_LABEL.search(question.hint) or _mentions(
-            comparison_key(question.hint), comparison_key(correct)
-        ):
-            raise AnswerRevealed("A hint gives away the answer.")
+        for hint in (question.hint, *question.more_hints):
+            if ANSWER_LABEL.search(hint) or _mentions(
+                comparison_key(hint), comparison_key(correct)
+            ):
+                raise AnswerRevealed("A hint gives away the answer.")
     if (quote is not None and not any(quote in excerpt for excerpt in excerpts)) or (
         excerpts and subject != "math" and quote is None
     ):

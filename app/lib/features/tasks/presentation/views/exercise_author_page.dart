@@ -34,12 +34,14 @@ class ExerciseAuthorPage extends ConsumerWidget {
     required this.exitGuard,
     this.exerciseId,
     this.suggestedGrade,
+    this.revision,
   });
 
   final IdentitySession session;
   final ExerciseExitGuard exitGuard;
   final String? exerciseId;
   final int? suggestedGrade;
+  final RevisionSeed? revision;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -65,6 +67,7 @@ class ExerciseAuthorPage extends ConsumerWidget {
           context.go(WorkspaceScreen.tasks.path);
         },
         grade: (suggestedGrade ?? 4).clamp(1, 6),
+        revision: revision,
       );
     }
     final library = householdTasksProvider(session);
@@ -170,6 +173,7 @@ class _CreateExercise extends ConsumerStatefulWidget {
     required this.onSaved,
     required this.onQueued,
     required this.grade,
+    this.revision,
   });
   final TaskCommands commands;
   final MaterialFilePicker picker;
@@ -177,6 +181,7 @@ class _CreateExercise extends ConsumerStatefulWidget {
   final ValueChanged<HouseholdTask> onSaved;
   final VoidCallback onQueued;
   final int grade;
+  final RevisionSeed? revision;
 
   @override
   ConsumerState<_CreateExercise> createState() => _CreateExerciseState();
@@ -295,6 +300,23 @@ class _CreateExerciseState extends ConsumerState<_CreateExercise> {
       _shuffle = saved['shuffle'] == true;
       _advanced = saved['advanced'] == true;
       _moreTypes = saved['moreTypes'] == true;
+      if (widget.revision case final revision?) {
+        _mode = _ExerciseMode.practice;
+        _subject = revision.subject;
+        _grade = widget.grade;
+        _difficulty = revision.difficulty;
+        _count = 5;
+        _guidance = true;
+        _customTotal = false;
+        _types
+          ..clear()
+          ..add(
+            labels.containsKey(revision.format)
+                ? revision.format!
+                : 'single_choice',
+          );
+        _brief.text = revision.prompt;
+      }
       _loadingSettings = false;
     });
   }
@@ -458,6 +480,7 @@ class _CreateExerciseState extends ConsumerState<_CreateExercise> {
       await widget.commands.queueDraft(
         TaskDraft(
           prompt: _prompt.length >= 4 ? _prompt : c.exerciseAttachedBrief,
+          avoidQuestion: widget.revision?.original,
           language: language,
           subject: _subject,
           grade: _grade,

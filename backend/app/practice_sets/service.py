@@ -129,6 +129,7 @@ async def _publish_item(db, saved, question, position, passage=None, *, shuffle=
                     "rubric_marks",
                     "partial_credit",
                     "part_marks",
+                    "more_hints",
                 )
                 if (value := getattr(question, name))
             }

@@ -53,7 +53,12 @@ abstract interface class LearningRepository {
     String attempt,
     PracticeVoice voice,
   );
-  Future<String> practiceHint(String child, String exercise, String language);
+  Future<HintDto> practiceHint(
+    String child,
+    String exercise,
+    String language,
+    int level,
+  );
   Future<List<String>> practiceSolution(
     String child,
     String exercise,
@@ -271,14 +276,15 @@ class ApiLearningRepository implements LearningRepository {
   );
 
   @override
-  Future<String> practiceHint(
+  Future<HintDto> practiceHint(
     String child,
     String exercise,
     String language,
-  ) async => (await _transport.write(
-    'hint:$child:$exercise:$language',
-    (key) => _learning.hint(child, exercise, language, key),
-  )).text;
+    int level,
+  ) => _transport.write(
+    'hint:$child:$exercise:$language:$level',
+    (key) => _learning.hint(child, exercise, language, level, key),
+  );
 
   @override
   Future<List<String>> practiceSolution(
