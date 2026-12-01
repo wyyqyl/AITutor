@@ -8,30 +8,30 @@ AI Tutor is a self-hosted family learning app. It uses one Flutter client for we
 
 | Area | Workflow |
 |---|---|
-| Family | The first verified parent becomes the administrator. Settings manages child profiles, parent PIN, device pairing, invitations and child-scoped parent access. [Walkthrough](IDENTITY_DEMO.md#parent-enrollment-and-devices) |
-| Library | Parents create and edit practice, timed papers and dictation, then assign saved activities to children with optional due dates. Exercise generation runs in the worker and supports partial drafts, missing-question retry and optional Firebase notifications. [Walkthrough](IDENTITY_DEMO.md#try-parent-authored-practice-sets) |
+| Family | The first verified parent becomes the administrator. Settings manages child profiles, parent PIN, device pairing, invitations and child-scoped parent access. |
+| Library | Parents create and edit practice, timed papers and dictation, then assign saved activities to children with optional due dates. Exercise generation runs in the worker and supports partial drafts, missing-question retry and optional Firebase notifications. [AI question design](AI_Problem_design.md) |
 | Today | Children open assigned activities from Tasks and work through due questions in Reviews. Assigned practice opens beneath Today. |
-| Dictation | English and Chinese lists support Learn, Practice and Exam. Azure Speech supplies two voices per language. Chinese lists include character information, stroke order and printable paper in the parent editor. [Decision](adr/0013-household-tasks-and-dictation.md) |
-| Tutor | Children ask questions and follow-ups in one chat. Photos and PDFs are processed locally so the child can confirm the question. LiteLLM receives the selected text and returns bounded guidance. [Decision](adr/0009-guided-tutor.md#child-tutor-ai) |
-| Progress | Parents can pick a child and view answers, accuracy, review and Tutor time by period. Children can see their own recorded practice. Saved assessments can be corrected by a parent. [Evidence decision](adr/0006-learning-evidence.md) |
+| Dictation | English and Chinese lists support Learn, Practice and Exam. Azure Speech supplies two voices per language. Chinese lists include character information, stroke order and printable paper in the parent editor. |
+| Tutor | Children ask questions and follow-ups in one chat. Photos and PDFs are processed locally so the child can confirm the question. LiteLLM receives the selected text and returns bounded guidance. [Tutor setup](DEPLOYMENT.md#child-tutor-ai) |
+| Progress | Parents can pick a child and view answers, accuracy, review and Tutor time by period. Children can see their own recorded practice. Saved assessments can be corrected by a parent. |
 
 ## Tutor and repository cleanup
 
 - Tutor accepts questions and follow-ups with links, email addresses or wording that previously triggered a fixed support response. The backend still validates model replies and the Tutor session. Timed papers can run alongside Tutor, with their deadlines and private answer keys enforced by the exam endpoints.
 - The old Homework page, standalone Practice tab and retired worksheet screens were removed. Parent Tutor history and the current attachment flow use the active app routes.
-- Release 1 starts at Alembic revision `1` with five subjects, an empty question library, and an empty household skill catalogue. Parents can edit AI-suggested skills in the exercise editor, and Accuracy groups independent answers by primary skill. [Deployment](DEPLOYMENT.md#start-with-a-fresh-database) · [Evidence decision](adr/0006-learning-evidence.md#exercise-skills)
+- Release 1 starts at Alembic revision `1` with five subjects, an empty question library, and an empty household skill catalogue. Parents can edit AI-suggested skills in the exercise editor, and Accuracy groups independent answers by primary skill. [Deployment](DEPLOYMENT.md#start-with-a-fresh-database)
 - `backend/data/exercise_draft_prompt.txt` supplies the instructions for practice sets and timed papers. Exercise draft requests require a subject, grade and at least one question type with a count. The shipped JSON catalogues were removed.
 - The local drafting update spells out the JSON field names and types for each format. Automatic repairs receive schema and answer-reveal checks. Validation logs record bounded counts by known field and error type.
 - Exercise questions carry an explicit format from authoring through grading. Dictation import rejects invalid typed entries before sending attachments. Photos and files use the same reference endpoint.
-- The signed-in walkthrough replaces the outdated redesign proposal. Requirements, system design, the milestone plan and ADRs remain in the repository.
 
 ## Local verification
 
-- English dictation Learn uses equal-width cards on tablet and desktop and a word list that scales with the window height. The widget checks covered two window heights, drawer toggling and word jumps. Dart analysis and Chrome hot reload passed, and localhost serves the verified web bundle. [Dictation decision](adr/0013-household-tasks-and-dictation.md)
-- Dictation Learn and Practice now return directly to the mode tabs. Learn supports character selection in the word card and a word list on tablet and desktop. Timed Practice repeats each word and counts down the writing window. The wide workspace navigation drawer can be hidden or shown from the app bar. Ten targeted Flutter widget tests, four backend dictation checks, Dart analysis, Ruff, OpenAPI verification and a Chrome hot reload passed. The disposable PostgreSQL test applied revision `1` and then upgraded to revision `2`. [Dictation decision](adr/0013-household-tasks-and-dictation.md)
+- The offline provider and safety checks run from the synthetic fixtures. All 12 passed after the documentation cleanup, and the remaining local Markdown links and section targets resolved.
+- English dictation Learn uses equal-width cards on tablet and desktop and a word list that scales with the window height. The widget checks covered two window heights, drawer toggling and word jumps. Dart analysis and Chrome hot reload passed, and localhost serves the verified web bundle.
+- Dictation Learn and Practice now return directly to the mode tabs. Learn supports character selection in the word card and a word list on tablet and desktop. Timed Practice repeats each word and counts down the writing window. The wide workspace navigation drawer can be hidden or shown from the app bar. Ten targeted Flutter widget tests, four backend dictation checks, Dart analysis, Ruff, OpenAPI verification and a Chrome hot reload passed. The disposable PostgreSQL test applied revision `1` and then upgraded to revision `2`.
 - VS Code Chrome debug sessions proxy `/api/v1/` to the local backend on port `8781`. Verified API readiness and the expected unauthenticated response from parent sign-in through a fresh Chrome debug server. Firebase authorizes `localhost`.
 
-The owner confirmed provider eligibility and guardian authorization for this local Tutor installation. Development checks use synthetic questions and injected providers. [Provider decision](adr/0002-provider-eligibility.md)
+The owner confirmed provider eligibility and guardian authorization for this local Tutor installation. Development checks use synthetic questions and injected providers. [Provider setup](DEPLOYMENT.md#litellm-and-azure-speech)
 
 - A fresh disposable PostgreSQL install at `20261201_38` contained zero skills. Upgrading a separate disposable database from `20261201_37` preserved an existing published exercise without tags.
 - Local Compose compared the pre-release schema with release baseline `1`, backed up PostgreSQL and upgraded to revision `2` in place. Verification covered API readiness, existing dictation runs, scoped Learn word jumps, drawer resizing and the 30-second writing-time setting.

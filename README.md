@@ -15,7 +15,7 @@ cd ../backend
 docker compose up -d
 ```
 
-Open the site on the port set by `AITUTOR_API_PORT`, which defaults to `8780`. Sign in, add children in **Settings**, and create and assign activities in **Library**. [Account and feature walkthrough](docs/IDENTITY_DEMO.md)
+Open the site on the port set by `AITUTOR_API_PORT`, which defaults to `8780`. Sign in, add children in **Settings**, and create and assign activities in **Library**.
 
 ## Targeted checks
 
@@ -34,6 +34,8 @@ flutter analyze --no-pub
 flutter test --no-pub test/identity_routes_test.dart test/gallery_test.dart
 ```
 
-Regenerate the checked-in [OpenAPI snapshot](contracts/openapi.json) after an intentional contract change with `uv run --locked python -m app.openapi_snapshot` from `backend/`. Use the [evaluation baseline](docs/EVALUATION_BASELINE.md) for isolated provider and safety checks.
+Run the offline provider and safety checks from the repository root with `python -B -m unittest -v spikes.test_provider_gate spikes.test_safety_eval`.
+
+Regenerate the checked-in [OpenAPI snapshot](contracts/openapi.json) after an intentional contract change with `uv run --locked python -m app.openapi_snapshot` from `backend/`.
 
 After editing API contracts or annotated view models, run `dart run build_runner build` from `app/` to refresh the generated sources.

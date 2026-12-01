@@ -46,7 +46,7 @@ cd ../backend
 docker compose up -d
 ```
 
-Open [AI Tutor](http://localhost:8780/). Compose initializes the database and serves the files from `app/build/web`. You can start the API before building the website. Run subsequent Compose commands from `backend/`. `docker compose stop` keeps PostgreSQL and materials in their named volumes. [Account and task walkthrough](IDENTITY_DEMO.md)
+Open [AI Tutor](http://localhost:8780/). Compose initializes the database and serves the files from `app/build/web`. You can start the API before building the website. Run subsequent Compose commands from `backend/`. `docker compose stop` keeps PostgreSQL and materials in their named volumes.
 
 For VS Code Chrome debugging, start the local backend, select **Chrome** as the Flutter device, and start a new debug session. Flutter 3.38 or later reads `app/web_dev_config.yaml` and forwards `/api/v1/` to port `8781`. If `AITUTOR_API_PORT` in `backend/.env` uses a different port, set the proxy target to that port and restart the debug session. Keep `localhost` in the Firebase authorized domains for Google sign-in. [Flutter development proxy](https://docs.flutter.dev/platform-integration/web/web-dev-config-file)
 
@@ -143,7 +143,7 @@ For a production native app, run the Firebase exporter with `--api-origin https:
 
 ## LiteLLM and Azure Speech
 
-The backend uses the LiteLLM Python SDK for Tutor, parent exercise drafting and the synthetic evaluator. Set one route in `backend/.env` and use its gateway key for `LITELLM_API_KEY`. Choose the protocol exposed by your Sub2API group. [LiteLLM SDK](https://docs.litellm.ai/docs/) · [Sub2API routes](https://github.com/Wei-Shaw/sub2api/blob/main/backend/internal/server/routes/gateway.go) · [Provider eligibility](adr/0002-provider-eligibility.md)
+The backend uses the LiteLLM Python SDK for Tutor, parent exercise drafting and the synthetic evaluator. Set one route in `backend/.env` and use its gateway key for `LITELLM_API_KEY`. Choose the protocol exposed by your Sub2API group. [LiteLLM SDK](https://docs.litellm.ai/docs/) · [Sub2API routes](https://github.com/Wei-Shaw/sub2api/blob/main/backend/internal/server/routes/gateway.go)
 
 | Sub2API route | `LITELLM_BASE_URL` | `LITELLM_MODEL` |
 | --- | --- | --- |
@@ -160,17 +160,17 @@ uv run --locked --env-file .env python -m app.tutor.evaluate --case addition --s
 
 ### Enable parent practice drafting
 
-Set `LITELLM_BASE_URL`, `LITELLM_MODEL` and `LITELLM_API_KEY` as shown above and run `docker compose up -d` from `backend/`. Open **Library → Create exercises** and enter a teaching brief. The worker generates the draft in the background. Review and save the questions, then choose **Assign** from the saved activity. [Practice walkthrough](IDENTITY_DEMO.md#try-parent-authored-practice-sets)
+Set `LITELLM_BASE_URL`, `LITELLM_MODEL` and `LITELLM_API_KEY` as shown above and run `docker compose up -d` from `backend/`. Open **Library → Create exercises** and enter a teaching brief. The worker generates the draft in the background. Review and save the questions, then choose **Assign** from the saved activity.
 
 Set `AZURE_TTS_REGION` and `AZURE_TTS_KEY` in `backend/.env`, then restart Compose. Save a word list from **Library → Create exercises → Dictation**. The worker submits saved vocabulary to the matching regional Azure Speech endpoint and caches the clips by task version. Child voice tutoring uses device speech where available and offers typed input. [Azure Speech TTS](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/rest-text-to-speech)
 
 ### Parent reference attachments
 
-Parent exercise generation and dictation word recognition use the LiteLLM route above. The gateway and model must accept inline images and PDFs. Upload reference material without personal details. The app sends original images and PDFs and the contents of plain-text references. Dictation combines the returned words with typed words on the server. [Provider eligibility](adr/0002-provider-eligibility.md)
+Parent exercise generation and dictation word recognition use the LiteLLM route above. The gateway and model must accept inline images and PDFs. Upload reference material without personal details. The app sends original images and PDFs and the contents of plain-text references. Dictation combines the returned words with typed words on the server.
 
 ### Reviewed written-answer assessment
 
-A route review is the approval record for sending child data through a specific gateway, model and use. Written-answer assessment checks this record and the child's guardian authorization before sending an answer. Use the Compose project that owns the database. After verifying eligibility for the exact account, regions, child age band and written-response data class, record the evidence, a UTC expiration date and the guardian's authorization for each child UUID. [Provider eligibility](adr/0002-provider-eligibility.md)
+A route review is the approval record for sending child data through a specific gateway, model and use. Written-answer assessment checks this record and the child's guardian authorization before sending an answer. Use the Compose project that owns the database. After verifying eligibility for the exact account, regions, child age band and written-response data class, record the evidence, a UTC expiration date and the guardian's authorization for each child UUID.
 
 ```sh
 docker compose exec api python -m app.tutor.homework --scope exercise-assessment-text review --reference ASSESSMENT_REVIEW --expires YYYY-MM-DD
@@ -181,6 +181,6 @@ Use `revoke CHILD_UUID` or `disable` with the relevant `--scope` to withdraw acc
 
 ### Child Tutor AI
 
-Tutor uses `LITELLM_BASE_URL`, `LITELLM_MODEL` and `LITELLM_API_KEY` from `backend/.env`. It uses local guidance when those settings are absent or when the model response cannot be used. Deploy a build with these settings to a child-facing installation only after verifying the configured provider's eligibility for the homework text it will receive. [Provider eligibility](adr/0002-provider-eligibility.md)
+Tutor uses `LITELLM_BASE_URL`, `LITELLM_MODEL` and `LITELLM_API_KEY` from `backend/.env`. It uses local guidance when those settings are absent or when the model response cannot be used. Deploy a build with these settings to a child-facing installation only after verifying the configured provider's eligibility for the homework text it will receive.
 
-Tutor sends questions and follow-ups as entered, including links and email addresses if someone includes them. Use synthetic questions for development. The provider can signal that a request is off topic, and the server returns a fixed redirect. Photos, PDFs and private answer keys stay local. [Homework decision](adr/0009-guided-tutor.md#child-tutor-ai)
+Tutor sends questions and follow-ups as entered, including links and email addresses if someone includes them. Use synthetic questions for development. The provider can signal that a request is off topic, and the server returns a fixed redirect. Photos, PDFs and private answer keys stay local.
