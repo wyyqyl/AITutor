@@ -45,6 +45,14 @@ class Failure(Enum):
     )
     EXERCISE_ATTACHMENT_INVALID = (422, "Choose a readable PDF, PNG, JPEG or UTF-8 text file.")
     DICTATION_REFERENCE_EMPTY = (422, "Use a readable word list with one entry per line.")
+    DICTATION_MIXED_LANGUAGE = (
+        422,
+        "Use either Chinese or English in each dictation. Split mixed entries into separate dictations.",
+    )
+    DICTATION_REFERENCE_LANGUAGE_MISMATCH = (
+        422,
+        "The text is in a different language. Select the matching dictation language and scan again.",
+    )
     DICTATION_WORD_LIMIT = (422, "Keep the combined word list to 50 entries or fewer.")
     DICTATION_WORD_INVALID = (
         422,

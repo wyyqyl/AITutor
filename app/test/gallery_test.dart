@@ -2,6 +2,7 @@ import 'package:ai_tutor/features/progress/data/models/progress_contract.dart';
 import 'package:ai_tutor/core/ui/stat_card.dart';
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:ai_tutor/core/ai_tutor_app.dart';
 import 'package:ai_tutor/core/navigation/workspace_screen.dart';
@@ -45,6 +46,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as raster;
 import 'package:material_ui/material_ui.dart';
 // ignore: depend_on_referenced_packages
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
@@ -719,6 +721,37 @@ class _SourcePicker extends MaterialFilePicker {
       bytes: Uint8List.fromList('A separate reference'.codeUnits),
     ),
   ];
+}
+
+class _DictationPhotoPicker extends MaterialFilePicker {
+  _DictationPhotoPicker() {
+    final image = raster.Image(width: 160, height: 100);
+    raster.fill(image, color: raster.ColorRgb8(250, 250, 250));
+    raster.fillRect(
+      image,
+      x1: 0,
+      y1: 0,
+      x2: 25,
+      y2: 99,
+      color: raster.ColorRgb8(245, 0, 0),
+    );
+    photo = (
+      name: 'Page.png',
+      mime: 'image/png',
+      bytes: raster.encodePng(image),
+    );
+  }
+
+  late final MaterialFile photo;
+
+  @override
+  Future<List<MaterialFile>> chooseExerciseSources(
+    int count,
+    int bytes,
+  ) async => [photo];
+
+  @override
+  Future<MaterialFile?> captureExerciseSource() async => photo;
 }
 
 Future<ProviderContainer> _pumpApp(
@@ -1769,13 +1802,28 @@ void main() {
 
     await tap(find.widgetWithText(ChoiceChip, 'Dictation'));
     final language = find.text('Language');
-    final english = find.widgetWithText(ChoiceChip, 'English');
+    final input = find.byKey(const ValueKey('dictation-prompt'));
+    await tester.enterText(input, 'Hello\n你好');
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Use either Chinese or English'),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, 'Review word list'),
+          )
+          .onPressed,
+      isNull,
+    );
+    await tester.enterText(input, 'Hello');
+    await tester.pumpAndSettle();
+    final english = find.text('English');
     expect(
       tester.getCenter(language).dy,
       closeTo(tester.getCenter(english).dy, 1),
     );
-    await tap(english);
-    final input = find.byKey(const ValueKey('dictation-prompt'));
     final overLimit = "${List.filled(32, 'word').join(' ')}!!";
     await tester.enterText(input, '  $overLimit  ');
     await tester.pumpAndSettle();
@@ -1866,7 +1914,6 @@ void main() {
       final session = _Session()..signedIn((isParent: true, childId: null));
       final tasks = _Tasks()
         ..readWordsResponse = (body) async {
-          expect(body.subject, 'english');
           expect(body.words, ['cloud', 'rain']);
           expect(body.referencesAreNonPersonal, isTrue);
           expect(body.attachments.first.data, 'TGVuZ3RoIGFuZCB3aWR0aA==');
@@ -1888,7 +1935,6 @@ void main() {
       }
 
       await tap(find.widgetWithText(ChoiceChip, 'Dictation'));
-      await tap(find.widgetWithText(ChoiceChip, 'English'));
       await tester.enterText(
         find.byKey(const ValueKey('dictation-prompt')),
         'cloud\nrain',
@@ -1903,6 +1949,158 @@ void main() {
       await tap(find.byTooltip('Save'));
       expect(tasks.current?.kind, 'dictation');
       expect(tasks.current?.words, ['cloud', 'rain', 'garden']);
+    },
+  );
+
+  testWidgets('Exercise creation restores settings across page visits', (
+    tester,
+  ) async {
+    final previous = SharedPreferencesAsyncPlatform.instance;
+    SharedPreferencesAsyncPlatform.instance =
+        InMemorySharedPreferencesAsync.empty();
+    addTearDown(() => SharedPreferencesAsyncPlatform.instance = previous);
+    final session = _Session()..signedIn((isParent: true, childId: null));
+    final scope = await _pumpApp(tester, session, width: 900);
+    final router = scope.read(appRouterProvider);
+    final prompt = find.byKey(const ValueKey('exercise-prompt'));
+    Finder chip(String value) => find.widgetWithText(ChoiceChip, value);
+    Future<void> tap(Finder target) async {
+      await tester.ensureVisible(target);
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    router.go(WorkspaceScreen.exercise.path);
+    await tester.pumpAndSettle();
+    for (final value in ['Exam paper', 'Science', 'P5', '20', 'Hard']) {
+      await tap(chip(value));
+    }
+    await tap(find.text('Advanced settings'));
+    await tap(find.widgetWithText(SwitchListTile, 'Shuffle answer options'));
+    await tester.ensureVisible(prompt);
+    await tester.enterText(prompt, 'A temporary brief');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    router.go(WorkspaceScreen.tasks.path);
+    await tester.pumpAndSettle();
+    router.go(WorkspaceScreen.exercise.path);
+    await tester.pumpAndSettle();
+
+    for (final value in ['Exam paper', 'Science', 'P5', '20', 'Hard']) {
+      expect(tester.widget<ChoiceChip>(chip(value).first).selected, isTrue);
+    }
+    expect(
+      tester
+          .widget<SwitchListTile>(
+            find.widgetWithText(SwitchListTile, 'Shuffle answer options'),
+          )
+          .value,
+      isTrue,
+    );
+    expect(tester.widget<TextField>(prompt).controller!.text, isEmpty);
+  });
+
+  testWidgets(
+    'Dictation scans the confirmed crop and skips a cancelled photo',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final session = _Session()..signedIn((isParent: true, childId: null));
+      final picker = _DictationPhotoPicker();
+      final scans = <DictationReferenceRequest>[];
+      final tasks = _Tasks()
+        ..readWordsResponse = (body) async {
+          scans.add(body);
+          if (body.words.isNotEmpty) {
+            throw const IdentityFailure('DICTATION_MIXED_LANGUAGE');
+          }
+          return ['cloud'];
+        };
+      final scope = await _pumpApp(
+        tester,
+        session,
+        tasks: tasks,
+        sourcePicker: picker,
+      );
+      scope.read(appRouterProvider).go(WorkspaceScreen.exercise.path);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Dictation'));
+      await tester.pumpAndSettle();
+
+      Future<void> waitFor(Finder finder) async {
+        for (var i = 0; i < 30 && finder.evaluate().isEmpty; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await tester.pump(const Duration(milliseconds: 40));
+        }
+        expect(finder, findsOneWidget);
+        await tester.pump(const Duration(milliseconds: 350));
+      }
+
+      final use = find.text('Use crop');
+      await tester.tap(find.byTooltip('Take photo'));
+      await waitFor(use);
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+      expect(scans, isEmpty);
+      expect(find.text('Page.jpg'), findsNothing);
+
+      await tester.tap(find.byTooltip('Attach files'));
+      await waitFor(use);
+      final topLeft = find.byKey(const ValueKey('dictation-crop-corner-0'));
+      final bottomLeft = find.byKey(const ValueKey('dictation-crop-corner-3'));
+      expect(topLeft.hitTestable(), findsOneWidget);
+      final originalCorner = tester.getCenter(topLeft);
+      await tester.timedDrag(
+        topLeft,
+        const Offset(90, 24),
+        const Duration(milliseconds: 300),
+      );
+      await tester.pump();
+      expect(tester.getCenter(topLeft).dx, greaterThan(originalCorner.dx));
+      await tester.timedDrag(
+        bottomLeft,
+        const Offset(78, -10),
+        const Duration(milliseconds: 300),
+      );
+      await tester.pump();
+      await tester.tap(use);
+      await waitFor(find.text('Page.jpg'));
+      expect(scans, isEmpty);
+      expect(
+        find.textContaining('AI receives the original files'),
+        findsNothing,
+      );
+      final review = find.widgetWithText(FilledButton, 'Review word list');
+      final input = find.byKey(const ValueKey('dictation-prompt'));
+      await tester.ensureVisible(input);
+      await tester.enterText(input, '中文');
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(review);
+      await tester.tap(review);
+      await tester.pumpAndSettle();
+      expect(scans, hasLength(1));
+      expect(scans.single.words, ['中文']);
+      final mismatch = find.textContaining('Use either Chinese or English');
+      expect(mismatch, findsOneWidget);
+      await tester.ensureVisible(input);
+      await tester.enterText(input, '');
+      await tester.pumpAndSettle();
+      expect(mismatch, findsNothing);
+      await tester.ensureVisible(review);
+      await tester.tap(review);
+      await tester.pumpAndSettle();
+      expect(scans, hasLength(2));
+      expect(scans.last.words, isEmpty);
+      final attachment = scans.last.attachments.single;
+      expect(attachment.data, scans.first.attachments.single.data);
+      expect(attachment.mime, 'image/jpeg');
+      final cropped = raster.decodeJpg(base64Decode(attachment.data))!;
+      expect(cropped.width, lessThan(160));
+      expect(cropped.getPixel(0, cropped.height ~/ 2).g, greaterThan(220));
+      expect(find.text('cloud'), findsOneWidget);
+      expect(find.text('English'), findsOneWidget);
     },
   );
 

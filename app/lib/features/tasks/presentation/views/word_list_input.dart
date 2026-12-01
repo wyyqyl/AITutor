@@ -7,15 +7,40 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/models/task_models.dart';
 import '../view_models/task_view_models.dart';
+import 'dictation_photo_crop.dart';
 
 int dictationEntryLimit(String subject) => subject == 'english' ? 160 : 48;
 
-String? dictationLengthError(
+enum DictationLanguage { chinese, english, mixed }
+
+final _chinese = RegExp(r'[\u3400-\u9fff]');
+final _english = RegExp(
+  r'[A-Za-z\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u024f\u1e00-\u1eff\ufb00-\ufb06\uff21-\uff3a\uff41-\uff5a]',
+);
+
+DictationLanguage? detectDictationLanguage(List<String> words) {
+  final text = words.join('\n');
+  final chinese = _chinese.hasMatch(text);
+  final english = _english.hasMatch(text);
+  return switch ((chinese, english)) {
+    (true, true) => DictationLanguage.mixed,
+    (true, false) => DictationLanguage.chinese,
+    (false, true) => DictationLanguage.english,
+    _ => null,
+  };
+}
+
+String? dictationInputError(
   BuildContext context,
   List<String> words,
-  String subject,
+  DictationLanguage? language,
 ) {
-  final limit = dictationEntryLimit(subject);
+  if (words.isEmpty) return null;
+  if (language == DictationLanguage.mixed) {
+    return context.copy.dictationMixedLanguage;
+  }
+  if (language == null) return context.copy.dictationWordInvalid;
+  final limit = dictationEntryLimit(language.name);
   for (final (index, word) in words.indexed) {
     final count = word.trim().runes.length;
     if (count > limit) {
@@ -31,55 +56,32 @@ List<String> wordLines(String text) => text
     .where((line) => line.isNotEmpty)
     .toList();
 
-class DictationLanguageField extends StatelessWidget {
-  const DictationLanguageField({
-    super.key,
-    required this.subject,
-    required this.onChanged,
-  });
+class DictationLanguageLabel extends StatelessWidget {
+  const DictationLanguageLabel({super.key, required this.language});
 
-  final String subject;
-  final ValueChanged<String>? onChanged;
+  final DictationLanguage? language;
 
   @override
   Widget build(BuildContext context) => Row(
     spacing: 10,
     children: [
       Text(context.copy.language, style: context.type.titleSmall),
-      Expanded(
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.end,
-          spacing: 6,
-          children: [
-            for (final value in ['chinese', 'english'])
-              Flexible(
-                child: ChoiceChip(
-                  label: Text(
-                    subjectLabel(context, value),
-                    textAlign: TextAlign.center,
-                  ),
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  labelPadding: EdgeInsets.zero,
-                  showCheckmark: false,
-                  selected: value == subject,
-                  onSelected: onChanged == null
-                      ? null
-                      : (chosen) {
-                          if (chosen) onChanged!(value);
-                        },
-                ),
-              ),
-          ],
-        ),
+      const Spacer(),
+      Flexible(
+        child: Text(switch (language) {
+          DictationLanguage.chinese => subjectLabel(context, 'chinese'),
+          DictationLanguage.english => subjectLabel(context, 'english'),
+          _ => context.copy.exerciseAutomatic,
+        }, textAlign: TextAlign.end),
       ),
     ],
   );
 }
 
 Future<List<String>?> readPhotoWords(
+  BuildContext context,
   TaskCommands commands,
   ImageSource source, {
-  required String subject,
   required List<String> words,
 }) async {
   final file = await ImagePicker().pickImage(source: source);
@@ -92,11 +94,19 @@ Future<List<String>?> readPhotoWords(
   final mime = (bytes[0], bytes[1]) == (0x89, 0x50)
       ? 'image/png'
       : 'image/jpeg';
+  if (!context.mounted) return null;
+  final cropped = await showDictationPhotoCrop(context, (
+    name: file.name,
+    mime: mime,
+    bytes: bytes,
+  ));
+  if (cropped == null || !context.mounted) return null;
   return commands.readWords(
     DictationReferenceRequest(
-      subject: subject,
       words: words,
-      attachments: [DraftAttachment(mime: mime, data: base64Encode(bytes))],
+      attachments: [
+        DraftAttachment(mime: cropped.mime, data: base64Encode(cropped.bytes)),
+      ],
       referencesAreNonPersonal: true,
     ),
   );

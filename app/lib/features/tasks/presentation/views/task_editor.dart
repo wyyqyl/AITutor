@@ -163,15 +163,33 @@ class _TaskEditorState extends State<TaskEditor> {
 
   Future<void> _import(ImageSource source) => _apply(() async {
     final words = await readPhotoWords(
+      context,
       widget.commands,
       source,
-      subject: _draft.subject,
       words: _wordValues,
     );
     if (mounted && words != null) {
-      setState(() => _draft = _draft.copyWith(words: words));
+      _updateWords(words);
     }
   });
+
+  void _updateWords(List<String> words) {
+    final language = detectDictationLanguage(words);
+    setState(() {
+      _error = null;
+      _draft =
+          language != null &&
+              language != DictationLanguage.mixed &&
+              language.name != _draft.subject
+          ? _draft.copyWith(
+              words: words,
+              subject: language.name,
+              language: language == DictationLanguage.chinese ? 'zh-HK' : 'en',
+              voice: null,
+            )
+          : _draft.copyWith(words: words);
+    });
+  }
 
   void _newQuestion(PracticeQuestionDraft question) {
     setState(() {
@@ -233,8 +251,9 @@ class _TaskEditorState extends State<TaskEditor> {
   Widget build(BuildContext context) {
     final c = context.copy;
     final dictation = _draft.kind == 'dictation';
-    final lengthError = dictation
-        ? dictationLengthError(context, _wordValues, _draft.subject)
+    final language = dictation ? detectDictationLanguage(_wordValues) : null;
+    final inputError = dictation
+        ? dictationInputError(context, _wordValues, language)
         : null;
     final title = TextFormField(
       key: const ValueKey('exercise-title'),
@@ -257,7 +276,7 @@ class _TaskEditorState extends State<TaskEditor> {
             IconButton(
               tooltip: c.dictationPaperCreate,
               icon: const Icon(Icons.print_outlined),
-              onPressed: _busy || _wordValues.isEmpty
+              onPressed: _busy || _wordValues.isEmpty || inputError != null
                   ? null
                   : () {
                       FocusScope.of(context).unfocus();
@@ -297,7 +316,7 @@ class _TaskEditorState extends State<TaskEditor> {
             icon: _saving
                 ? const ActionSpinner(size: 20)
                 : const Icon(Icons.save_outlined),
-            onPressed: _busy || lengthError != null ? null : _save,
+            onPressed: _busy || inputError != null ? null : _save,
           ),
         ],
       ],
@@ -318,20 +337,7 @@ class _TaskEditorState extends State<TaskEditor> {
                       spacing: 14,
                       children: [
                         title,
-                        DictationLanguageField(
-                          subject: _draft.subject,
-                          onChanged: _busy
-                              ? null
-                              : (subject) => setState(
-                                  () => _draft = _draft.copyWith(
-                                    subject: subject,
-                                    language: subject == 'chinese'
-                                        ? 'zh-HK'
-                                        : 'en',
-                                    voice: null,
-                                  ),
-                                ),
-                        ),
+                        DictationLanguageLabel(language: language),
                         TaskDateButton(
                           label: c.taskDictationDate,
                           value: _draft.dictationDate,
@@ -408,9 +414,9 @@ class _TaskEditorState extends State<TaskEditor> {
                       ],
                     ),
                   ),
-                if (lengthError != null)
+                if (inputError != null)
                   Text(
-                    lengthError,
+                    inputError,
                     style: TextStyle(color: context.color.error),
                   ),
                 if (_error case final error?) PracticeSetError(error: error),
@@ -428,8 +434,7 @@ class _TaskEditorState extends State<TaskEditor> {
     subject: _draft.subject,
     words: _draft.words,
     busy: _busy,
-    onChanged: (words) =>
-        setState(() => _draft = _draft.copyWith(words: words)),
+    onChanged: _updateWords,
     importWords: _import,
     retry: (issue) => _apply(() async {
       await widget.commands.retryAudio(widget.task, issue);

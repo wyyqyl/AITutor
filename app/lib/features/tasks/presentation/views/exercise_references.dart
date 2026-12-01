@@ -68,13 +68,6 @@ class ExerciseReferences extends StatelessWidget {
                 onPressed: canAdd ? () => choose(true) : null,
                 icon: const Icon(Icons.photo_camera_outlined),
               ),
-            if (files.isNotEmpty)
-              Expanded(
-                child: Text(
-                  c.exerciseReferencePrivacy,
-                  style: context.type.bodySmall,
-                ),
-              ),
           ],
         ),
       ],

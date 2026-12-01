@@ -11,7 +11,7 @@ AI Tutor is a self-hosted family learning app. It uses one Flutter client for we
 | Family | The first verified parent becomes the administrator. Settings manages child profiles, parent PIN, device pairing, invitations and child-scoped parent access. |
 | Library | Parents create and edit practice, timed papers and dictation, then assign saved activities to children with optional due dates. Exercise generation runs in the worker and supports partial drafts, missing-question retry and optional Firebase notifications. [AI question design](AI_Problem_design.md) |
 | Today | Children open assigned activities from Tasks and work through due questions in Reviews. Assigned practice opens beneath Today. |
-| Dictation | English and Chinese lists support Learn, Practice and Exam. Azure Speech supplies two voices per language. Chinese lists include character information, stroke order and printable paper in the parent editor. |
+| Dictation | Dictation detects Chinese or English from typed and scanned entries and rejects mixed lists. Both languages support Learn, Practice and Exam with two Azure Speech voices. Chinese lists include character information, stroke order and printable paper in the parent editor. |
 | Tutor | Children ask questions and follow-ups in one chat. Photos and PDFs are processed locally so the child can confirm the question. LiteLLM receives the selected text and returns bounded guidance. [Tutor setup](DEPLOYMENT.md#child-tutor-ai) |
 | Progress | Parents can pick a child and view answers, accuracy, review and Tutor time by period. Children can see their own recorded practice. Saved assessments can be corrected by a parent. |
 
@@ -26,6 +26,8 @@ AI Tutor is a self-hosted family learning app. It uses one Flutter client for we
 
 ## Local verification
 
+- Seven targeted Flutter tests and three backend tests covered automatic dictation language, mixed typed and scanned entries, and retrying the same crop. Backend tests used a disposable database and mock gateway. Dart analysis, Ruff, Chrome hot restart and the local web bundle check passed.
+- Create exercises remembers form settings on the device. Dictation photo import uses a four-corner crop and sends the selected area to the scan endpoint. Four targeted Flutter tests checked restoration, crop cancellation, removal of pixels outside the selection and the existing dictation import flows. Dart analysis and Chrome hot restart passed, and localhost serves the verified web bundle.
 - English dictation photo import asks LiteLLM to join wrapped lines in passages and return one sentence per entry within the existing length limit. Three targeted validation and import tests passed with synthetic references and a mock gateway.
 - Written-answer AI suggestions use the configured LiteLLM route. The provider-review and child-grant checks and their management commands were removed. Local LiteLLM message logging is enabled in Compose for the API and worker. Eighteen gateway tests and three written-assessment and exam checks passed with synthetic data. [Logging setup](DEPLOYMENT.md#litellm-message-logs)
 - The offline provider and safety checks run from the synthetic fixtures. All 12 passed after the documentation cleanup, and the remaining local Markdown links and section targets resolved.

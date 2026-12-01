@@ -166,7 +166,7 @@ Set `AZURE_TTS_REGION` and `AZURE_TTS_KEY` in `backend/.env`, then restart Compo
 
 ### Parent reference attachments
 
-Parent exercise generation and dictation word recognition use the LiteLLM route above. The gateway and model must accept inline images and PDFs. Upload reference material without personal details. The app sends original images and PDFs and the contents of plain-text references. Dictation combines the returned words with typed words on the server.
+Parent exercise generation and dictation word recognition use the LiteLLM route above. The gateway and model must accept inline images and PDFs. Upload reference material without personal details. For dictation photos, drag the four corners around the text and confirm the crop. The app sends the cropped image. Exercise images and PDFs are sent as uploaded, and plain-text references are sent as text. Dictation detects the language from the combined scanned and typed entries and requires a single language per list.
 
 ### Written-answer assessment
 

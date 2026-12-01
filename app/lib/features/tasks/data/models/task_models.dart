@@ -134,7 +134,6 @@ abstract class DraftAttachment with _$DraftAttachment {
 @Freezed(toStringOverride: false, toJson: true)
 abstract class DictationReferenceRequest with _$DictationReferenceRequest {
   const factory DictationReferenceRequest({
-    required String subject,
     required List<String> words,
     required List<DraftAttachment> attachments,
     required bool referencesAreNonPersonal,

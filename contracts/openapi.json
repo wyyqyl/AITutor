@@ -14853,12 +14853,19 @@
                     "type": "boolean"
                   },
                   "subject": {
-                    "enum": [
-                      "chinese",
-                      "english"
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "chinese",
+                          "english"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
                     ],
-                    "title": "Subject",
-                    "type": "string"
+                    "title": "Subject"
                   },
                   "words": {
                     "items": {
@@ -14873,8 +14880,7 @@
                 },
                 "required": [
                   "attachments",
-                  "references_are_non_personal",
-                  "subject"
+                  "references_are_non_personal"
                 ],
                 "title": "DictationReferences",
                 "type": "object"

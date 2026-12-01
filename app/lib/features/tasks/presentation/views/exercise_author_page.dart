@@ -16,9 +16,11 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/models/task_models.dart';
+import '../../data/repositories/exercise_creation_preferences.dart';
 import '../../data/services/exercise_push.dart';
 import '../view_models/task_view_models.dart';
 import 'custom_number_chip.dart';
+import 'dictation_photo_crop.dart';
 import 'exercise_exit_guard.dart';
 import 'exercise_preview.dart';
 import 'exercise_references.dart';
@@ -196,7 +198,8 @@ class _CreateExerciseState extends ConsumerState<_CreateExercise> {
   final _words = TextEditingController();
   final _customCount = TextEditingController();
   final _customCountFocus = FocusNode();
-  final _references = <MaterialFile>[];
+  final _exerciseReferences = <MaterialFile>[];
+  final _dictationReferences = <MaterialFile>[];
   final _types = {'single_choice'};
   final _customCounts = <String, int>{};
   final _top = GlobalKey();
@@ -208,13 +211,14 @@ class _CreateExerciseState extends ConsumerState<_CreateExercise> {
   var _distribution = 'balanced';
   var _moreTypes = false;
   var _customTotal = false;
+  var _advanced = false;
   var _guidance = false;
   var _shuffle = false;
   var _mode = _ExerciseMode.practice;
   var _minutes = 15;
-  var _dictationSubject = 'chinese';
   var _busy = false;
   var _generating = false;
+  var _loadingSettings = true;
   Object? _error;
   HouseholdTask? _draft;
 
@@ -222,6 +226,99 @@ class _CreateExerciseState extends ConsumerState<_CreateExercise> {
   bool get _aiDistribution => _types.length > 1 && _distribution == 'ai';
   String get _prompt => _brief.text.trim();
   int? get _examMinutes => _mode == _ExerciseMode.exam ? _minutes : null;
+  List<MaterialFile> get _references => _mode == _ExerciseMode.dictation
+      ? _dictationReferences
+      : _exerciseReferences;
+
+  @override
+  void initState() {
+    super.initState();
+    _restoreSettings();
+  }
+
+  Future<void> _restoreSettings() async {
+    final saved = await ref.read(exerciseCreationPreferencesProvider).read();
+    if (!mounted) return;
+    final labels = exerciseFormatLabels(context)..remove('dictation');
+    String option(String key, Iterable<String> values, String fallback) =>
+        saved[key] is String && values.contains(saved[key])
+        ? saved[key]! as String
+        : fallback;
+    setState(() {
+      _mode = _ExerciseMode.values.asNameMap()[saved['mode']] ?? _mode;
+      _subject = option('subject', subjectCodes, _subject);
+      _difficulty = option('difficulty', [
+        'easy',
+        'medium',
+        'hard',
+        'mixed',
+      ], _difficulty);
+      _language = option('language', [
+        'auto',
+        'en',
+        'zh-HK',
+        'zh-Hans',
+      ], _language);
+      _distribution = option('distribution', [
+        'balanced',
+        'ai',
+        'custom',
+      ], _distribution);
+      if (saved['grade'] case final int grade) _grade = grade.clamp(1, 6);
+      if (saved['types'] case final List<Object?> types) {
+        _types
+          ..clear()
+          ..addAll(types.whereType<String>().where(labels.containsKey));
+      }
+      if (saved['count'] case final int count) {
+        _count = count.clamp(
+          _types.length.clamp(1, maxExerciseQuestions),
+          maxExerciseQuestions,
+        );
+        _customTotal =
+            saved['customTotal'] == true || !_presets.contains(_count);
+        _customCount.text = '$_count';
+      }
+      if (saved['customCounts'] case final Map<String, Object?> counts) {
+        for (final type in _types) {
+          if (counts[type] case final int count
+              when count > 0 && count <= maxExerciseQuestions) {
+            _customCounts[type] = count;
+          }
+        }
+      }
+      if (saved['minutes'] case final int minutes
+          when const [5, 10, 15, 20, 30, 45, 60].contains(minutes)) {
+        _minutes = minutes;
+      }
+      _guidance = saved['guidance'] == true;
+      _shuffle = saved['shuffle'] == true;
+      _advanced = saved['advanced'] == true;
+      _moreTypes = saved['moreTypes'] == true;
+      _loadingSettings = false;
+    });
+  }
+
+  void _updateSettings(VoidCallback change) {
+    setState(change);
+    ref.read(exerciseCreationPreferencesProvider).write({
+      'mode': _mode.name,
+      'subject': _subject,
+      'grade': _grade,
+      'count': _count,
+      'difficulty': _difficulty,
+      'language': _language,
+      'types': _types.toList(),
+      'distribution': _distribution,
+      'customCounts': _customCounts,
+      'customTotal': _customTotal,
+      'guidance': _guidance,
+      'shuffle': _shuffle,
+      'minutes': _minutes,
+      'advanced': _advanced,
+      'moreTypes': _moreTypes,
+    }).ignore();
+  }
 
   @override
   void dispose() {
@@ -281,11 +378,20 @@ class _CreateExerciseState extends ConsumerState<_CreateExercise> {
             6 - _references.length,
             remaining,
           );
-    if (files.fold<int>(0, (bytes, file) => bytes + file.bytes.length) >
+    final accepted = <MaterialFile>[];
+    for (final file in files) {
+      if (!mounted) return;
+      final selected =
+          _mode == _ExerciseMode.dictation && file.mime.startsWith('image/')
+          ? await showDictationPhotoCrop(context, file)
+          : file;
+      if (selected != null) accepted.add(selected);
+    }
+    if (accepted.fold<int>(0, (bytes, file) => bytes + file.bytes.length) >
         remaining) {
       throw const IdentityFailure('EXERCISE_ATTACHMENT_LIMIT');
     }
-    if (mounted) setState(() => _references.addAll(files));
+    if (mounted) setState(() => _references.addAll(accepted));
   });
 
   void _openReference(int index) => showSelectableSheet<void>(
@@ -303,13 +409,13 @@ class _CreateExerciseState extends ConsumerState<_CreateExercise> {
         text: value,
         selection: TextSelection(baseOffset: 0, extentOffset: value.length),
       );
-      setState(() => _customTotal = true);
+      _updateSettings(() => _customTotal = true);
     }
     _customCountFocus.requestFocus();
   }
 
   void _setTypes(Iterable<String> selection) {
-    setState(() {
+    _updateSettings(() {
       _types
         ..clear()
         ..addAll(selection);
@@ -414,19 +520,25 @@ class _CreateExerciseState extends ConsumerState<_CreateExercise> {
           ? words
           : await widget.commands.readWords(
               DictationReferenceRequest(
-                subject: _dictationSubject,
                 words: words,
                 attachments: _encodedReferences(),
                 referencesAreNonPersonal: true,
               ),
             );
       if (mounted) {
+        final language = detectDictationLanguage(entries);
+        if (language == DictationLanguage.mixed) {
+          throw const IdentityFailure('DICTATION_MIXED_LANGUAGE');
+        }
+        if (language == null) {
+          throw const IdentityFailure('DICTATION_REFERENCE_EMPTY');
+        }
         _show(
           HouseholdTask(
             title: title,
             kind: 'dictation',
-            subject: _dictationSubject,
-            language: _dictationSubject == 'chinese' ? 'zh-HK' : 'en',
+            subject: language.name,
+            language: language == DictationLanguage.chinese ? 'zh-HK' : 'en',
             words: entries,
           ),
         );
@@ -437,6 +549,7 @@ class _CreateExerciseState extends ConsumerState<_CreateExercise> {
   @override
   Widget build(BuildContext context) {
     final c = context.copy;
+    if (_loadingSettings) return const LoadingSkeleton.form();
     if (_draft case final draft?) {
       return Column(
         key: _top,
@@ -488,7 +601,11 @@ class _CreateExerciseState extends ConsumerState<_CreateExercise> {
     );
   }
 
-  Widget _composer(BuildContext context, {bool dictation = false}) {
+  Widget _composer(
+    BuildContext context, {
+    bool dictation = false,
+    DictationLanguage? language,
+  }) {
     final c = context.copy;
     final title = dictation ? c.dictationWords : c.exercisePrompt;
     return Panel(
@@ -526,19 +643,21 @@ class _CreateExerciseState extends ConsumerState<_CreateExercise> {
               enabled: !_busy,
               minLines: 5,
               maxLines: 10,
-              maxLength: dictation ? maxExerciseQuestions * 49 : 600,
+              maxLength: dictation ? maxExerciseQuestions * 161 : 600,
               textCapitalization: dictation
                   ? TextCapitalization.none
                   : TextCapitalization.sentences,
-              style: dictation && _dictationSubject == 'chinese'
+              style: dictation && language == DictationLanguage.chinese
                   ? chineseDictationStyle(context.type.titleMedium)
                   : null,
-              onChanged: (_) => setState(() {}),
+              onChanged: (_) => setState(() => _error = null),
               decoration: InputDecoration(
                 hintText: dictation
-                    ? c.dictationWordsHint(
-                        dictationEntryLimit(_dictationSubject),
-                      )
+                    ? language == null || language == DictationLanguage.mixed
+                          ? c.dictationWordsAutoHint
+                          : c.dictationWordsHint(
+                              dictationEntryLimit(language.name),
+                            )
                     : c.exercisePromptExample,
                 filled: true,
                 fillColor: context.color.surface,
@@ -561,31 +680,33 @@ class _CreateExerciseState extends ConsumerState<_CreateExercise> {
   Widget _dictationForm(BuildContext context) {
     final c = context.copy;
     final words = wordLines(_words.text);
-    final lengthError = dictationLengthError(context, words, _dictationSubject);
+    final language = detectDictationLanguage(words);
+    final inputError = dictationInputError(context, words, language);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 12,
       children: [
-        DictationLanguageField(
-          subject: _dictationSubject,
-          onChanged: _busy
-              ? null
-              : (value) => setState(() => _dictationSubject = value),
-        ),
-        _composer(context, dictation: true),
+        DictationLanguageLabel(language: language),
+        _composer(context, dictation: true, language: language),
         if (words.length > maxExerciseQuestions)
           Text(
             c.exerciseCountRange(maxExerciseQuestions),
             style: TextStyle(color: context.color.error),
           ),
-        if (lengthError != null)
-          Text(lengthError, style: TextStyle(color: context.color.error)),
+        if (inputError != null)
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              inputError,
+              style: TextStyle(color: context.color.error),
+            ),
+          ),
         _button(
           context,
           label: _generating ? c.dictationReading : c.dictationReviewWords,
           icon: Icons.fact_check_outlined,
           submit:
-              lengthError == null &&
+              inputError == null &&
                   words.length <= maxExerciseQuestions &&
                   (words.isNotEmpty || _references.isNotEmpty)
               ? () => _reviewWords(words)
@@ -647,7 +768,7 @@ class _CreateExerciseState extends ConsumerState<_CreateExercise> {
               selected: !_customTotal && _count == n,
               onSelected: _busy
                   ? null
-                  : (_) => setState(() {
+                  : (_) => _updateSettings(() {
                       _customTotal = false;
                       _count = n;
                       _customCounts.clear();
@@ -663,6 +784,9 @@ class _CreateExerciseState extends ConsumerState<_CreateExercise> {
         ),
         ExpansionTile(
           key: const PageStorageKey('exercise-settings'),
+          initiallyExpanded: _advanced,
+          onExpansionChanged: (value) =>
+              _updateSettings(() => _advanced = value),
           leading: const Icon(Icons.tune),
           title: Text(c.exerciseAdvanced),
           tilePadding: EdgeInsets.zero,
@@ -706,7 +830,7 @@ class _CreateExerciseState extends ConsumerState<_CreateExercise> {
                   value: _guidance,
                   onChanged: _busy
                       ? null
-                      : (value) => setState(() => _guidance = value),
+                      : (value) => _updateSettings(() => _guidance = value),
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
@@ -714,7 +838,7 @@ class _CreateExerciseState extends ConsumerState<_CreateExercise> {
                   value: _shuffle,
                   onChanged: _busy
                       ? null
-                      : (value) => setState(() => _shuffle = value),
+                      : (value) => _updateSettings(() => _shuffle = value),
                 ),
                 if (_examMinutes case final minutes?)
                   _choices(c.exerciseDuration, minutes, {
@@ -804,7 +928,7 @@ class _CreateExerciseState extends ConsumerState<_CreateExercise> {
             labelPadding: const EdgeInsets.symmetric(horizontal: 4),
             onPressed: _busy
                 ? null
-                : () => setState(() => _moreTypes = !_moreTypes),
+                : () => _updateSettings(() => _moreTypes = !_moreTypes),
           ),
       ],
       action: IntrinsicWidth(
@@ -866,7 +990,7 @@ class _CreateExerciseState extends ConsumerState<_CreateExercise> {
     focus: _customCountFocus,
     inputKey: const ValueKey('exercise-custom-count'),
     onSelect: _editCustomCount,
-    onChanged: (value) => setState(() {
+    onChanged: (value) => _updateSettings(() {
       _count = int.tryParse(value) ?? 0;
       _customCounts.clear();
     }),
@@ -887,7 +1011,7 @@ class _CreateExerciseState extends ConsumerState<_CreateExercise> {
         onSelected: _busy
             ? null
             : (chosen) {
-                if (chosen) setState(() => change(entry.key));
+                if (chosen) _updateSettings(() => change(entry.key));
               },
       ),
   ]);
@@ -900,7 +1024,8 @@ class _CreateExerciseState extends ConsumerState<_CreateExercise> {
       keyboardType: TextInputType.number,
       maxLength: 2,
       decoration: InputDecoration(labelText: label, counterText: ''),
-      onChanged: (value) => setState(() => change(int.tryParse(value) ?? 0)),
+      onChanged: (value) =>
+          _updateSettings(() => change(int.tryParse(value) ?? 0)),
     ),
   );
 }

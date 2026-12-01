@@ -38,6 +38,10 @@ class PracticeSetError extends StatelessWidget {
         c.dictationAudioMissing,
       IdentityFailure(code: 'DICTATION_REFERENCE_EMPTY') =>
         c.dictationReferenceEmpty,
+      IdentityFailure(code: 'DICTATION_MIXED_LANGUAGE') =>
+        c.dictationMixedLanguage,
+      IdentityFailure(code: 'DICTATION_REFERENCE_LANGUAGE_MISMATCH') =>
+        c.dictationReferenceLanguageMismatch,
       IdentityFailure(code: 'DICTATION_WORD_LIMIT') => c.dictationWordLimit,
       IdentityFailure(code: 'DICTATION_WORD_INVALID') => c.dictationWordInvalid,
       IdentityFailure(code: 'DICTATION_READ_FAILED') => c.dictationReadFailed,

@@ -28,26 +28,32 @@ Words = Annotated[
 ]
 ExamMinutes = Annotated[int, Field(strict=True, ge=5, le=60)]
 DICTATION_VOICES = {"chinese": ("yue", "cmn"), "english": ("en", "uk")}
+DICTATION_LETTERS = {
+    "english": r"[A-Za-z\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u024f\u1e00-\u1eff]",
+    "chinese": r"[\u3400-\u9fff]",
+}
+
+
+def dictation_language(words):
+    value = normalize("NFKC", "\n".join(words))
+    languages = [
+        language for language, letters in DICTATION_LETTERS.items() if re.search(letters, value)
+    ]
+    return "mixed" if len(languages) > 1 else next(iter(languages), None)
 
 
 def validate_words(words, subject):
-    letters = (
-        r"[A-Za-z\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u024f\u1e00-\u1eff]"
-        if subject == "english"
-        else r"[\u3400-\u9fff]"
-    )
+    if subject not in DICTATION_LETTERS:
+        raise ValueError("Choose Chinese or English for dictation.")
+    letters = DICTATION_LETTERS[subject]
     punctuation = """ .,!?:;，。！？、：；…‘’“”'"()-—–「」『』《》"""
     entry = re.compile(rf"(?:{letters}|[0-9{re.escape(punctuation)}])+")
     keys = [normalize("NFKC", word) for word in words]
-    if (
-        subject not in DICTATION_VOICES
-        or len({key.casefold() for key in keys}) != len(keys)
-        or any(
-            len(word) > MAX_DICTATION_ENTRY_LENGTH[subject]
-            or not entry.fullmatch(key)
-            or not re.search(letters, key)
-            for word, key in zip(words, keys, strict=True)
-        )
+    if len({key.casefold() for key in keys}) != len(keys) or any(
+        len(word) > MAX_DICTATION_ENTRY_LENGTH[subject]
+        or not entry.fullmatch(key)
+        or not re.search(letters, key)
+        for word, key in zip(words, keys, strict=True)
     ):
         raise ValueError("Enter distinct entries in the selected language, one per line.")
 
@@ -208,7 +214,7 @@ class DraftJobsView(BaseModel):
 
 
 class DictationReferences(AttachmentInput):
-    subject: Literal["chinese", "english"]
+    subject: Literal["chinese", "english"] | None = None
     words: Words = Field(default_factory=list)
 
 

@@ -360,12 +360,6 @@ void main() {
           widget is IconButton && widget.tooltip == 'Create dictation paper',
     );
     expect(tester.widget<IconButton>(printer).onPressed, isNull);
-    await tester.tap(find.text('English'));
-    await tester.pumpAndSettle();
-    expect(printer, findsNothing);
-    expect(find.text('Mandarin'), findsNothing);
-    await tester.tap(find.text('Chinese'));
-    await tester.pumpAndSettle();
     await tester.enterText(
       find.widgetWithText(TextFormField, 'Title'),
       'Weather words',
@@ -385,7 +379,24 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    await add('Clouds');
+    expect(find.text('English'), findsOneWidget);
+    expect(printer, findsNothing);
+    expect(find.text('Mandarin'), findsNothing);
     await add('雨傘');
+    expect(
+      find.textContaining('Use either Chinese or English'),
+      findsOneWidget,
+    );
+    final saveButton = find.byWidgetPredicate(
+      (widget) => widget is IconButton && widget.tooltip == 'Save',
+    );
+    expect(tester.widget<IconButton>(saveButton).onPressed, isNull);
+    await tester.tap(find.byTooltip('Delete word').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.pumpAndSettle();
+    expect(find.text('Chinese'), findsOneWidget);
     await add('晴朗');
     await tester.tap(find.text('晴朗'));
     await tester.pumpAndSettle();
@@ -421,6 +432,7 @@ void main() {
     await tester.tap(find.byTooltip('Save'));
     await tester.pumpAndSettle();
     expect(tasks.saved?.words, ['晴天', '雨傘']);
+    expect(tasks.saved?.subject, 'chinese');
     expect(tasks.saved?.voice, isNull);
     expect(saved?.title, 'Weather words');
   });

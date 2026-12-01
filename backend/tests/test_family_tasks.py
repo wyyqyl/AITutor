@@ -1192,31 +1192,34 @@ def test_dictation_reads_original_files_and_merges_only_valid_words(world, monke
         original = reference_pdf()
     encoded = b64encode(original).decode()
     payload = {
-        "subject": "english",
         "words": ["Apple", "Pear"],
         "attachments": [{"mime": mime, "data": encoded}],
         "references_are_non_personal": True,
     }
     path = "/api/v1/tasks/dictation/read-words"
     sent = []
+    bilingual = False
 
     async def reply(request):
         wire = json.loads(request.content)
         system, message = wire["messages"]
         user = message["content"]
         sent.append(user)
-        assert json.loads(user[0]["text"]) == {"language": "english"}
+        assert json.loads(user[0]["text"]) == {"languages": ["chinese", "english"]}
         inline = f"data:{mime};base64,{encoded}"
         if mime == "image/jpeg":
             assert user[1]["image_url"]["url"] == inline
             assert "join lines that belong to the same sentence" in system["content"]
             assert "one sentence per entry" in system["content"]
             assert "160 characters" in system["content"]
+            assert "Include both Chinese and English" in system["content"]
             recognized = sentences
         else:
             assert user[1]["file"]["file_data"] == inline
             recognized = ["banana", "green apple"]
         assert "Pear" not in json.dumps(user)
+        if bilingual:
+            recognized = [*recognized, "雨傘"]
         answer = json.dumps({"words": ["apple", *recognized, alias, "word#"]})
         return httpx.Response(
             200,
@@ -1246,6 +1249,26 @@ def test_dictation_reads_original_files_and_merges_only_valid_words(world, monke
     expected = sentences if mime == "image/jpeg" else ["banana", "green apple"]
     assert result.json() == {"words": ["Apple", "Pear", *expected]}
     assert len(sent) == 1 and client.get("/api/v1/tasks", headers=parent).json() == []
+    if mime == "image/jpeg":
+        for words in (["晴天", "Cloud"], ["晴天 cloud"]):
+            invalid = client.post(path, headers=parent, json={**payload, "words": words})
+            assert (
+                invalid.status_code == 422 and invalid.json()["code"] == "DICTATION_MIXED_LANGUAGE"
+            )
+        assert len(sent) == 1
+        mixed = client.post(path, headers=parent, json={**payload, "words": ["晴天"]})
+        assert mixed.status_code == 422 and mixed.json()["code"] == "DICTATION_MIXED_LANGUAGE"
+        bilingual = True
+        mixed = client.post(path, headers=parent, json={**payload, "words": []})
+        assert mixed.status_code == 422 and mixed.json()["code"] == "DICTATION_MIXED_LANGUAGE"
+        bilingual = False
+        mismatch = client.post(
+            path, headers=parent, json={**payload, "subject": "chinese", "words": []}
+        )
+        assert (
+            mismatch.status_code == 422
+            and mismatch.json()["code"] == "DICTATION_REFERENCE_LANGUAGE_MISMATCH"
+        )
 
 
 def test_open_answer_ai_suggestion_uses_configured_model_and_leaves_marks_to_the_parent(
