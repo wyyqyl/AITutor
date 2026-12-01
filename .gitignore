@@ -1,0 +1,11 @@
+/.env
+/backend/.env
+/app/assets/firebase.json
+/backend/secrets/
+firebase-admin.json
+**/.venv/
+**/__pycache__/
+**/.pytest_cache/
+**/.ruff_cache/
+/artifacts/
+**/private-materials/

@@ -1,0 +1,131 @@
+import json
+from random import Random
+from uuid import uuid5
+
+from app.focus.ledger import execute
+from app.identity.errors import Failure
+from app.practice_sets import contracts as dto
+from app.practice_sets import player, rules
+from app.practice_sets.skills import skill_id
+
+
+class PracticeSets:
+    def __init__(self, identity):
+        self.identity = identity
+
+    async def next(self, actor, child, practice, version, position=None) -> dto.AssignedPractice:
+        if actor.role != "child":
+            raise Failure.CHILD_REQUIRED.error()
+        scope = {"household": actor.household_id, "child": child}
+        async with self.identity.engine.begin() as db:
+            await self.identity.scoped_child(db, actor, child, lock=True)
+            return await player.next_question(
+                db,
+                scope,
+                practice,
+                version,
+                self.identity.clock.now(),
+                position,
+            )
+
+
+async def _publish_item(db, saved, question, position, passage=None, *, shuffle=False):
+    practice = saved["id"]
+    version = saved["version"]
+    item = uuid5(practice, f"item:{position}")
+    version_id = uuid5(item, f"version:{version}")
+    source = f"practice-set:{practice}"
+    if question.calculation:
+        prompt, answer, answer_format = rules.calculation_result(question.calculation)
+        kind, choices, checker = "number", [], f"math:{answer_format}:1"
+    elif question.format in dto.INDEXED_TYPES:
+        prompt, answer = question.prompt, rules.index_key(question)
+        kind, choices, checker = (
+            "short_text",
+            rules.question_options(question),
+            f"exercise:{question.format}:1",
+        )
+    elif question.answer is not None:
+        kind, choices = "short_text", []
+        if question.format == "dictation":
+            prompt = {"zh-HK": "聆聽並默寫。", "zh-Hans": "听录音并默写。"}.get(
+                saved["language"], "Listen and write."
+            )
+            checker = "chinese_exact:1" if saved["subject"] == "chinese" else "text_exact:1"
+        elif question.format == "numeric_answer":
+            kind, prompt, checker = "number", question.prompt, "math:number:1"
+        elif question.format == "long_answer":
+            prompt, checker = question.prompt, "exercise:long_answer:1"
+        else:
+            prompt, checker = question.prompt, "text_exact:1"
+        answer = question.answer
+    else:
+        prompt, answer = question.prompt, str(question.correct_choice)
+        kind, checker = "choice", "exact:1"
+        choices = rules.question_options(question)
+    format = question.format
+    if shuffle and question.targets:
+        options = choices[: len(question.choices)]
+        targets = choices[len(question.choices) :]
+        Random(version_id.int).shuffle(targets)
+        choices = options + targets
+    elif format == "ordering" or (shuffle and choices):
+        Random(version_id.int).shuffle(choices)
+        if format == "ordering" and ",".join(option["id"] for option in choices) == answer:
+            choices.append(choices.pop(0))
+    if passage:
+        prompt = f"{passage}\n\n{prompt}"
+    await execute(db, "INSERT INTO content_items (id) VALUES (:id)", id=item)
+    await execute(
+        db,
+        """
+        INSERT INTO item_versions (id,item_id,version,kind,language,subject,prompt,choices,source_kind,source_reference)
+        VALUES (:id,:item,:version,:kind,:language,:subject,:prompt,CAST(:choices AS jsonb),'authored',:source)
+        """,
+        id=version_id,
+        item=item,
+        version=version,
+        kind=kind,
+        language=saved["language"],
+        subject=saved["subject"],
+        prompt=prompt,
+        choices=json.dumps(choices),
+        source=source,
+    )
+    await execute(
+        db,
+        """
+        INSERT INTO item_answer_keys (item_version_id,accepted_answer,hint,checker_version,details)
+        VALUES (:id,:answer,:hint,:checker,CAST(:details AS jsonb))
+        """,
+        id=version_id,
+        answer=answer,
+        checker=checker,
+        hint=question.hint or "",
+        details=json.dumps(
+            {
+                name: value
+                for name in ("variants", "explanation", "rubric")
+                if (value := getattr(question, name))
+            }
+        ),
+    )
+    await execute(
+        db,
+        """
+        INSERT INTO practice_set_items (set_id,position,item_version_id,marks,primary_skill_id,secondary_skill_id)
+        VALUES (:id,:position,:v,:marks,:primary_skill,:secondary_skill)
+        """,
+        id=practice,
+        position=position,
+        v=version_id,
+        marks=question.marks,
+        primary_skill=skill_id(saved["household_id"], saved["subject"], question.primary_skill),
+        secondary_skill=skill_id(saved["household_id"], saved["subject"], question.secondary_skill),
+    )
+    if saved["exam_minutes"] is None and question.format != "long_answer":
+        await execute(
+            db,
+            "INSERT INTO recall_items (item_version_id) VALUES (:id)",
+            id=version_id,
+        )

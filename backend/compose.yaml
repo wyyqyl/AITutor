@@ -1,0 +1,108 @@
+name: aitutor-local
+
+x-backend: &backend
+  image: learning-companion-backend:local
+  pull_policy: never
+  environment: &database
+    DB_HOST: postgres
+    DB_NAME: learning_companion
+    DB_USER: learning_companion
+    DB_PASSWORD: ${AITUTOR_DB_PASSWORD:?Set AITUTOR_DB_PASSWORD in .env}
+    MATERIAL_ROOT: /var/lib/aitutor/materials
+    PRIVACY_MAINTENANCE: ${AITUTOR_PRIVACY_MAINTENANCE:-false}
+  volumes:
+    - material_files:/var/lib/aitutor/materials
+
+x-firebase-admin: &firebase-admin
+  type: bind
+  source: ./secrets/firebase-admin.json
+  target: /run/secrets/firebase-admin.json
+  read_only: true
+  bind:
+    create_host_path: false
+
+services:
+  postgres:
+    image: postgres:18-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: learning_companion
+      POSTGRES_USER: learning_companion
+      POSTGRES_PASSWORD: ${AITUTOR_DB_PASSWORD:?Set AITUTOR_DB_PASSWORD in .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: [CMD, pg_isready, -h, localhost, -U, learning_companion, -d, learning_companion]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  migrate:
+    <<: *backend
+    command: [alembic, upgrade, head]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: *backend
+    pull_policy: build
+    restart: unless-stopped
+    build:
+      context: .
+      args:
+        ENABLE_OCR: ${AITUTOR_ENABLE_OCR:-true}
+    environment:
+      <<: *database
+      IDENTITY_MODE: firebase
+      IDENTITY_KEY: ${AITUTOR_IDENTITY_KEY:?Set AITUTOR_IDENTITY_KEY in .env}
+      GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/firebase-admin.json
+      EXERCISE_PUSH_ENABLED: ${AITUTOR_EXERCISE_PUSH_ENABLED:-false}
+      WEB_ROOT: /srv/flutter/web
+      LITELLM_BASE_URL: ${LITELLM_BASE_URL:-}
+      LITELLM_MODEL: ${LITELLM_MODEL:-}
+      LITELLM_API_KEY: ${LITELLM_API_KEY:-}
+      AZURE_TTS_REGION: ${AZURE_TTS_REGION:-}
+      AZURE_TTS_KEY: ${AZURE_TTS_KEY:-}
+      MATERIAL_OCR_MODELS: /opt/aitutor/ocr
+    volumes:
+      - material_files:/var/lib/aitutor/materials
+      - ../app/build:/srv/flutter:ro
+      - *firebase-admin
+    command: [uvicorn, app.main:app, --host, 0.0.0.0, --port, '8000', --no-access-log]
+    ports:
+      - '127.0.0.1:${AITUTOR_API_PORT:-8780}:8000'
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/ready', timeout=3).close()"]
+      start_period: 90s
+      interval: 3s
+      timeout: 4s
+      retries: 10
+
+  worker:
+    <<: *backend
+    command: [python, -m, app.worker]
+    restart: unless-stopped
+    environment:
+      <<: *database
+      AZURE_TTS_REGION: ${AZURE_TTS_REGION:-}
+      AZURE_TTS_KEY: ${AZURE_TTS_KEY:-}
+      MATERIAL_OCR_MODELS: /opt/aitutor/ocr
+      LITELLM_BASE_URL: ${LITELLM_BASE_URL:-}
+      LITELLM_MODEL: ${LITELLM_MODEL:-}
+      LITELLM_API_KEY: ${LITELLM_API_KEY:-}
+      EXERCISE_PUSH_ENABLED: ${AITUTOR_EXERCISE_PUSH_ENABLED:-false}
+      GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/firebase-admin.json
+    volumes:
+      - material_files:/var/lib/aitutor/materials
+      - *firebase-admin
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  postgres_data:
+  material_files:

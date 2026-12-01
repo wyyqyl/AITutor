@@ -1,0 +1,53 @@
+{
+  "outlines": {
+    "url": "https://registry.npmjs.org/hanzi-writer-data/-/hanzi-writer-data-2.0.1.tgz",
+    "sha256": "72baf3d82b114e60d6e40ea05f24d2262a05cd39d544e2f322ba2fceb7beff15"
+  },
+  "unihan": {
+    "url": "https://www.unicode.org/Public/17.0.0/ucd/Unihan.zip",
+    "sha256": "f7a48b2b545acfaa77b2d607ae28747404ce02baefee16396c5d2d7a8ef34b5e"
+  },
+  "worksheet": {
+    "repo": "forumdata-collab/chinese-worksheet",
+    "revision": "449c9c3b2f8b5a9b0e300836a6ec8b064ba9448b",
+    "sha256": "b2776cb33bb3d3c122606d0fd9473ad6464c5554a5763ddfecca8b284ee1087e",
+    "files": {
+      "hk_order.js": "8c79a96a8df4b095293123b90f55b74cecbc647dd6b8c52b13224517329d5968",
+      "LICENSE": "4df5991ba30c05d1694f2d17a4ea02d9fcadf44bb60e4c2bbe586c51a037f292"
+    }
+  },
+  "vocabulary": {
+    "repo": "drkameleon/complete-hsk-vocabulary",
+    "revision": "7ac65bf1a6387d35f1ade478906172a19311c7f9",
+    "files": {
+      "wordlists/inclusive/new/6.json": "0f51bff61f935b79a940a9ab8d80069148df4a7e0e3f80fce6a0fb7960b244cb",
+      "LICENSE": "21094287f6e487f6978cf240c67603e4a0e9f341c6e732558d052feb44210c8f"
+    }
+  },
+  "mandarin": {
+    "repo": "davinfifield/mp3-chinese-pinyin-sound",
+    "revision": "aa25ecce7b7fb02757b2c2b8e3c01aa975812edc",
+    "sha256": "352ed8a96e6bf2d5b27d28b0925f1d027cb78919fdc00eda935ce26201538b01"
+  },
+  "cantonese": {
+    "repo": "jyutnet/jyutnet-cantonese-syllables",
+    "revision": "4f4204b03a3694cb4451ffeda064bc1e6c71629f",
+    "sha256": "b3f48b402609a57e500ece38521e2cd7b8dcdc0cb2b4a133e4e2aa6fe6663564"
+  },
+  "mandarin_supplement": {
+    "repo": "hugolpz/audio-cmn",
+    "revision": "f759a0f18f27690742957619e1248ed91e9b3f2c",
+    "files": {
+      "24k-abr/syllabs/cmn-biao1.mp3": "2d9efba0d700c1a349b2b1e37f248e0ba5a73206f3002f336e6382885ccc54c8",
+      "24k-abr/syllabs/cmn-zhan1.mp3": "6ea16769038d5c7b84a6c2583fa18127cab9049b63d216601bf69a8b248d597a",
+      "24k-abr/syllabs/cmn-xiu1.mp3": "c23b30e758d777d28dbe00985749b763efd5467d22257dc1dfb7f2f5d53a35a1",
+      "24k-abr/syllabs/cmn-diao1.mp3": "825e3dca0f8d24401b8c1af5745177080248d10cde35c008c8f2626075278bb0",
+      "24k-abr/syllabs/cmn-cuo2.mp3": "cee2c8da12545f54fc2781edac5481f7f9f383a0014dd444f8071a668a9a1f55",
+      "24k-abr/syllabs/cmn-xiang2.mp3": "84e1038422c726cb51f3a15b9e842c38b3badbf4b13a7d325b955f6d5207893c",
+      "24k-abr/syllabs/cmn-sang3.mp3": "81ed53105157f007a9688b9331576ce1b8c4fcc37eeda267d4450aaa5b067eb7",
+      "24k-abr/syllabs/cmn-zhai4.mp3": "589d26a1e6ff788d929a6700f1e2f66c23965a40ed64c7886a84bf2a2c5b7d96",
+      "24k-abr/syllabs/cmn-mou3.mp3": "6422e5328984cde164c84421e49d953692b9171259a73916892c22047ca7f2a3",
+      "24k-abr/syllabs/cmn-lun1.mp3": "4af11df13701496ab615553b5c566122fc3172eec99e33117b15c19e1c91f170"
+    }
+  }
+}

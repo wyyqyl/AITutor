@@ -1,0 +1,60 @@
+name: Project checks
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    env:
+      DB_NAME: aitutor_identity_test
+      DB_USER: aitutor_test
+      DB_PASSWORD: synthetic-identity-test
+      IDENTITY_TEST_DATABASE: '1'
+    services:
+      postgres:
+        image: postgres:18-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35
+        env:
+          POSTGRES_DB: aitutor_identity_test
+          POSTGRES_USER: aitutor_test
+          POSTGRES_PASSWORD: synthetic-identity-test
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U aitutor_test -d aitutor_identity_test" --health-interval 5s --health-timeout 3s --health-retries 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.6.8'
+      - run: uv sync --locked
+      - run: uv run --locked ruff format --check .
+      - run: uv run --locked ruff check .
+      - run: uv run --locked alembic upgrade head
+      - run: uv run --locked pytest -q tests/test_foundation.py tests/test_identity.py tests/test_workspace_access.py tests/test_family_tasks.py tests/test_learning.py tests/test_focus.py tests/test_phase_one_progress.py tests/test_materials.py tests/test_tutor.py tests/test_tutor_eval.py
+      - run: uv run --locked python -m app.openapi_snapshot --check
+      - run: python -B -m unittest -v spikes.test_provider_gate spikes.test_safety_eval
+        working-directory: .
+
+  flutter:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.0'
+          channel: stable
+      - run: flutter pub get --enforce-lockfile
+      - run: git ls-files '*.dart' -z | xargs -0 dart format --output=none --set-exit-if-changed
+      - run: dart run build_runner build
+      - run: flutter analyze --no-pub
+      - run: flutter test --no-pub

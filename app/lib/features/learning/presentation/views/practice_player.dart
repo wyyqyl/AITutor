@@ -1,0 +1,502 @@
+import 'dart:async';
+
+import 'package:ai_tutor/core/api/api_transport.dart';
+import 'package:ai_tutor/core/session/identity_session.dart';
+import 'package:ai_tutor/core/ui/design.dart';
+import 'package:ai_tutor/core/ui/question_navigator.dart';
+import 'package:ai_tutor/features/auth/presentation/views/identity_components.dart';
+import 'package:flutter_hooks/flutter_hooks.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../data/models/practice_contract.dart';
+import '../view_models/practice_view_model.dart';
+import 'practice_answers.dart';
+import 'practice_audio.dart';
+import 'practice_layout.dart';
+import 'practice_question_view.dart';
+
+class PracticePlayer extends HookConsumerWidget {
+  const PracticePlayer({
+    super.key,
+    required this.session,
+    required this.childId,
+    required this.onFinish,
+    this.deck = PracticeDeck.maths,
+    this.assignment,
+  });
+
+  final IdentitySession session;
+  final String childId;
+  final VoidCallback onFinish;
+  final PracticeDeck deck;
+  final AssignedSet? assignment;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final language = Localizations.localeOf(context).languageCode == 'zh'
+        ? 'zh-HK'
+        : 'en';
+    final provider = practiceViewModelProvider(
+      session,
+      childId,
+      deck,
+      assignment: assignment,
+    );
+    final view = ref.watch(provider);
+    final model = ref.read(provider.notifier);
+    final controller = useTextEditingController();
+    final scroll = useScrollController();
+    final feedback = useMemoized(GlobalKey.new);
+    useEffect(() {
+      Future.microtask(() {
+        if (context.mounted) model.next(language);
+      });
+      return null;
+    }, [provider]);
+    ref.listen(provider.select((state) => state.revision), (_, _) {
+      controller.text = ref.read(provider).input;
+      if (scroll.hasClients) scroll.jumpTo(0);
+    });
+    ref.listen(
+      provider.select((state) => (state.revision, state.result ?? state.error)),
+      (before, after) {
+        if (before?.$1 != after.$1 || before?.$2 != null || after.$2 == null) {
+          return;
+        }
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (feedback.currentContext case final anchor?) {
+            Scrollable.ensureVisible(
+              anchor,
+              alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+              duration: MediaQuery.disableAnimationsOf(anchor)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 200),
+            );
+          }
+        });
+      },
+    );
+
+    final data = view.exercise;
+    if (data == null) {
+      final error = view.error;
+      return error == null
+          ? const SingleChildScrollView(
+              padding: EdgeInsets.all(16),
+              child: LoadingSkeleton.question(),
+            )
+          : IdentityLoadError(error: error, retry: () => model.next(language));
+    }
+    final c = context.copy;
+    final question = data.question;
+    final exam = data.exam;
+    final reviewing = exam?.finished == true;
+    final finished = data.total > 0 && data.completed >= data.total;
+    final label = _subject(context, question?.subject);
+    final number = data.position;
+    final navigation = number == null
+        ? null
+        : QuestionNavigator(
+            position: number,
+            total: data.total,
+            enabled: !view.busy,
+            onJump: (position) {
+              if (position != number) model.next(language, position: position);
+            },
+          );
+    final result = view.result;
+    final inExam = exam != null && !reviewing;
+    final exercise = data.id;
+    final answer =
+        view.pendingAnswer ??
+        (view.paper
+            ? 'written_on_paper'
+            : view.selection ??
+                  (question?.format == AnswerFormat.ordering
+                      ? question!.choices.map((choice) => choice.id).join(',')
+                      : view.input.trim()));
+    final canSubmit =
+        exercise != null &&
+        !view.busy &&
+        !data.submitted &&
+        !reviewing &&
+        result == null &&
+        !view.attemptClosed &&
+        question?.completeAnswer(answer) == true;
+
+    void submit() {
+      if (!canSubmit) return;
+      model.submit(
+        exercise,
+        answer,
+        view.pendingAnswer != null
+            ? view.pendingMode
+            : view.paper
+            ? PracticeResponseMode.paper
+            : PracticeResponseMode.typed,
+      );
+    }
+
+    final closed =
+        data.submitted || result != null || view.attemptClosed || reviewing;
+    final primary = question == null
+        ? c.exerciseDone
+        : reviewing
+        ? c.exerciseViewResults
+        : closed
+        ? (finished ? c.finish : c.practiceNext)
+        : view.busy && view.pendingAnswer != null
+        ? c.practiceChecking
+        : c.exerciseSubmit;
+    final VoidCallback? primaryAction = view.busy
+        ? null
+        : question == null
+        ? onFinish
+        : closed
+        ? () => model.next(language)
+        : canSubmit
+        ? submit
+        : null;
+
+    return PracticeViewport(
+      scroll: scroll,
+      action: primary,
+      busy: view.busy,
+      onAction: primaryAction,
+      body: (context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 12,
+        children: [
+          if (question != null || data.total > 0) ...[
+            PracticeMetadata(
+              subject: label,
+              question: question,
+              timed: exam != null,
+              trailing: data.total > 0
+                  ? Text(
+                      c.practiceCompleted(data.completed, data.total),
+                      style: context.type.labelMedium,
+                    )
+                  : null,
+            ),
+            if (data.total > 0)
+              LinearProgressIndicator(
+                value: data.completed / data.total,
+                minHeight: 5,
+                borderRadius: BorderRadius.circular(4),
+              ),
+          ],
+          if (exam != null)
+            if (reviewing) ...[
+              Text(
+                c.timedPaperScore(exam.marks ?? 0, exam.maxMarks ?? data.total),
+                style: context.type.titleMedium,
+              ),
+              if (exam.pendingMarks > 0)
+                Text(c.exercisePendingMarks(exam.pendingMarks)),
+            ] else
+              _ExamCountdown(
+                secondsLeft: exam.secondsLeft,
+                busy: view.busy,
+                onExpiry: () => model.next(language),
+              ),
+          ?navigation,
+          if (question == null) ...[
+            if (!reviewing)
+              PracticePrompt(
+                deck == PracticeDeck.review
+                    ? c.reviewEmpty
+                    : data.total == 0
+                    ? c.practiceNoQuestions
+                    : c.lessonFinished,
+              ),
+            if (data.completed > 0)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton(
+                  onPressed: view.busy
+                      ? null
+                      : () {
+                          if (deck == PracticeDeck.dictation) {
+                            model.repeatDictation(
+                              data.dictationRound ?? 0,
+                              language,
+                            );
+                          } else {
+                            model.next(language, position: 1);
+                          }
+                        },
+                  child: Text(
+                    deck == PracticeDeck.dictation
+                        ? c.practiceAgain
+                        : c.exerciseReviewAnswers,
+                  ),
+                ),
+              ),
+          ] else
+            ..._question(
+              context,
+              view,
+              model,
+              controller,
+              question,
+              language,
+              inExam: inExam,
+              reviewing: reviewing,
+              panelPrompt: practicePromptPanel(context, question),
+              feedback: feedback,
+              onSubmitted: canSubmit ? (_) => submit() : null,
+            ),
+          if (view.error case final error?)
+            Semantics(
+              key: result == null ? feedback : null,
+              liveRegion: true,
+              child: Text(
+                error is IdentityFailure && error.code == 'EXAM_TIME_ENDED'
+                    ? c.timedPaperEnded
+                    : identityMessage(context, error),
+                style: TextStyle(color: context.color.error),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  String _subject(BuildContext context, String? subject) {
+    final c = context.copy;
+    if (subject != null) {
+      return switch (subject) {
+        'science' => c.exerciseScience,
+        'other' => c.exerciseOther,
+        _ => subjectLabel(context, subject),
+      };
+    }
+    return switch (deck) {
+      PracticeDeck.maths => c.mathSubject,
+      PracticeDeck.chinese || PracticeDeck.dictation => c.chineseSubject,
+      PracticeDeck.english => c.englishSubject,
+      PracticeDeck.general => c.exerciseScience,
+      PracticeDeck.review => c.dueReview,
+      PracticeDeck.assigned => c.practice,
+    };
+  }
+
+  List<Widget> _question(
+    BuildContext context,
+    PracticeViewState view,
+    PracticeViewModel model,
+    TextEditingController controller,
+    PracticeQuestion question,
+    String language, {
+    required bool inExam,
+    required bool reviewing,
+    required bool panelPrompt,
+    required GlobalKey feedback,
+    required ValueChanged<String>? onSubmitted,
+  }) {
+    final c = context.copy;
+    final data = view.exercise!;
+    final exercise = data.id;
+    final result = view.result;
+    final editable = view.editable;
+    final dictation = question.format == AnswerFormat.dictation;
+    final audio = exercise != null && question.voices.isNotEmpty && editable
+        ? PracticeAudio(
+            key: ValueKey(exercise),
+            voices: question.voices,
+            preferredVoice: view.voice,
+            onVoiceChanged: model.setVoice,
+            load: (voice) => model.audio(exercise, voice),
+          )
+        : null;
+    final correct = result?.outcome == PracticeOutcome.correct;
+    final hasWorkedSteps =
+        deck == PracticeDeck.maths && question.typeCode == 'numeric_answer';
+    final showSolution =
+        exercise != null &&
+        result != null &&
+        !inExam &&
+        question.hasSolution &&
+        !result.skippedAudio &&
+        result.feedback == null &&
+        view.steps == null &&
+        (!correct || question.hasExplanation || hasWorkedSteps);
+    final actions = [
+      if (exercise != null &&
+          !inExam &&
+          question.hasHint &&
+          view.hint == null &&
+          editable)
+        TextButton.icon(
+          onPressed: () => model.hint(exercise, language),
+          icon: const Icon(Icons.lightbulb_outline),
+          label: Text(c.hint),
+        ),
+      if (dictation && !inExam && editable)
+        TextButton(
+          onPressed: model.paperOrType,
+          child: Text(view.paper ? c.practiceTypeAnswer : c.practiceOnPaper),
+        ),
+      if (exercise != null && audio != null && !inExam)
+        TextButton(
+          onPressed: () => model.skip(exercise),
+          child: Text(c.practiceSkipQuestion),
+        ),
+    ];
+    final unanswered = reviewing && !data.submitted;
+    return [
+      PracticeQuestionView(
+        question: question,
+        controller: controller,
+        selection: view.selection,
+        submitted: data.submitted,
+        result: inExam ? null : result,
+        panelPrompt: panelPrompt,
+        audio: audio,
+        responseStatus: view.paper
+            ? Text(
+                result == null
+                    ? c.practicePaperInstruction
+                    : c.timedAnswerSaved,
+              )
+            : unanswered
+            ? Text(c.exerciseUnanswered)
+            : result?.skippedAudio == true
+            ? const SizedBox.shrink()
+            : null,
+        onChoice: editable ? model.select : null,
+        onText: editable ? model.type : null,
+        onSubmitted: editable ? onSubmitted : null,
+      ),
+      if (result != null || data.submitted)
+        PracticeFeedback(
+          key: feedback,
+          result: result,
+          question: question,
+          selection: view.selection,
+          savedOnly: inExam,
+          action: showSolution
+              ? TextButton(
+                  onPressed: view.busy
+                      ? null
+                      : () => model.solution(exercise, language),
+                  child: Text(
+                    hasWorkedSteps
+                        ? c.practiceShowSteps
+                        : correct
+                        ? c.exerciseShowExplanation
+                        : c.practiceShowAnswer,
+                  ),
+                )
+              : null,
+        ),
+      if (view.hint case final hint?)
+        Semantics(
+          liveRegion: true,
+          child: Panel(tinted: true, child: Text(hint)),
+        ),
+      if (view.steps case final steps?)
+        Panel(
+          tinted: true,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 6,
+            children: [
+              Text(
+                hasWorkedSteps
+                    ? c.practiceSteps
+                    : correct
+                    ? c.exerciseExplanation
+                    : c.exerciseAnswer,
+                style: context.type.titleSmall,
+              ),
+              for (final step
+                  in correct && question.hasExplanation && steps.length > 1
+                      ? steps.skip(1)
+                      : steps)
+                Text(
+                  step,
+                  style:
+                      dictation &&
+                          question.voices.any(
+                            (voice) =>
+                                voice == PracticeVoice.yue ||
+                                voice == PracticeVoice.cmn,
+                          )
+                      ? chineseDictationStyle(context.type.headlineSmall)
+                      : null,
+                ),
+            ],
+          ),
+        ),
+      if (actions.isNotEmpty)
+        Wrap(spacing: 8, runSpacing: 4, children: actions),
+    ];
+  }
+}
+
+class _ExamCountdown extends StatefulWidget {
+  const _ExamCountdown({
+    required this.secondsLeft,
+    required this.busy,
+    required this.onExpiry,
+  });
+  final int secondsLeft;
+  final bool busy;
+  final VoidCallback onExpiry;
+
+  @override
+  State<_ExamCountdown> createState() => _ExamCountdownState();
+}
+
+class _ExamCountdownState extends State<_ExamCountdown> {
+  Timer? _timer;
+  final _elapsed = Stopwatch();
+
+  @override
+  void initState() {
+    super.initState();
+    _start();
+  }
+
+  @override
+  void didUpdateWidget(covariant _ExamCountdown oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.secondsLeft != oldWidget.secondsLeft) _start();
+  }
+
+  void _start() {
+    _timer?.cancel();
+    _elapsed
+      ..reset()
+      ..start();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!widget.busy && _remaining == 0) {
+        _timer?.cancel();
+        widget.onExpiry();
+      } else {
+        setState(() {});
+      }
+    });
+  }
+
+  int get _remaining =>
+      (widget.secondsLeft - _elapsed.elapsed.inSeconds).clamp(0, 3600);
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _elapsed.stop();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final seconds = _remaining;
+    final time =
+        '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
+    return StatusLabel(context.copy.timedPaperTime(time), Icons.timer_outlined);
+  }
+}

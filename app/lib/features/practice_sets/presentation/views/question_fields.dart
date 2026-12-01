@@ -1,0 +1,837 @@
+import 'package:ai_tutor/core/ui/answer_choices.dart';
+import 'package:ai_tutor/core/ui/design.dart';
+import 'package:ai_tutor/core/ui/question_labels.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../data/models/practice_set_models.dart';
+
+class QuestionFields extends StatelessWidget {
+  const QuestionFields({
+    super.key,
+    required this.item,
+    required this.change,
+    required this.busy,
+    this.paper = false,
+    this.chineseDictation = false,
+  });
+
+  final PracticeQuestionDraft item;
+  final ValueChanged<PracticeQuestionDraft> change;
+  final bool busy, paper, chineseDictation;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.copy;
+    final format = item.format;
+    final dictation = format == 'dictation';
+    final calculation = item.calculation;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 14,
+      children: [
+        if (!dictation)
+          _section(
+            context,
+            c.exerciseQuestionText,
+            calculation != null
+                ? _calculation(context, calculation)
+                : Semantics(
+                    label: c.exerciseQuestionText,
+                    child: TextFormField(
+                      initialValue: item.prompt,
+                      enabled: !busy,
+                      minLines: 1,
+                      maxLines: 6,
+                      decoration: const InputDecoration(),
+                      validator: (value) {
+                        final text = value?.trim() ?? '';
+                        final blanks = '____'.allMatches(text).length;
+                        return text.replaceAll('____', '').trim().length < 4 ||
+                                text.length > 500 ||
+                                (format == 'fill_blank' && blanks != 1) ||
+                                (format == 'word_bank' &&
+                                    (blanks < 1 || blanks > 4))
+                            ? c.practiceCheckFields
+                            : null;
+                      },
+                      onChanged: (value) {
+                        if (format != 'word_bank') {
+                          change(item.copyWith(prompt: value.trim()));
+                          return;
+                        }
+                        final blanks = '____'
+                            .allMatches(value)
+                            .length
+                            .clamp(1, 4);
+                        change(
+                          item.copyWith(
+                            prompt: value.trim(),
+                            correctChoices: List.generate(blanks, _keyAt),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+            trailing: MetadataBadge(exerciseFormatLabels(context)[format]!),
+          ),
+        if (calculation == null) _answers(context),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final fields = [
+              _skillField(context, c.exercisePrimarySkill, item.primarySkill, (
+                value,
+              ) {
+                change(item.copyWith(primarySkill: value));
+              }),
+              _skillField(
+                context,
+                c.exerciseSecondarySkill,
+                item.secondarySkill,
+                (value) => change(item.copyWith(secondarySkill: value)),
+                primaryRequired: true,
+              ),
+            ];
+            return constraints.maxWidth < 480
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 8,
+                    children: fields,
+                  )
+                : Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 8,
+                    children: [
+                      for (final field in fields) Expanded(child: field),
+                    ],
+                  );
+          },
+        ),
+        if (item.sourceQuote case final quote?)
+          Text(c.practiceSourceQuote(quote), style: context.type.bodySmall),
+        if (paper || item.hint != null || item.explanation != null)
+          _section(
+            context,
+            c.exerciseMarking,
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 6,
+              children: [
+                if (paper)
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: SizedBox(
+                      width: MediaQuery.textScalerOf(context).scale(146),
+                      child: TextFormField(
+                        initialValue: item.marks.toString(),
+                        enabled: !busy,
+                        keyboardType: TextInputType.number,
+                        decoration: InputDecoration(labelText: c.exerciseMarks),
+                        validator: (value) {
+                          final marks = int.tryParse(value ?? '');
+                          return marks == null || marks < 1 || marks > 10
+                              ? c.practiceCheckFields
+                              : null;
+                        },
+                        onChanged: (value) => change(
+                          item.copyWith(marks: int.tryParse(value) ?? 0),
+                        ),
+                      ),
+                    ),
+                  ),
+                if (item.hint case final hint?)
+                  _text(
+                    context,
+                    c.hint,
+                    hint,
+                    (value) => change(item.copyWith(hint: value)),
+                    limit: 250,
+                    optional: true,
+                  ),
+                if (item.explanation case final explanation?)
+                  _text(
+                    context,
+                    c.exerciseExplanation,
+                    explanation,
+                    (value) => change(item.copyWith(explanation: value)),
+                    limit: 500,
+                    optional: true,
+                  ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _skillField(
+    BuildContext context,
+    String label,
+    String? skill,
+    ValueChanged<String?> update, {
+    bool primaryRequired = false,
+  }) => TextFormField(
+    initialValue: skill,
+    enabled: !busy,
+    maxLength: 64,
+    decoration: InputDecoration(labelText: label, counterText: ''),
+    validator: (value) {
+      final text = value?.trim() ?? '';
+      if (text.isEmpty) return null;
+      if (primaryRequired && item.primarySkill == null) {
+        return context.copy.exercisePrimarySkillRequired;
+      }
+      return text.characters.length < 2
+          ? context.copy.practiceCheckFields
+          : null;
+    },
+    onChanged: (value) {
+      final text = value.trim();
+      update(text.isEmpty ? null : text);
+    },
+  );
+
+  Widget _section(
+    BuildContext context,
+    String title,
+    Widget content, {
+    Widget? trailing,
+  }) {
+    final heading = Semantics(
+      header: true,
+      child: Text(title, style: context.type.titleSmall),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 5,
+      children: [
+        if (trailing == null)
+          heading
+        else
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 4,
+            children: [heading, trailing],
+          ),
+        content,
+      ],
+    );
+  }
+
+  Widget _calculation(BuildContext context, PracticeCalculation calculation) {
+    final c = context.copy;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 8,
+      children: [
+        Text(
+          calculationExpression(calculation),
+          style: context.type.titleMedium,
+        ),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final (index, number) in calculation.operands.indexed)
+              SizedBox(
+                width: 104 * MediaQuery.textScalerOf(context).scale(14) / 14,
+                child: TextFormField(
+                  initialValue: number < 0 ? '' : number.toString(),
+                  enabled: !busy,
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(
+                    labelText: c.practiceOperand(index + 1),
+                  ),
+                  validator: (value) {
+                    final number = int.tryParse(value ?? '');
+                    return number == null || number < 0 || number > 9999
+                        ? c.practiceCheckFields
+                        : null;
+                  },
+                  onChanged: (value) {
+                    final operands = [...calculation.operands]
+                      ..[index] = int.tryParse(value) ?? -1;
+                    change(
+                      item.copyWith(
+                        calculation: calculation.copyWith(operands: operands),
+                      ),
+                    );
+                  },
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _answers(BuildContext context) {
+    final c = context.copy;
+    return switch (item.format) {
+      'single_choice' || 'multiple_choice' => _section(
+        context,
+        c.exerciseAnswers,
+        _choices(context),
+      ),
+      'true_false' => _section(
+        context,
+        c.exerciseAnswer,
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            for (final (index, choice) in item.choices.indexed)
+              ChoiceChip(
+                label: Text(choice),
+                selected: item.correctChoice == index,
+                onSelected: busy
+                    ? null
+                    : (selected) {
+                        if (selected) {
+                          change(item.copyWith(correctChoice: index));
+                        }
+                      },
+              ),
+          ],
+        ),
+      ),
+      'matching' || 'classification' => _mapping(context),
+      'ordering' => _ordering(context),
+      'word_bank' => _bank(context),
+      _ => _writtenAnswer(context),
+    };
+  }
+
+  Widget _writtenAnswer(BuildContext context) {
+    final c = context.copy;
+    final long = item.format == 'long_answer';
+    final dictation = item.format == 'dictation';
+    final label = dictation
+        ? c.dictationWord
+        : long
+        ? c.exerciseSampleAnswer
+        : c.exerciseAnswer;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 12,
+      children: [
+        _section(
+          context,
+          label,
+          _text(
+            context,
+            label,
+            item.answer ?? '',
+            (value) => change(item.copyWith(answer: value)),
+            limit: dictation
+                ? 48
+                : long
+                ? 500
+                : 120,
+            minLines: long ? 2 : 1,
+            keyboardType: item.format == 'numeric_answer'
+                ? const TextInputType.numberWithOptions(
+                    decimal: true,
+                    signed: true,
+                  )
+                : null,
+            labeled: false,
+            showHint: false,
+            style: dictation && chineseDictation
+                ? chineseDictationStyle(context.type.titleMedium)
+                : null,
+          ),
+          trailing: dictation ? MetadataBadge(c.dictation) : null,
+        ),
+        if (item.variants.isNotEmpty)
+          _section(
+            context,
+            c.exerciseAlsoAccept,
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 5,
+              children: [
+                for (final (i, variant) in item.variants.indexed)
+                  _text(context, c.exerciseVariant(i + 1), variant, (value) {
+                    final variants = [...item.variants]..[i] = value;
+                    change(item.copyWith(variants: variants));
+                  }, labeled: false),
+              ],
+            ),
+          ),
+        if (item.rubric.isNotEmpty)
+          _section(
+            context,
+            c.exerciseRubricTitle,
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 5,
+              children: [
+                for (final (i, criterion) in item.rubric.indexed)
+                  _text(context, c.exerciseCriterion(i + 1), criterion, (
+                    value,
+                  ) {
+                    final rubric = [...item.rubric]..[i] = value;
+                    change(item.copyWith(rubric: rubric));
+                  }, labeled: false),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _choices(BuildContext context) {
+    final c = context.copy;
+    final multiple = item.format == 'multiple_choice';
+    final fields = Column(
+      spacing: 8,
+      children: [
+        for (final (i, choice) in item.choices.indexed)
+          Row(
+            children: [
+              Tooltip(
+                message: c.exerciseMarkCorrect(i + 1),
+                child: multiple
+                    ? Checkbox(
+                        value: item.correctChoices.contains(i),
+                        onChanged: busy
+                            ? null
+                            : (selected) {
+                                final keys = {...item.correctChoices};
+                                if (selected == true) {
+                                  keys.add(i);
+                                } else {
+                                  keys.remove(i);
+                                }
+                                change(
+                                  item.copyWith(
+                                    correctChoices: keys.toList()..sort(),
+                                  ),
+                                );
+                              },
+                      )
+                    : Radio<int>(value: i, enabled: !busy),
+              ),
+              Expanded(child: _choice(context, i, choice)),
+            ],
+          ),
+        if (multiple)
+          _validate(
+            context,
+            item.correctChoices.length >= 2 &&
+                item.correctChoices.length < item.choices.length,
+          ),
+      ],
+    );
+    return multiple
+        ? fields
+        : RadioGroup<int>(
+            groupValue: item.correctChoice,
+            onChanged: (value) {
+              if (!busy) change(item.copyWith(correctChoice: value));
+            },
+            child: fields,
+          );
+  }
+
+  Widget _mapping(BuildContext context) {
+    final c = context.copy;
+    final matching = item.format == 'matching';
+    final targetLabel = matching ? c.exerciseMatches : c.exerciseCategory;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 12,
+      children: [
+        _section(
+          context,
+          matching ? c.exerciseTargets : c.exerciseCategories,
+          _fieldGrid(
+            columns: matching ? 2 : 3,
+            minWidth: matching ? 210 : 85,
+            fields: [
+              for (final (i, target) in item.targets.indexed)
+                _text(context, c.exerciseTarget(i + 1), target, (value) {
+                  final targets = [...item.targets]..[i] = value;
+                  change(item.copyWith(targets: targets));
+                }, labeled: false),
+            ],
+          ),
+        ),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final scaler = MediaQuery.textScalerOf(context);
+            final columns = constraints.maxWidth >= scaler.scale(510);
+            Widget row(Widget left, Widget right) => Row(
+              spacing: 8,
+              children: [
+                Expanded(child: left),
+                Expanded(child: right),
+              ],
+            );
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: columns ? 5 : 9,
+              children: [
+                if (columns)
+                  row(
+                    _columnLabel(context, c.exerciseItem),
+                    _columnLabel(context, targetLabel),
+                  )
+                else
+                  _columnLabel(
+                    context,
+                    matching
+                        ? c.exerciseMatchingPairs
+                        : c.exerciseItemCategories,
+                  ),
+                for (final (i, label) in item.choices.indexed)
+                  Builder(
+                    builder: (context) {
+                      final source = _choice(context, i, label);
+                      final target = _select(
+                        context,
+                        c.exerciseTargetFor(i + 1),
+                        item.targets,
+                        _keyAt(i),
+                        (value) {
+                          final keys = List.generate(
+                            item.choices.length,
+                            _keyAt,
+                          );
+                          final previous = keys.indexOf(value);
+                          if (matching && previous >= 0 && previous != i) {
+                            keys[previous] = keys[i];
+                          }
+                          keys[i] = value;
+                          change(item.copyWith(correctChoices: keys));
+                        },
+                      );
+                      if (columns) return row(source, target);
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        spacing: 4,
+                        children: [source, target],
+                      );
+                    },
+                  ),
+              ],
+            );
+          },
+        ),
+        _validate(
+          context,
+          item.correctChoices.length == item.choices.length &&
+              item.correctChoices.every(
+                (key) => key >= 0 && key < item.targets.length,
+              ) &&
+              item.correctChoices.toSet().length == item.targets.length,
+        ),
+      ],
+    );
+  }
+
+  Widget _columnLabel(BuildContext context, String title) =>
+      Text(title, style: context.type.labelLarge);
+
+  Widget _ordering(BuildContext context) {
+    final c = context.copy;
+    final order = {
+      ...item.correctChoices.where(
+        (index) => index >= 0 && index < item.choices.length,
+      ),
+      ...List.generate(item.choices.length, (index) => index),
+    }.toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 12,
+      children: [
+        _section(
+          context,
+          c.exerciseOriginalItems,
+          _fieldGrid(columns: 2, minWidth: 205, fields: _optionFields(context)),
+        ),
+        _section(
+          context,
+          c.exerciseCorrectOrder,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 4,
+            children: [
+              Text(c.exerciseOrderInstruction, style: context.type.bodySmall),
+              OrderedAnswers<int>(
+                order: order,
+                label: (index) => _choiceLabel(context, index),
+                stackOnNarrow: true,
+                onChanged: busy
+                    ? null
+                    : (order) => change(item.copyWith(correctChoices: order)),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _bank(BuildContext context) {
+    final c = context.copy;
+    final blanks = '____'.allMatches(item.prompt ?? '').length.clamp(1, 4);
+    void select(int position, int value) {
+      final keys = List.generate(blanks, _keyAt)..[position] = value;
+      change(item.copyWith(correctChoices: keys));
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 12,
+      children: [
+        if (blanks == 1)
+          _section(
+            context,
+            c.exerciseWordBank,
+            RadioGroup<int>(
+              groupValue: _keyAt(0),
+              onChanged: (value) {
+                if (!busy && value != null) select(0, value);
+              },
+              child: Column(
+                spacing: 5,
+                children: [
+                  for (final (index, label) in item.choices.indexed)
+                    Row(
+                      children: [
+                        Tooltip(
+                          message: c.exerciseMarkCorrect(index + 1),
+                          child: Radio<int>(value: index, enabled: !busy),
+                        ),
+                        Expanded(child: _choice(context, index, label)),
+                      ],
+                    ),
+                ],
+              ),
+            ),
+          )
+        else ...[
+          _section(
+            context,
+            c.exerciseWordBank,
+            _fieldGrid(
+              columns: 2,
+              wideColumns: 4,
+              minWidth: 125,
+              fields: _optionFields(context),
+            ),
+          ),
+          _section(
+            context,
+            c.exerciseCorrectAnswers,
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final inline =
+                    constraints.maxWidth >=
+                    MediaQuery.textScalerOf(context).scale(510);
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 6,
+                  children: [
+                    for (var i = 0; i < blanks; i++)
+                      _labeledRow(
+                        context,
+                        c.exerciseBlank(i + 1),
+                        _select(
+                          context,
+                          c.exerciseBlank(i + 1),
+                          item.choices,
+                          _keyAt(i),
+                          (value) => select(i, value),
+                        ),
+                        inline: inline,
+                      ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ],
+        _validate(
+          context,
+          item.correctChoices.length == blanks &&
+              item.correctChoices.every(
+                (key) => key >= 0 && key < item.choices.length,
+              ),
+        ),
+      ],
+    );
+  }
+
+  Widget _labeledRow(
+    BuildContext context,
+    String label,
+    Widget picker, {
+    required bool inline,
+  }) => inline
+      ? Row(
+          spacing: 8,
+          children: [
+            SizedBox(
+              width: MediaQuery.textScalerOf(context).scale(86),
+              child: _columnLabel(context, label),
+            ),
+            Expanded(child: picker),
+          ],
+        )
+      : Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 4,
+          children: [_columnLabel(context, label), picker],
+        );
+
+  String _choiceLabel(BuildContext context, int index) =>
+      item.choices[index].isEmpty
+      ? context.copy.practiceChoice(index + 1)
+      : item.choices[index];
+
+  List<Widget> _optionFields(BuildContext context) => [
+    for (final (index, label) in item.choices.indexed)
+      _choice(context, index, label),
+  ];
+
+  Widget _fieldGrid({
+    required List<Widget> fields,
+    required int columns,
+    required double minWidth,
+    int? wideColumns,
+  }) => LayoutBuilder(
+    builder: (context, constraints) {
+      const gap = 8.0;
+      final scale = MediaQuery.textScalerOf(context);
+      final limit = constraints.maxWidth >= scale.scale(680)
+          ? wideColumns ?? columns
+          : columns;
+      final fitting =
+          ((constraints.maxWidth + gap) / (scale.scale(minWidth) + gap))
+              .floor();
+      final count = fitting.clamp(1, limit);
+      final width = (constraints.maxWidth - (count - 1) * gap) / count;
+      return Wrap(
+        spacing: gap,
+        runSpacing: 5,
+        children: [
+          for (final field in fields) SizedBox(width: width, child: field),
+        ],
+      );
+    },
+  );
+
+  int _keyAt(int index) =>
+      index < item.correctChoices.length ? item.correctChoices[index] : -1;
+
+  Widget _select(
+    BuildContext context,
+    String label,
+    List<String> values,
+    int selected,
+    ValueChanged<int> update,
+  ) {
+    final choices = {
+      for (final (i, text) in values.indexed)
+        i: text.isEmpty ? context.copy.practiceChoice(i + 1) : text,
+    };
+    return OutlinedButton(
+      style: OutlinedButton.styleFrom(
+        alignment: AlignmentDirectional.centerStart,
+        minimumSize: const Size(48, 44),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        backgroundColor: context.color.surfaceContainerHigh,
+        side: BorderSide(color: context.color.outline),
+        foregroundColor: context.color.primary,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      ),
+      onPressed: busy
+          ? null
+          : () async {
+              final value = await chooseAnswer(
+                context,
+                title: label,
+                choices: choices,
+                selected: selected,
+              );
+              if (context.mounted && value != null && value != selected) {
+                update(value);
+              }
+            },
+      child: Row(
+        spacing: 6,
+        children: [
+          Expanded(child: Text(choices[selected] ?? label)),
+
+          const Icon(Icons.expand_more, size: 18),
+        ],
+      ),
+    );
+  }
+
+  Widget _validate(BuildContext context, bool valid) => FormField<void>(
+    validator: (_) => valid ? null : context.copy.practiceCheckFields,
+    builder: (state) => state.errorText == null
+        ? const SizedBox.shrink()
+        : Text(state.errorText!, style: TextStyle(color: context.color.error)),
+  );
+
+  Widget _choice(BuildContext context, int index, String value) =>
+      _text(context, context.copy.practiceChoice(index + 1), value, (text) {
+        final choices = [...item.choices]..[index] = text;
+        change(item.copyWith(choices: choices));
+      }, labeled: false);
+
+  Widget _text(
+    BuildContext context,
+    String label,
+    String value,
+    ValueChanged<String> update, {
+    int limit = 120,
+    int minLines = 1,
+    bool optional = false,
+    bool labeled = true,
+    bool showHint = true,
+    TextStyle? style,
+    TextInputType? keyboardType,
+  }) {
+    final field = TextFormField(
+      initialValue: value,
+      enabled: !busy,
+      maxLength: limit,
+      minLines: minLines,
+      maxLines: keyboardType != null
+          ? 1
+          : limit == 500
+          ? 5
+          : 3,
+      keyboardType: keyboardType,
+      style: style,
+      decoration: InputDecoration(
+        labelText: labeled ? label : null,
+        hintText: !labeled && showHint ? label : null,
+        counterText: '',
+      ),
+      validator: (value) => optional || (value?.trim().isNotEmpty ?? false)
+          ? null
+          : context.copy.practiceCheckFields,
+      onChanged: (value) => update(value.trim()),
+    );
+    return labeled ? field : Semantics(label: label, child: field);
+  }
+}
+
+String calculationExpression(PracticeCalculation calculation) {
+  final values = calculation.operands;
+  return switch (calculation.operation) {
+    'add' => values.join(' + '),
+    'subtract' => values.join(' − '),
+    'multiply' => values.join(' × '),
+    'divide' => values.join(' ÷ '),
+    _ => '${values[0]}/${values[1]} + ${values[2]}/${values[3]}',
+  };
+}

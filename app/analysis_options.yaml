@@ -1,0 +1,10 @@
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  exclude:
+    # Flutter 3.50's generator still emits legacy localization delegate imports.
+    - lib/l10n/generated/**
+    - build/**
+    - android/**
+    - ios/**
+    - web/**

@@ -1,0 +1,897 @@
+import 'package:ai_tutor/core/navigation/workspace_actions.dart';
+
+import 'dart:async';
+
+import 'package:ai_tutor/core/platform/device_audio.dart';
+import 'package:ai_tutor/core/session/identity_session.dart';
+import 'package:ai_tutor/core/ui/design.dart';
+import 'package:ai_tutor/features/tasks/data/models/task_models.dart';
+import 'package:ai_tutor/features/tasks/data/repositories/dictation_preferences.dart';
+import 'package:ai_tutor/features/tasks/data/repositories/task_repository.dart';
+import 'package:ai_tutor/features/tasks/data/repositories/stroke_repository.dart';
+import 'package:ai_tutor/features/tasks/presentation/view_models/task_view_models.dart';
+import 'package:ai_tutor/features/tasks/presentation/views/dictation_player.dart';
+import 'package:ai_tutor/features/tasks/presentation/views/exercise_exit_guard.dart';
+import 'package:ai_tutor/features/tasks/presentation/views/task_editor.dart';
+import 'package:ai_tutor/l10n/generated/app_localizations.dart';
+import 'package:archive/archive.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+class _Tasks implements TaskRepository {
+  HouseholdTask? saved;
+  StartDictation? started;
+  int played = 0;
+  Future<Uint8List>? firstAudio;
+  String firstWord = '必雨';
+
+  @override
+  Future<List<HouseholdTask>> tasks() async => [?saved];
+
+  @override
+  Future<HouseholdTask> save(HouseholdTask task) async =>
+      saved = task.copyWith(id: 'list', version: 1);
+
+  @override
+  Future<DictationSetup> dictationSetup(
+    String child,
+    String assignment,
+  ) async => DictationSetup(words: [firstWord, '雨'], total: 2);
+
+  @override
+  Future<DictationTurn> start(
+    String child,
+    String assignment,
+    StartDictation body,
+  ) async {
+    started = body;
+    return DictationTurn(
+      id: 'run',
+      mode: body.mode,
+      voice: body.voice ?? 'yue',
+      position: 0,
+      total: body.positions?.length ?? 2,
+      repetitions: body.repetitions,
+      pauseSeconds: 4,
+      secondsLeft: body.mode == 'exam' ? 5 : null,
+      word: body.mode != 'learn'
+          ? null
+          : body.positions?.firstOrNull == 1
+          ? '雨'
+          : firstWord,
+      finished: false,
+    );
+  }
+
+  @override
+  Future<Uint8List> audio(
+    String child,
+    String assignment,
+    DictationTurn current,
+  ) async => current.position == 0 && firstAudio != null
+      ? await firstAudio!
+      : Uint8List(0);
+
+  @override
+  Future<DictationTurn> next(
+    String child,
+    String assignment,
+    DictationTurn current, {
+    bool manual = false,
+  }) async => current.copyWith(
+    position: current.position + 1,
+    word: current.mode == 'learn' && current.position == 0 ? '雨' : null,
+    finished: current.position == 1,
+  );
+
+  int discarded = 0;
+
+  @override
+  Future<DictationTurn> pauseExam(
+    String child,
+    String assignment,
+    DictationTurn turn,
+    bool paused,
+  ) async => turn.copyWith(paused: paused);
+
+  @override
+  Future<void> discardExam(String child, String assignment, String run) async {
+    discarded++;
+  }
+
+  @override
+  Future<DictationTurn> previous(
+    String child,
+    String assignment,
+    DictationTurn current,
+  ) async => current.copyWith(
+    position: current.position - 1,
+    word: current.mode == 'learn' ? firstWord : null,
+  );
+
+  @override
+  Future<DictationTurn> reveal(
+    String child,
+    String assignment,
+    DictationTurn current,
+  ) async => current.copyWith(word: current.position == 0 ? '必雨' : '雨');
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Preferences implements DictationPreferencesRepository {
+  DictationPreferences saved = const DictationPreferences();
+  final selections = <String, List<int>>{};
+
+  @override
+  Future<DictationPreferences> read(String child, String subject) async =>
+      saved;
+
+  @override
+  Future<void> write(
+    String child,
+    String subject,
+    DictationPreferences value,
+  ) async {
+    saved = value;
+  }
+
+  @override
+  Future<List<int>?> readSelection(AssignedTask task, String mode) async =>
+      selections[mode];
+
+  @override
+  Future<void> writeSelection(
+    AssignedTask task,
+    String mode,
+    List<int> indices,
+  ) async {
+    selections[mode] = indices;
+  }
+}
+
+Future<void> _open(
+  WidgetTester tester,
+  _Tasks tasks,
+  Widget body, {
+  StrokeRepository? strokes,
+  Archive? cantonese,
+  ThemeData? theme,
+  _Preferences? preferences,
+}) async {
+  final actions = ValueNotifier<List<Widget>>(const []);
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        taskRepositoryProvider.overrideWith((_) async => tasks),
+        dictationPreferencesRepositoryProvider.overrideWithValue(
+          preferences ?? _Preferences(),
+        ),
+        if (strokes != null)
+          strokeRepositoryProvider.overrideWithValue(strokes),
+        if (cantonese != null)
+          pronunciationClipsProvider('yue')
+              .overrideWith((_) async => cantonese),
+      ],
+      child: MaterialApp(
+        theme: theme,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          appBar: AppBar(
+            actions: [
+              ValueListenableBuilder(
+                valueListenable: actions,
+                builder: (_, children, _) =>
+                    Row(mainAxisSize: MainAxisSize.min, children: children),
+              ),
+            ],
+          ),
+          body: WorkspaceActionScope(
+            actions: actions,
+            child: SingleChildScrollView(child: body),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  testWidgets(
+    'Dictation setup restores independent mode settings and selections',
+    (tester) async {
+      final preferences = _Preferences();
+      final tasks = _Tasks();
+      final session = IdentitySession(() async => throw StateError('unused'))
+        ..signedIn((isParent: false, childId: 'child'));
+      addTearDown(session.dispose);
+      Widget player() => DictationPlayer(
+        session: session,
+        task: const AssignedTask(
+          id: 'assignment',
+          taskId: 'list',
+          taskVersion: 1,
+          childId: 'child',
+          kind: 'dictation',
+          subject: 'chinese',
+          title: 'Weather words',
+          voices: ['yue', 'cmn'],
+        ),
+      );
+      await _open(
+        tester,
+        tasks,
+        player(),
+        preferences: preferences,
+        strokes: const _Strokes({}),
+      );
+      Future<void> tap(Finder target) async {
+        await tester.ensureVisible(target);
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+      }
+
+      final word = find.widgetWithText(FilterChip, '必雨');
+      final select = find.byTooltip('Select all');
+      final start = find.byWidgetPredicate(
+        (widget) => widget is IconButton && widget.tooltip == 'Start dictation',
+      );
+      final paper = find.byTooltip('Create dictation paper');
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      tester.view.devicePixelRatio = 1;
+      for (final width in [320.0, 390.0, 768.0, 1440.0]) {
+        tester.view.physicalSize = Size(width, 840);
+        await tester.pumpAndSettle();
+        expect(
+          tester.getTopLeft(word).dy,
+          greaterThan(tester.getBottomLeft(find.text('Learn')).dy),
+        );
+        expect(
+          tester.getTopLeft(word).dy,
+          lessThan(tester.getTopLeft(find.text('Mandarin')).dy),
+        );
+        expect(paper, findsNothing);
+        expect(tester.takeException(), isNull);
+      }
+      await tap(find.byTooltip('Clear selection'));
+      expect(tester.widget<IconButton>(start).onPressed, isNull);
+      await tap(select);
+      expect(tester.widget<FilterChip>(word).selected, isTrue);
+      await tap(word);
+      await tap(find.text('Mandarin'));
+      await tap(find.byType(Switch));
+      await tap(find.text('Practice'));
+      expect(paper, findsNothing);
+      tester.view.physicalSize = const Size(320, 840);
+      await tester.pumpAndSettle();
+      final advance = find.text('Auto-advance');
+      expect(tester.getSize(advance).height, lessThan(32));
+      expect(
+        tester.getCenter(advance).dy,
+        closeTo(tester.getCenter(find.byType(Switch)).dy, 1),
+      );
+      expect(tester.widget<FilterChip>(word).selected, isTrue);
+      expect(
+        tester
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Cantonese'))
+            .selected,
+        isTrue,
+      );
+      await tap(find.byType(Switch));
+      await tap(find.text('Exam'));
+      expect(word, findsNothing);
+      expect(paper, findsNothing);
+      expect(find.text('All 2 words'), findsOneWidget);
+      await tap(find.byTooltip('Increase Plays per word'));
+      await tester.pumpWidget(const SizedBox.shrink());
+      await _open(
+        tester,
+        tasks,
+        player(),
+        preferences: preferences,
+        strokes: const _Strokes({}),
+      );
+      expect(find.text('3'), findsOneWidget);
+      await tap(find.text('Practice'));
+      expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+      await tap(find.text('Learn'));
+      expect(tester.widget<FilterChip>(word).selected, isFalse);
+      expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+      await tap(start);
+      expect(tasks.started?.positions, [1]);
+      expect(tasks.started?.voice, 'cmn');
+    },
+  );
+
+  testWidgets('A parent saves a dictation list before selecting any child', (
+    tester,
+  ) async {
+    final tasks = _Tasks();
+    final session = IdentitySession(() async => throw StateError('unused'))
+      ..signedIn((isParent: true, childId: null));
+    addTearDown(session.dispose);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 840);
+    HouseholdTask? saved;
+    await _open(
+      tester,
+      tasks,
+      Consumer(
+        builder: (_, ref, _) => TaskEditor(
+          commands: ref.watch(taskCommandsProvider(session)),
+          task: const HouseholdTask(
+            kind: 'dictation',
+            subject: 'chinese',
+            language: 'zh-HK',
+            voice: 'yue',
+          ),
+          onSaved: (task) => saved = task,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (final width in [390.0, 768.0, 1440.0]) {
+      tester.view.physicalSize = Size(width, 840);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+    final printer = find.byWidgetPredicate(
+      (widget) =>
+          widget is IconButton && widget.tooltip == 'Create dictation paper',
+    );
+    expect(tester.widget<IconButton>(printer).onPressed, isNull);
+    await tester.tap(find.text('English'));
+    await tester.pumpAndSettle();
+    expect(printer, findsNothing);
+    expect(find.text('Mandarin'), findsNothing);
+    await tester.tap(find.text('Chinese'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Title'),
+      'Weather words',
+    );
+    Future<void> add(String word) async {
+      await tester.tap(find.byTooltip('Add to word list'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is MenuItemButton && widget.semanticsLabel == 'Add word',
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField).last, word);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+    }
+
+    await add('雨傘');
+    await add('晴朗');
+    await tester.tap(find.text('晴朗'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Delete word'), findsOneWidget);
+    expect(
+      tester.widget<TextField>(find.byType(TextField).last).style?.fontFamily,
+      'FreeHKKai',
+    );
+    await tester.enterText(find.byType(TextFormField).last, '晴天');
+    await tester.tap(find.byTooltip('Done'));
+    await tester.pumpAndSettle();
+    await add('冬天');
+    await tester.tap(find.byTooltip('Delete word').last);
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(AlertDialog, '冬天'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.text('冬天'), findsOneWidget);
+    await tester.tap(find.byTooltip('Delete word').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.pumpAndSettle();
+    tester
+        .widget<ReorderableListView>(find.byType(ReorderableListView))
+        .onReorderItem!(1, 0);
+    await tester.pumpAndSettle();
+    expect(tester.widget<IconButton>(printer).onPressed, isNotNull);
+    expect(
+      find.descendant(of: find.byType(AppBar), matching: printer),
+      findsOneWidget,
+    );
+    expect(tasks.saved, isNull);
+    await tester.tap(find.byTooltip('Save'));
+    await tester.pumpAndSettle();
+    expect(tasks.saved?.words, ['晴天', '雨傘']);
+    expect(tasks.saved?.voice, isNull);
+    expect(saved?.title, 'Weather words');
+  });
+
+  for (final stalled in [false, true]) {
+    testWidgets(
+      'Exam advances on time with ${stalled ? 'pending' : 'completed'} playback',
+      (tester) async {
+        final downloaded = Completer<Uint8List>();
+        final tasks = _Tasks()..firstAudio = stalled ? downloaded.future : null;
+        final session = IdentitySession(() async => throw StateError('unused'))
+          ..signedIn((isParent: false, childId: 'child'));
+        addTearDown(session.dispose);
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        final playback = Completer<bool>();
+        messenger.setMockMethodCallHandler(deviceAudio, (call) async {
+          if (call.method == 'playWave') {
+            expect((call.arguments as Map)['rate'], 0.8);
+            tasks.played++;
+            if (stalled && tasks.played == 1) return playback.future;
+          }
+          if (call.method == 'stopWave' && !playback.isCompleted) {
+            playback.complete(true);
+          }
+          return true;
+        });
+        addTearDown(
+          () => messenger.setMockMethodCallHandler(deviceAudio, null),
+        );
+        await _open(
+          tester,
+          tasks,
+          DictationPlayer(
+            session: session,
+            task: const AssignedTask(
+              id: 'assignment',
+              taskId: 'list',
+              taskVersion: 1,
+              childId: 'child',
+              kind: 'dictation',
+              subject: 'chinese',
+              title: 'Weather words',
+            ),
+          ),
+        );
+        await tester.tap(find.text('Exam'));
+        await tester.pumpAndSettle();
+        expect(find.text('Plays per word'), findsOneWidget);
+        if (!stalled) {
+          addTearDown(tester.view.resetDevicePixelRatio);
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          tester.view.devicePixelRatio = 1;
+          tester.view.physicalSize = const Size(320, 780);
+          tester.platformDispatcher.textScaleFactorTestValue = 2;
+          await tester.pumpAndSettle();
+          expect(find.text('Writing time'), findsOneWidget);
+          expect(find.byType(DropdownButtonFormField<int>), findsNothing);
+          final pace = find.byTooltip('Increase Writing time');
+          await tester.ensureVisible(pace);
+          await tester.tap(pace);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+        }
+        final start = find.byTooltip('Start dictation');
+        await tester.ensureVisible(start);
+        await tester.tap(start);
+        if (stalled) {
+          await tester.pump();
+          await tester.pump(const Duration(seconds: 6));
+          expect(tasks.played, 0);
+          expect(find.text('Word 1 of 2'), findsOneWidget);
+          expect(find.text('Listen to the word'), findsOneWidget);
+          downloaded.complete(Uint8List(0));
+        }
+        await tester.pumpAndSettle();
+        expect(tasks.started?.mode, 'exam');
+        expect(tasks.started?.secondsPerCharacter, stalled ? 2 : 3);
+        expect(tasks.played, stalled ? 1 : 2);
+        expect(find.text('Word 1 of 2'), findsOneWidget);
+        expect(find.byTooltip('Show answer'), findsNothing);
+        expect(find.byKey(const ValueKey('stroke-demo')), findsNothing);
+        expect(find.byTooltip('Next word'), findsOneWidget);
+        expect(find.byTooltip('Previous word'), findsNothing);
+        await tester.pump(Duration(seconds: stalled ? 4 : 3));
+        expect(find.text('Word 1 of 2'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pumpAndSettle();
+        expect(find.text('Word 2 of 2'), findsOneWidget);
+        expect(tasks.played, stalled ? 3 : 4);
+        await tester.pump(const Duration(seconds: 4));
+        await tester.pumpAndSettle();
+        expect(
+          find.text('You’ve reached the end of the list.'),
+          findsOneWidget,
+        );
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+      },
+    );
+  }
+
+  testWidgets('Learn uses bundled paths for each character', (tester) async {
+    final bundled = AssetStrokeRepository(rootBundle);
+    final values = await tester.runAsync(
+      () async => {
+        for (final letter in ['必', '雨', '望', '亮'])
+          letter: await bundled.read(letter),
+      },
+    );
+    expect(values!['必']!.hongKong, isTrue);
+    expect(values['必']!.outlines, hasLength(5));
+    expect(values['雨']!.outlines, hasLength(8));
+    expect(values['望']!.outlines.first, startsWith('M315.9,636.6'));
+    expect(values['亮']!.outlines.first, startsWith('M514.5,703.7'));
+    final cantonese = await tester.runAsync(() async {
+      final bytes = await rootBundle.load('assets/strokes/yue.zip');
+      return ZipDecoder().decodeBytes(Uint8List.sublistView(bytes));
+    });
+    final recorded = cantonese!.findFile('bit1.mp3')!.content;
+    final mandarin = await tester.runAsync(() async {
+      final bytes = await rootBundle.load('assets/strokes/cmn.zip');
+      return ZipDecoder().decodeBytes(Uint8List.sublistView(bytes));
+    });
+    expect(mandarin!.findFile('bì.mp3')!.content, isNotEmpty);
+    final session = IdentitySession(() async => throw StateError('unused'))
+      ..signedIn((isParent: false, childId: 'child'));
+    addTearDown(session.dispose);
+    const wordList = '必，雨！望亮';
+    final tasks = _Tasks()..firstWord = wordList;
+    final played = <Map<Object?, Object?>>[];
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(deviceAudio, (call) async {
+      expect(call.method, isNot('speak'));
+      if (call.method == 'playWave') {
+        played.add(call.arguments as Map<Object?, Object?>);
+      }
+      return true;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(deviceAudio, null));
+    await _open(
+      tester,
+      tasks,
+      DictationPlayer(
+        session: session,
+        task: const AssignedTask(
+          id: 'assignment',
+          taskId: 'list',
+          taskVersion: 1,
+          childId: 'child',
+          kind: 'dictation',
+          subject: 'chinese',
+          title: 'Weather words',
+          voices: ['yue', 'cmn'],
+        ),
+      ),
+      strokes: _Strokes(values),
+      cantonese: cantonese,
+      theme: tutorTheme(Brightness.dark),
+    );
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mandarin'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Start dictation'));
+    await tester.pumpAndSettle();
+    expect(tasks.started?.voice, 'cmn');
+    final demo = find.byKey(const ValueKey('stroke-demo'));
+    final size = tester.getSize(demo);
+    final colors = Theme.of(tester.element(demo)).colorScheme;
+    final complete = paints;
+    for (var stroke = 0; stroke < 5; stroke++) {
+      complete.path(color: colors.onSurface);
+    }
+    expect(
+      (Canvas canvas) =>
+          tester.widget<CustomPaint>(demo).painter!.paint(canvas, size),
+      complete,
+    );
+    expect(
+      tester.widget<Text>(find.text(wordList)).style?.fontFamily,
+      'FreeHKKai',
+    );
+    expect(find.widgetWithText(ChoiceChip, '，'), findsNothing);
+    expect(find.widgetWithText(ChoiceChip, '！'), findsNothing);
+    expect(values['必']!.radical, '心');
+    expect(values['雨']!.cantonese, 'jyu5');
+    expect(values['必']!.relatedWords, contains('必須'));
+    expect(values['雨']!.relatedWords, contains('下雨'));
+    expect(find.text('Radical'), findsOneWidget);
+    expect(find.text('Mandarin'), findsOneWidget);
+    expect(find.text('Cantonese'), findsOneWidget);
+    final wordCard = find.byKey(const ValueKey('related-words-card'));
+    final word = find.descendant(of: wordCard, matching: find.text('必須'));
+    final counter = find.byKey(const ValueKey('stroke-counter'));
+    expect(word, findsOneWidget);
+    expect(tester.widget<Text>(word).style?.fontSize, greaterThan(20));
+    expect(find.text('Words with 必'), findsNothing);
+    expect(counter, findsNothing);
+    expect(find.byIcon(Icons.info_outline), findsNothing);
+    expect(
+      tester
+          .element(find.text('bit1'))
+          .findAncestorWidgetOfExactType<Row>()!
+          .children
+          .first,
+      isA<Icon>(),
+    );
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    for (final width in [320.0, 768.0, 1440.0]) {
+      tester.view.physicalSize = Size(width, 880);
+      tester.platformDispatcher.textScaleFactorTestValue = width == 320 ? 2 : 1;
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final mandarin = tester.getCenter(find.byTooltip('Play Mandarin')).dx;
+      final cantonese = tester.getCenter(find.byTooltip('Play Cantonese')).dx;
+      expect(
+        tester.getCenter(wordCard).dx,
+        closeTo((mandarin + cantonese) / 2, 0.1),
+      );
+      expect(tester.getTopLeft(word).dx, tester.getTopLeft(wordCard).dx + 12);
+      if (width == 1440) {
+        expect(
+          tester.getSize(find.byTooltip('Play Mandarin')).width,
+          lessThanOrEqualTo(140),
+        );
+      }
+      for (final (name, lines) in [('田字格', 2), ('米字格', 4), ('九宮格', 4)]) {
+        final control = find.byWidgetPredicate(
+          (widget) => widget is IconButton && widget.tooltip == name,
+        );
+        await tester.ensureVisible(control);
+        await tester.tap(control);
+        await tester.pumpAndSettle();
+        expect(tester.widget<IconButton>(control).isSelected, isTrue);
+        final guide = paints;
+        for (var line = 0; line < lines * 8; line++) {
+          guide.line(
+            color: Color.lerp(colors.outline, colors.surface, 0.22),
+            strokeWidth: 1.25,
+          );
+        }
+        guide.path();
+        expect(
+          (Canvas canvas) => tester
+              .widget<CustomPaint>(demo)
+              .painter!
+              .paint(canvas, tester.getSize(demo)),
+          guide,
+        );
+        await tester.tap(control);
+        await tester.pumpAndSettle();
+        expect(tester.widget<IconButton>(control).isSelected, isFalse);
+      }
+    }
+    final yue = find.text(values['必']!.cantonese!);
+    await tester.ensureVisible(yue);
+    await tester.tap(yue);
+    await tester.pumpAndSettle();
+    expect(played.single, {'bytes': recorded, 'rate': 0.8});
+    final play = find.byTooltip('Play strokes');
+    final stop = find.byTooltip('Stop and show all strokes');
+    await tester.ensureVisible(play);
+    final board = tester.getRect(demo);
+    expect(tester.getBottomRight(play).dy, greaterThan(board.bottom));
+    expect(tester.getBottomRight(play).dx, greaterThan(board.right));
+    expect(tester.getBottomLeft(stop).dy, greaterThan(board.bottom));
+    expect(tester.getBottomLeft(stop).dx, lessThan(board.left));
+    await tester.tap(play);
+    await tester.pump();
+    expect(tester.widget<Text>(counter).data, '1');
+    await tester.pump(const Duration(milliseconds: 550));
+    expect(tester.widget<Text>(counter).data, '2');
+    expect(find.byTooltip('Pause strokes'), findsOneWidget);
+    await tester.tap(find.byTooltip('Pause strokes'));
+    await tester.pumpAndSettle();
+    expect(counter, findsNothing);
+    await tester.tap(stop);
+    await tester.pumpAndSettle();
+    expect(counter, findsNothing);
+
+    tester.view.physicalSize = const Size(390, 620);
+    await tester.pumpAndSettle();
+    final trace = find.byTooltip('Trace character');
+    await tester.ensureVisible(trace);
+    expect(tester.getTopRight(trace).dy, lessThan(tester.getRect(demo).top));
+    expect(
+      tester.getTopRight(trace).dx,
+      greaterThan(tester.getRect(demo).right),
+    );
+    await tester.tap(trace);
+    await tester.pumpAndSettle();
+    expect(counter, findsNothing);
+    await tester.ensureVisible(demo);
+    final scroll = tester.state<ScrollableState>(find.byType(Scrollable).first);
+    final offset = scroll.position.pixels;
+    final finger = await tester.startGesture(tester.getCenter(demo));
+    await finger.moveBy(const Offset(0, -50));
+    await finger.up();
+    await tester.pump();
+    expect(scroll.position.pixels, offset);
+    expect(counter, findsNothing);
+    final ink = paints;
+    for (var stroke = 0; stroke < 5; stroke++) {
+      ink.path(style: PaintingStyle.fill);
+    }
+    ink.path(color: colors.primary, style: PaintingStyle.stroke);
+    void paintBoard(Canvas canvas) => tester
+        .widget<CustomPaint>(demo)
+        .painter!
+        .paint(canvas, tester.getSize(demo));
+    expect(paintBoard, ink);
+    final clear = find.byTooltip('Clear tracing');
+    await tester.ensureVisible(clear);
+    await tester.tap(clear);
+    await tester.pumpAndSettle();
+    expect(paintBoard, isNot(ink));
+    expect(counter, findsNothing);
+    await tester.ensureVisible(stop);
+    await tester.tap(stop);
+    await tester.pumpAndSettle();
+    expect(counter, findsNothing);
+    expect(paintBoard, complete);
+
+    tester.view.physicalSize = const Size(1440, 880);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.widgetWithText(ChoiceChip, '雨'));
+    await tester.tap(find.widgetWithText(ChoiceChip, '雨'));
+    await tester.pumpAndSettle();
+    expect(find.text('下雨'), findsOneWidget);
+    expect(find.text('必須'), findsNothing);
+    expect(find.byTooltip('Play strokes'), findsOneWidget);
+    await tester.ensureVisible(play);
+    await tester.tap(play);
+    await tester.pump(const Duration(seconds: 5));
+    expect(counter, findsNothing);
+
+    for (final (letter, count) in [('望', 11), ('亮', 9)]) {
+      final character = find.widgetWithText(ChoiceChip, letter);
+      await tester.ensureVisible(character);
+      await tester.tap(character);
+      await tester.pumpAndSettle();
+      final outlined = paints;
+      for (var stroke = 0; stroke < count; stroke++) {
+        outlined.path(color: colors.onSurface);
+      }
+      expect(paintBoard, outlined);
+    }
+    await tester.ensureVisible(find.byTooltip('Next word'));
+    final previous = find.byTooltip('Previous word');
+    expect(
+      tester
+          .widget<IconButton>(
+            find.widgetWithIcon(IconButton, Icons.skip_previous),
+          )
+          .onPressed,
+      isNull,
+    );
+    await tester.tap(find.byTooltip('Next word'));
+    await tester.pumpAndSettle();
+    expect(find.text('Word 2 of 2'), findsOneWidget);
+    await tester.tap(previous);
+    await tester.pumpAndSettle();
+    expect(find.text(wordList), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Practice can revisit a word with its answer hidden', (
+    tester,
+  ) async {
+    final session = IdentitySession(() async => throw StateError('unused'))
+      ..signedIn((isParent: false, childId: 'child'));
+    addTearDown(session.dispose);
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(deviceAudio, (_) async => true);
+    addTearDown(() => messenger.setMockMethodCallHandler(deviceAudio, null));
+    await _open(
+      tester,
+      _Tasks(),
+      DictationPlayer(
+        session: session,
+        task: const AssignedTask(
+          id: 'assignment',
+          taskId: 'list',
+          taskVersion: 1,
+          childId: 'child',
+          kind: 'dictation',
+          subject: 'chinese',
+          title: 'Weather words',
+        ),
+      ),
+      strokes: const _Strokes({}),
+    );
+    await tester.tap(find.text('Practice'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Start dictation'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(find.text('Show answer')).dy,
+      greaterThan(tester.getBottomLeft(find.byTooltip('Next word')).dy),
+    );
+    await tester.tap(find.text('Show answer'));
+    await tester.pumpAndSettle();
+    expect(find.text('必雨'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, '必'), findsOneWidget);
+    await tester.tap(find.byTooltip('Next word'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Previous word'));
+    await tester.pumpAndSettle();
+    expect(find.text('Word 1 of 2'), findsOneWidget);
+    expect(find.text('必雨'), findsNothing);
+  });
+
+  testWidgets(
+    'Exam pause, manual next, and confirmed exit return to dictation modes',
+    (tester) async {
+      final session = IdentitySession(() async => throw StateError('unused'))
+        ..signedIn((isParent: false, childId: 'child'));
+      addTearDown(session.dispose);
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(deviceAudio, (_) async => true);
+      addTearDown(() => messenger.setMockMethodCallHandler(deviceAudio, null));
+      final guard = ExerciseExitGuard();
+      final tasks = _Tasks();
+      await _open(
+        tester,
+        tasks,
+        DictationPlayer(
+          session: session,
+          exitGuard: guard,
+          task: const AssignedTask(
+            id: 'list',
+            taskId: 'task',
+            taskVersion: 1,
+            childId: 'child',
+            kind: 'dictation',
+            subject: 'chinese',
+            title: 'Weather words',
+          ),
+        ),
+      );
+      Future<void> tap(String label, {bool icon = false}) async {
+        final target = icon ? find.byTooltip(label) : find.text(label);
+        await tester.ensureVisible(target);
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+      }
+
+      await tap('Exam');
+      await tap('Start dictation', icon: true);
+      expect(find.text('4 s'), findsOneWidget);
+      await tap('Pause', icon: true);
+      await tester.pump(const Duration(seconds: 12));
+      expect(find.text('Word 1 of 2'), findsOneWidget);
+      expect(find.text('Exam paused'), findsOneWidget);
+      await tap('Resume', icon: true);
+      await tap('Next word', icon: true);
+      expect(find.text('Word 2 of 2'), findsOneWidget);
+      final firstExit = guard.mayExit();
+      await tester.pumpAndSettle();
+      await tap('Keep going');
+      expect(await firstExit, isFalse);
+      final exit = guard.mayExit();
+      await tester.pumpAndSettle();
+      await tap('End exam');
+      expect(await exit, isTrue);
+      expect(tasks.discarded, 1);
+      expect(find.byTooltip('Start dictation'), findsOneWidget);
+    },
+  );
+}
+
+class _Strokes implements StrokeRepository {
+  const _Strokes(this.values);
+  final Map<String, StrokeOrder?> values;
+
+  @override
+  Future<StrokeOrder?> read(String character) async => values[character];
+}

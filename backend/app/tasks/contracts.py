@@ -1,0 +1,292 @@
+import re
+from datetime import date, datetime
+from typing import Annotated, Literal
+from unicodedata import normalize
+from uuid import UUID
+
+from pydantic import BaseModel, Field, StringConstraints, model_validator
+
+from app.learning.contracts import AudioVoice
+from app.practice_sets import contracts as practice
+
+Kind = Literal["practice", "dictation"]
+Voice = AudioVoice
+Mode = Literal["learn", "practice", "exam"]
+MAX_DICTATION_ENTRY_LENGTH = {"chinese": 48, "english": 160}
+Words = Annotated[
+    list[
+        Annotated[
+            str,
+            StringConstraints(
+                strip_whitespace=True,
+                min_length=1,
+                max_length=max(MAX_DICTATION_ENTRY_LENGTH.values()),
+            ),
+        ]
+    ],
+    Field(max_length=practice.MAX_QUESTIONS),
+]
+ExamMinutes = Annotated[int, Field(strict=True, ge=5, le=60)]
+DICTATION_VOICES = {"chinese": ("yue", "cmn"), "english": ("en", "uk")}
+
+
+def validate_words(words, subject):
+    letters = (
+        r"[A-Za-z\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u024f\u1e00-\u1eff]"
+        if subject == "english"
+        else r"[\u3400-\u9fff]"
+    )
+    punctuation = """ .,!?:;，。！？、：；…‘’“”'"()-—–「」『』《》"""
+    entry = re.compile(rf"(?:{letters}|[0-9{re.escape(punctuation)}])+")
+    keys = [normalize("NFKC", word) for word in words]
+    if (
+        subject not in DICTATION_VOICES
+        or len({key.casefold() for key in keys}) != len(keys)
+        or any(
+            len(word) > MAX_DICTATION_ENTRY_LENGTH[subject]
+            or not entry.fullmatch(key)
+            or not re.search(letters, key)
+            for word, key in zip(words, keys, strict=True)
+        )
+    ):
+        raise ValueError("Enter distinct entries in the selected language, one per line.")
+
+
+class TaskInput(practice.Input):
+    title: practice.Title
+    subject: practice.Subject
+    kind: Kind
+    language: practice.ExerciseLanguage = "en"
+    instructions: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1200)] = ""
+    questions: list[practice.QuestionDraft] = Field(
+        default_factory=list, max_length=practice.MAX_QUESTIONS
+    )
+    passages: practice.Passages = Field(default_factory=list)
+    grade: practice.Grade | None = None
+    shuffle_options: bool = False
+    exam_minutes: ExamMinutes | None = None
+    words: Words = Field(default_factory=list)
+    voice: Voice | None = None
+    dictation_date: date | None = None
+    enabled: bool = True
+    version: int = Field(default=0, ge=0)
+
+    @model_validator(mode="after")
+    def type_fields(self):
+        match self.kind:
+            case "practice":
+                valid = self.questions and not self.words and self.voice is None
+            case "dictation":
+                valid = (
+                    self.words
+                    and not self.questions
+                    and not self.passages
+                    and self.exam_minutes is None
+                    and self.subject in DICTATION_VOICES
+                    and (self.voice is None or self.voice in DICTATION_VOICES[self.subject])
+                )
+        if not valid:
+            raise ValueError("Add the content for this task type.")
+        if self.kind == "dictation":
+            self.voice = self.voice or DICTATION_VOICES[self.subject][0]
+        if words := self.spoken_words():
+            validate_words(list(words.values()), self.subject)
+        return self
+
+    def spoken_words(self):
+        if self.kind == "dictation":
+            return dict(enumerate(self.words))
+        return {
+            index: question.answer
+            for index, question in enumerate(self.questions)
+            if question.format == "dictation"
+        }
+
+
+class AudioIssue(BaseModel):
+    position: int
+    voice: Voice
+
+
+class TaskView(TaskInput):
+    id: UUID
+    audio_ready: int = 0
+    audio_total: int = 0
+    audio_issues: list[AudioIssue] = Field(default_factory=list)
+    audio_clips: list[AudioIssue] = Field(default_factory=list)
+    reviewed: bool = True
+
+
+class LibraryTask(TaskView):
+    can_edit: bool
+
+
+class AIDraft(practice.Input):
+    prompt: practice.Brief
+    language: practice.ExerciseLanguage = "en"
+    subject: practice.Subject
+    grade: practice.Grade
+    difficulty: Literal["easy", "medium", "hard", "mixed", "challenging"] = "mixed"
+    counts: dict[
+        practice.QuestionType, Annotated[int, Field(strict=True, ge=1, le=practice.MAX_QUESTIONS)]
+    ] = Field(min_length=1)
+    words: Words = Field(default_factory=list)
+    exam_minutes: ExamMinutes | None = None
+    question_count: Annotated[int, Field(strict=True, ge=1, le=practice.MAX_QUESTIONS)] | None = (
+        None
+    )
+    guidance: bool = False
+    shuffle_options: bool = False
+
+    @model_validator(mode="after")
+    def distribution(self):
+        total = sum(self.counts.values())
+        if total > practice.MAX_QUESTIONS:
+            raise ValueError("Choose a valid number of questions.")
+        if "dictation" in self.counts and self.subject not in DICTATION_VOICES:
+            raise ValueError("Select question types for this subject.")
+        if self.question_count is not None and self.question_count < total:
+            raise ValueError("The total must cover the selected formats and dictation words.")
+        if self.words:
+            if len(self.words) > self.counts.get("dictation", 0):
+                raise ValueError("The word list must fit within the requested dictation count.")
+            validate_words(self.words, self.subject)
+        return self
+
+
+class DraftAttachment(practice.Input):
+    mime: Literal["image/jpeg", "image/png", "application/pdf", "text/plain"]
+    data: str
+
+
+class AttachmentInput(practice.Input):
+    attachments: list[DraftAttachment] = Field(min_length=1, max_length=6)
+    references_are_non_personal: Literal[True]
+
+
+class AttachedDraft(AIDraft, AttachmentInput):
+    pass
+
+
+class DraftNotice(practice.Input):
+    installation_id: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{16,128}$")]
+    language: Literal["en", "zh-HK"] = "en"
+
+
+class DraftJobCreate(AIDraft):
+    attachments: list[DraftAttachment] = Field(default_factory=list, max_length=6)
+    references_are_non_personal: Literal[True] | None = None
+    notification: DraftNotice | None = None
+
+    @model_validator(mode="after")
+    def background_draft(self):
+        if self.attachments and self.references_are_non_personal is not True:
+            raise ValueError("Use non-personal references.")
+        return self
+
+
+class DraftJobRetry(practice.Input):
+    version: practice.Version
+    notification: DraftNotice | None = None
+
+
+class DraftJobView(BaseModel):
+    id: UUID
+    task_id: UUID | None
+    subject: practice.Subject
+    state: Literal["queued", "running", "complete", "partial", "failed"]
+    version: int
+    requested: int
+    saved: int
+    can_retry: bool
+    notify: bool
+
+
+class DraftJobsView(BaseModel):
+    jobs: list[DraftJobView]
+    notifications_available: bool
+
+
+class DictationReferences(AttachmentInput):
+    subject: Literal["chinese", "english"]
+    words: Words = Field(default_factory=list)
+
+
+class DictationWords(BaseModel):
+    words: Words
+
+
+class PdfPreview(BaseModel):
+    image: str
+    pages: int
+
+
+class Assign(practice.Input):
+    version: practice.Version
+    children: Annotated[list[UUID], Field(min_length=1, max_length=20)]
+    due_on: date | None = None
+
+
+class AssignmentEdit(practice.Input):
+    child_id: UUID
+    due_on: date | None = None
+
+
+class Assignment(BaseModel):
+    id: UUID
+    task_id: UUID
+    task_version: int
+    child_id: UUID
+    title: str
+    kind: Kind
+    subject: practice.Subject
+    instructions: str = ""
+    practice_id: UUID | None = None
+    exam_minutes: int | None = None
+    completed_at: datetime | None = None
+    due_on: date | None = None
+    assigned_at: datetime | None = None
+    dictation_date: date | None = None
+    voices: list[Voice] = Field(default_factory=list)
+
+
+DictationIndex = Annotated[int, Field(strict=True, ge=0, lt=practice.MAX_QUESTIONS)]
+
+
+class DictationSetup(BaseModel):
+    words: Words = Field(default_factory=list)
+    total: int
+    exam_active: bool
+
+
+class DictationStart(practice.Input):
+    mode: Mode
+    voice: Voice | None = None
+    repetitions: Annotated[int, Field(strict=True, ge=1, le=5)] = 2
+    seconds_per_character: Annotated[int, Field(strict=True, ge=1, le=10)] = 2
+    positions: (
+        Annotated[list[DictationIndex], Field(min_length=1, max_length=practice.MAX_QUESTIONS)]
+        | None
+    ) = None
+
+
+class DictationPosition(practice.Input):
+    position: DictationIndex
+
+
+class DictationPause(DictationPosition):
+    paused: bool
+
+
+class DictationView(BaseModel):
+    id: UUID
+    mode: Mode
+    voice: Voice
+    position: int
+    total: int
+    repetitions: int
+    pause_seconds: int
+    seconds_left: float | None
+    word: str | None
+    finished: bool
+    paused: bool = False

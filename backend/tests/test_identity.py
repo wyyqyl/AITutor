@@ -1,0 +1,199 @@
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+from datetime import timedelta
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.main import create_app
+from app.settings import Settings
+
+
+def key(headers=None):
+    return {**(headers or {}), "Idempotency-Key": str(uuid4())}
+
+
+def create_child(client, parent, alias, grade=3, request_headers=None):
+    response = client.post(
+        "/api/v1/children",
+        headers=request_headers or key(parent),
+        json={"alias": alias, "grade": grade},
+    )
+    assert response.status_code == 201, response.text
+    return response.json()["id"]
+
+
+def set_enabled(client, parent, child, enabled):
+    path = f"/api/v1/children/{child}"
+    saved = client.get(path, headers=parent)
+    if saved.status_code != 200:
+        return saved
+    fields = ("alias", "grade", "avatar", "profile_version")
+    return client.put(
+        path,
+        headers=parent,
+        json={**{field: saved.json()[field] for field in fields}, "enabled": enabled},
+    )
+
+
+def issue(client, parent, child, request_headers=None):
+    return client.post(f"/api/v1/children/{child}/pairings", headers=request_headers or key(parent))
+
+
+def redeem(client, code, headers=None):
+    return client.post("/api/v1/pairings/redeem", headers=headers or key(), json={"code": code})
+
+
+def test_two_children_and_two_households_are_scoped(world):
+    client, provider, (first, second) = world
+    parent, other = provider.credential(first), provider.credential(second)
+    assert client.get("/api/v1/me", headers=parent).json()["role"] == "parent"
+    assert client.get("/api/v1/me", headers=provider.credential("unapproved")).status_code == 401
+    assert (
+        client.get(
+            "/api/v1/me", headers=provider.credential(first, lifetime=timedelta(0))
+        ).status_code
+        == 401
+    )
+    one = create_child(client, parent, "Maple")
+    two = create_child(client, parent, "Cedar", grade=5)
+    external = create_child(client, other, "Birch")
+    devices = []
+    for child in (one, two):
+        code = issue(client, parent, child).json()["code"]
+        result = redeem(client, code)
+        assert result.status_code == 200, result.text
+        assert result.headers["Cache-Control"] == "no-store"
+        assert redeem(client, code).status_code == 404
+        devices.append(result.json())
+    assert devices[0]["device_id"] != devices[1]["device_id"]
+    for child, sibling, device in zip((one, two), (two, one), devices, strict=True):
+        auth = provider.exchange(device)
+        assert client.get("/api/v1/me", headers=auth).json() == {
+            "role": "child",
+            "subject_id": device["device_id"],
+            "child_id": child,
+        }
+        assert set(client.get(f"/api/v1/children/{child}", headers=auth).json()) == {
+            "id",
+            "alias",
+            "grade",
+            "avatar",
+            "enabled",
+            "profile_version",
+        }
+        assert client.get("/api/v1/children", headers=auth).status_code == 403
+        assert client.get(f"/api/v1/children/{child}/devices", headers=auth).status_code == 403
+        assert issue(client, auth, child).status_code == 403
+        assert (
+            client.delete(f"/api/v1/devices/{device['device_id']}", headers=key(auth)).status_code
+            == 403
+        )
+        for foreign in (sibling, external):
+            assert (
+                client.get(f"/api/v1/children/{foreign}?role=parent", headers=auth).status_code
+                == 404
+            )
+    assert {row["id"] for row in client.get("/api/v1/children", headers=parent).json()} == {
+        one,
+        two,
+    }
+    assert client.get(f"/api/v1/children/{one}", headers=other).status_code == 404
+    assert issue(client, other, one).status_code == 404
+    assert set_enabled(client, other, one, False).status_code == 404
+    assert (
+        client.delete(f"/api/v1/devices/{devices[0]['device_id']}", headers=key(other)).status_code
+        == 404
+    )
+
+
+def test_reauth_idempotency_revocation_and_disable(world):
+    client, provider, (uid, _) = world
+    parent = provider.credential(uid)
+    stale = provider.credential(uid, age=timedelta(minutes=5))
+    create_key = key(parent)
+    child = create_child(client, parent, "Willow", request_headers=create_key)
+    assert create_child(client, parent, "Willow", request_headers=create_key) == child
+    assert (
+        client.post(
+            "/api/v1/children", headers=create_key, json={"alias": "Pine", "grade": 3}
+        ).status_code
+        == 409
+    )
+    assert issue(client, stale, child).json()["code"] == "REAUTH_REQUIRED"
+    issue_key = key(parent)
+    code = issue(client, parent, child, issue_key).json()
+    assert issue(client, parent, child, issue_key).json() == code
+    recovery = key()
+    provider.fail_mint = True
+    assert redeem(client, code["code"], recovery).status_code == 503
+    provider.fail_mint = False
+    paired = redeem(client, code["code"], recovery).json()
+    assert redeem(client, code["code"], recovery).json() == paired
+    auth = provider.exchange(paired)
+    target = f"/api/v1/devices/{paired['device_id']}"
+    assert client.delete(target, headers=key(stale)).json()["code"] == "REAUTH_REQUIRED"
+    assert client.delete(target, headers=key(parent)).status_code == 204
+    assert client.delete(target, headers=key(parent)).status_code == 204
+    assert client.get("/api/v1/me", headers=auth).status_code == 401
+    assert redeem(client, code["code"], recovery).status_code == 404
+    again = redeem(client, issue(client, parent, child).json()["code"]).json()
+    pending = issue(client, parent, child).json()["code"]
+    assert set_enabled(client, parent, child, False).json()["enabled"] is False
+    assert client.get("/api/v1/me", headers=provider.exchange(again)).status_code == 401
+    assert issue(client, parent, child).json()["code"] == "CHILD_DISABLED"
+    assert set_enabled(client, parent, child, True).status_code == 200
+    assert client.get("/api/v1/me", headers=provider.exchange(again)).status_code == 200
+    assert redeem(client, pending).status_code == 404
+
+
+def test_concurrent_redemption_expiry_and_rate_limit(world):
+    client, provider, (uid, _) = world
+    parent = provider.credential(uid)
+    child = create_child(client, parent, "Ash")
+    code = issue(client, parent, child).json()["code"]
+    expired = issue(client, parent, child).json()["code"]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = list(pool.map(lambda _: redeem(client, code), range(2)))
+    assert sorted(r.status_code for r in outcomes) == [200, 404]
+    assert len(client.get(f"/api/v1/children/{child}/devices", headers=parent).json()) == 1
+    provider.clock.instant += timedelta(minutes=5)
+    assert redeem(client, expired).status_code == 404
+    secret = "do-not-echo-test-input"
+    bad = redeem(client, secret)
+    assert bad.status_code == 422 and secret not in bad.text
+    for _ in range(11):
+        assert redeem(client, "z" * 43).status_code == 404
+    limited = redeem(client, "z" * 43, {**key(), "X-Forwarded-For": "1.2.3.4"})
+    assert limited.status_code == 429 and limited.headers["Retry-After"] == "60"
+
+
+def test_disallowed_emulator_cannot_start(monkeypatch):
+    monkeypatch.setenv("FIREBASE_AUTH_EMULATOR_HOST", "127.0.0.1:19099")
+    settings = replace(
+        Settings.from_environment(),
+        database_host="127.0.0.1",
+        database_name="aitutor_identity_test",
+        identity_mode="firebase",
+        identity_key="synthetic-identity-test-key-32-or-more",
+    )
+    for mode in ("firebase", "disabled", "emulator"):
+        with (
+            pytest.raises(RuntimeError, match="Remove FIREBASE_AUTH_EMULATOR_HOST"),
+            TestClient(create_app(settings=replace(settings, identity_mode=mode))),
+        ):
+            pass
+
+
+def test_default_identity_is_closed(monkeypatch):
+    monkeypatch.delenv("FIREBASE_AUTH_EMULATOR_HOST", raising=False)
+    settings = replace(
+        Settings.from_environment(), identity_mode="disabled", identity_key="unused-key"
+    )
+    with TestClient(create_app(settings=settings)) as client:
+        assert (
+            client.get("/api/v1/me", headers={"Authorization": "Bearer arbitrary"}).status_code
+            == 503
+        )
+        assert redeem(client, "x" * 43).status_code == 503

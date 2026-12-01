@@ -1,0 +1,49 @@
+import 'package:freezed_annotation/freezed_annotation.dart';
+
+part 'practice_set_models.freezed.dart';
+part 'practice_set_models.g.dart';
+
+const maxExerciseQuestions = 50;
+
+@freezed
+abstract class ExercisePassage with _$ExercisePassage {
+  const factory ExercisePassage({required String id, required String text}) =
+      _ExercisePassage;
+  factory ExercisePassage.fromJson(Map<String, dynamic> json) =>
+      _$ExercisePassageFromJson(json);
+}
+
+@freezed
+abstract class PracticeCalculation with _$PracticeCalculation {
+  const factory PracticeCalculation({
+    required String operation,
+    required List<int> operands,
+  }) = _PracticeCalculation;
+  factory PracticeCalculation.fromJson(Map<String, dynamic> json) =>
+      _$PracticeCalculationFromJson(json);
+}
+
+@Freezed(toStringOverride: false)
+abstract class PracticeQuestionDraft with _$PracticeQuestionDraft {
+  const factory PracticeQuestionDraft({
+    required String format,
+    String? primarySkill,
+    String? secondarySkill,
+    String? prompt,
+    @Default([]) List<String> choices,
+    int? correctChoice,
+    PracticeCalculation? calculation,
+    String? answer,
+    @Default([]) List<int> correctChoices,
+    @Default([]) List<String> targets,
+    @Default([]) List<String> variants,
+    String? hint,
+    String? explanation,
+    @Default([]) List<String> rubric,
+    String? passageId,
+    @Default(1) int marks,
+    String? sourceQuote,
+  }) = _PracticeQuestionDraft;
+  factory PracticeQuestionDraft.fromJson(Map<String, dynamic> json) =>
+      _$PracticeQuestionDraftFromJson(json);
+}

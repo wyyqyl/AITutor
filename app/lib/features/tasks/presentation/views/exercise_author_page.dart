@@ -1,0 +1,906 @@
+import 'dart:convert';
+
+import 'package:ai_tutor/core/api/api_transport.dart';
+import 'package:ai_tutor/core/navigation/workspace_screen.dart';
+import 'package:ai_tutor/core/session/identity_session.dart';
+import 'package:ai_tutor/core/ui/design.dart';
+import 'package:ai_tutor/core/ui/question_labels.dart';
+import 'package:ai_tutor/features/auth/presentation/views/identity_components.dart';
+import 'package:ai_tutor/features/learning/presentation/views/practice_audio.dart';
+import 'package:ai_tutor/features/learning/data/models/practice_contract.dart';
+import 'package:ai_tutor/features/materials/data/services/material_file_picker.dart';
+import 'package:ai_tutor/features/practice_sets/data/models/practice_set_models.dart';
+import 'package:ai_tutor/features/practice_sets/presentation/views/practice_set_error.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../data/models/task_models.dart';
+import '../../data/services/exercise_push.dart';
+import '../view_models/task_view_models.dart';
+import 'custom_number_chip.dart';
+import 'exercise_exit_guard.dart';
+import 'exercise_preview.dart';
+import 'exercise_references.dart';
+import 'task_editor.dart';
+import 'word_list_input.dart';
+
+class ExerciseAuthorPage extends ConsumerWidget {
+  const ExerciseAuthorPage({
+    super.key,
+    required this.session,
+    required this.exitGuard,
+    this.exerciseId,
+    this.suggestedGrade,
+  });
+
+  final IdentitySession session;
+  final ExerciseExitGuard exitGuard;
+  final String? exerciseId;
+  final int? suggestedGrade;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final commands = ref.watch(taskCommandsProvider(session));
+    void saved(HouseholdTask _) {
+      if (context.canPop()) {
+        context.pop();
+      } else {
+        context.go(WorkspaceScreen.tasks.path);
+      }
+    }
+
+    if (exerciseId == null) {
+      return _CreateExercise(
+        commands: commands,
+        picker: ref.watch(materialFilePickerProvider),
+        exitGuard: exitGuard,
+        onSaved: saved,
+        onQueued: () {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(context.copy.exerciseQueuedNotice)),
+          );
+          context.go(WorkspaceScreen.tasks.path);
+        },
+        grade: (suggestedGrade ?? 4).clamp(1, 6),
+      );
+    }
+    final library = householdTasksProvider(session);
+    return ref
+        .watch(library)
+        .when(
+          loading: () => const LoadingSkeleton.question(),
+          error: (error, _) => IdentityLoadError(
+            error: error,
+            retry: () => ref.invalidate(library),
+          ),
+          data: (list) {
+            final task = list
+                .where((item) => item.id == exerciseId)
+                .firstOrNull;
+            if (task == null) {
+              return Text(context.copy.practiceSourceUnavailable);
+            }
+            if (!task.canEdit) {
+              return _SharedExercise(task: task, commands: commands);
+            }
+            return TaskEditor(
+              key: ValueKey(task.id),
+              commands: commands,
+              exitGuard: exitGuard,
+              task: task,
+              onSaved: saved,
+            );
+          },
+        );
+  }
+}
+
+class _SharedExercise extends StatelessWidget {
+  const _SharedExercise({required this.task, required this.commands});
+  final HouseholdTask task;
+  final TaskCommands commands;
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.copy;
+    return Panel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 12,
+        children: [
+          Text(task.title, style: context.type.titleLarge),
+          Text(copy.familySharedReadOnly),
+          if (task.kind == 'dictation')
+            for (final (index, word) in task.words.indexed)
+              Row(
+                spacing: 8,
+                children: [
+                  Expanded(child: Text(word)),
+                  if (task.audioClips.any((clip) => clip.position == index))
+                    PracticeAudio(
+                      key: ValueKey(index),
+                      voices: [
+                        for (final voice in PracticeVoice.values)
+                          if (task.audioClips.any(
+                            (clip) =>
+                                clip.position == index &&
+                                clip.voice == voice.name,
+                          ))
+                            voice,
+                      ],
+                      load: (voice) => commands.previewDictationAudio(
+                        task,
+                        AudioIssue(position: index, voice: voice.name),
+                      ),
+                    ),
+                ],
+              )
+          else if (task.questions.isNotEmpty)
+            FilledButton.tonalIcon(
+              onPressed: () => showSelectableSheet<void>(
+                context: context,
+                expanded: true,
+                maxWidth: 980,
+                builder: (_) => ExercisePreview(
+                  draft: task,
+                  saved: task,
+                  subject: subjectLabel(context, task.subject),
+                  start: 0,
+                  loadAudio: (clip) =>
+                      commands.previewDictationAudio(task, clip),
+                ),
+              ),
+              icon: const Icon(Icons.visibility_outlined),
+              label: Text(copy.exercisePreview),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CreateExercise extends ConsumerStatefulWidget {
+  const _CreateExercise({
+    required this.commands,
+    required this.picker,
+    required this.exitGuard,
+    required this.onSaved,
+    required this.onQueued,
+    required this.grade,
+  });
+  final TaskCommands commands;
+  final MaterialFilePicker picker;
+  final ExerciseExitGuard exitGuard;
+  final ValueChanged<HouseholdTask> onSaved;
+  final VoidCallback onQueued;
+  final int grade;
+
+  @override
+  ConsumerState<_CreateExercise> createState() => _CreateExerciseState();
+}
+
+enum _ExerciseMode { practice, exam, dictation }
+
+class _CreateExerciseState extends ConsumerState<_CreateExercise> {
+  static const _presets = [5, 10, 15, 20, 30, 50];
+  static const _coreTypes = {
+    'single_choice',
+    'multiple_choice',
+    'true_false',
+    'fill_blank',
+    'short_answer',
+  };
+
+  final _brief = TextEditingController();
+  final _words = TextEditingController();
+  final _customCount = TextEditingController();
+  final _customCountFocus = FocusNode();
+  final _references = <MaterialFile>[];
+  final _types = {'single_choice'};
+  final _customCounts = <String, int>{};
+  final _top = GlobalKey();
+  var _subject = 'math';
+  late var _grade = widget.grade;
+  var _count = 10;
+  var _difficulty = 'mixed';
+  var _language = 'auto';
+  var _distribution = 'balanced';
+  var _moreTypes = false;
+  var _customTotal = false;
+  var _guidance = false;
+  var _shuffle = false;
+  var _mode = _ExerciseMode.practice;
+  var _minutes = 15;
+  var _dictationSubject = 'chinese';
+  var _busy = false;
+  var _generating = false;
+  Object? _error;
+  HouseholdTask? _draft;
+
+  bool get _chinese => _subject == 'chinese';
+  bool get _aiDistribution => _types.length > 1 && _distribution == 'ai';
+  String get _prompt => _brief.text.trim();
+  int? get _examMinutes => _mode == _ExerciseMode.exam ? _minutes : null;
+
+  @override
+  void dispose() {
+    _brief.dispose();
+    _words.dispose();
+    _customCount.dispose();
+    _customCountFocus.dispose();
+    super.dispose();
+  }
+
+  Map<String, int> _counts() {
+    if (_types.isEmpty) return {};
+    final minimum = {for (final type in _types) type: 1};
+    if (_aiDistribution) return minimum;
+    final remaining = (_count - _types.length).clamp(0, maxExerciseQuestions);
+    return {
+      for (final (i, type) in _types.indexed)
+        type:
+            (_distribution == 'custom' ? _customCounts[type] : null) ??
+            1 +
+                remaining ~/ _types.length +
+                (i < remaining % _types.length ? 1 : 0),
+    };
+  }
+
+  Future<void> _run(
+    Future<void> Function() work, {
+    bool generating = false,
+  }) async {
+    if (_busy) return;
+    setState(() {
+      _error = null;
+      _busy = true;
+      _generating = generating;
+    });
+    try {
+      await work();
+    } on Object catch (error) {
+      if (mounted) setState(() => _error = error);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _generating = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _pickReference(bool camera) => _run(() async {
+    final remaining =
+        8 * 1024 * 1024 -
+        _references.fold<int>(0, (bytes, file) => bytes + file.bytes.length);
+    final files = camera
+        ? [?await widget.picker.captureExerciseSource()]
+        : await widget.picker.chooseExerciseSources(
+            6 - _references.length,
+            remaining,
+          );
+    if (files.fold<int>(0, (bytes, file) => bytes + file.bytes.length) >
+        remaining) {
+      throw const IdentityFailure('EXERCISE_ATTACHMENT_LIMIT');
+    }
+    if (mounted) setState(() => _references.addAll(files));
+  });
+
+  void _openReference(int index) => showSelectableSheet<void>(
+    context: context,
+    builder: (_) => ExerciseAttachmentPreview(
+      file: _references[index],
+      commands: widget.commands,
+    ),
+  );
+
+  void _editCustomCount() {
+    if (!_customTotal) {
+      final value = '$_count';
+      _customCount.value = TextEditingValue(
+        text: value,
+        selection: TextSelection(baseOffset: 0, extentOffset: value.length),
+      );
+      setState(() => _customTotal = true);
+    }
+    _customCountFocus.requestFocus();
+  }
+
+  void _setTypes(Iterable<String> selection) {
+    setState(() {
+      _types
+        ..clear()
+        ..addAll(selection);
+      if (_count < _types.length) {
+        _count = _types.length;
+        _customTotal = !_presets.contains(_count);
+        _customCount.text = '$_count';
+      }
+      _customCounts.clear();
+    });
+  }
+
+  void _show(HouseholdTask draft) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _draft = draft);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_top.currentContext case final anchor?) {
+        Scrollable.ensureVisible(anchor);
+      }
+    });
+  }
+
+  List<DraftAttachment> _encodedReferences() => [
+    for (final file in _references)
+      DraftAttachment(mime: file.mime, data: base64Encode(file.bytes)),
+  ];
+
+  Future<void> _generate(Map<String, int> counts) async {
+    final language = _language != 'auto'
+        ? _language
+        : _chinese ||
+              (_subject != 'english' &&
+                  Localizations.localeOf(context).languageCode == 'zh')
+        ? 'zh-HK'
+        : 'en';
+    final c = context.copy;
+    var queued = false;
+    await _run(() async {
+      final attachments = _references.isEmpty ? null : _encodedReferences();
+      await widget.commands.queueDraft(
+        TaskDraft(
+          prompt: _prompt.length >= 4 ? _prompt : c.exerciseAttachedBrief,
+          language: language,
+          subject: _subject,
+          grade: _grade,
+          difficulty: _difficulty,
+          counts: counts,
+          questionCount: _aiDistribution ? _count : null,
+          guidance: _guidance,
+          shuffleOptions: _shuffle,
+          examMinutes: _examMinutes,
+          attachments: attachments,
+          referencesAreNonPersonal: attachments == null ? null : true,
+        ),
+      );
+      queued = true;
+    }, generating: true);
+    if (mounted && queued) widget.onQueued();
+  }
+
+  Widget? _completionNotifications() {
+    final session = widget.commands.session;
+    final jobs = ref.watch(exerciseDraftJobsProvider(session)).value;
+    if (jobs?.notificationsAvailable != true) return null;
+    final push = ref.watch(exercisePushProvider).value;
+    if (push == null) return null;
+    final preference = exerciseNoticeChoiceProvider(session);
+    return CheckboxListTile(
+      contentPadding: EdgeInsets.zero,
+      controlAffinity: ListTileControlAffinity.leading,
+      title: Text(context.copy.exerciseNotify),
+      value: ref.watch(preference) != null,
+      onChanged: _busy
+          ? null
+          : (enabled) {
+              final choice = ref.read(preference.notifier);
+              if (enabled != true) {
+                choice.disable();
+                return;
+              }
+              final language =
+                  Localizations.localeOf(context).languageCode == 'zh'
+                  ? 'zh-HK'
+                  : 'en';
+              _run(() async {
+                if (!await choice.enable(push, language) && mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(context.copy.exercisePushUnavailable),
+                    ),
+                  );
+                }
+              });
+            },
+    );
+  }
+
+  Future<void> _reviewWords(List<String> words) async {
+    final title = context.copy.dictation;
+    await _run(() async {
+      final entries = _references.isEmpty
+          ? words
+          : await widget.commands.readWords(
+              DictationReferenceRequest(
+                subject: _dictationSubject,
+                words: words,
+                attachments: _encodedReferences(),
+                referencesAreNonPersonal: true,
+              ),
+            );
+      if (mounted) {
+        _show(
+          HouseholdTask(
+            title: title,
+            kind: 'dictation',
+            subject: _dictationSubject,
+            language: _dictationSubject == 'chinese' ? 'zh-HK' : 'en',
+            words: entries,
+          ),
+        );
+      }
+    }, generating: _references.isNotEmpty);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.copy;
+    if (_draft case final draft?) {
+      return Column(
+        key: _top,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 8,
+        children: [
+          TaskEditor(
+            commands: widget.commands,
+            task: draft,
+            exitGuard: widget.exitGuard,
+            onSaved: widget.onSaved,
+            onBusyChanged: (busy) => setState(() => _busy = busy),
+          ),
+        ],
+      );
+    }
+
+    return PopScope(
+      key: _top,
+      canPop: !_busy,
+      child: Panel(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 12,
+          children: [
+            _choices(
+              null,
+              _mode,
+              {
+                _ExerciseMode.practice: c.practice,
+                _ExerciseMode.exam: c.exerciseExamPaper,
+                _ExerciseMode.dictation: c.dictation,
+              },
+              (mode) {
+                _mode = mode;
+                _error = null;
+              },
+            ),
+            if (_mode == _ExerciseMode.dictation)
+              _dictationForm(context)
+            else
+              LayoutBuilder(
+                builder: (context, constraints) =>
+                    _practiceForm(context, constraints.maxWidth),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _composer(BuildContext context, {bool dictation = false}) {
+    final c = context.copy;
+    final title = dictation ? c.dictationWords : c.exercisePrompt;
+    return Panel(
+      tinted: true,
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 8,
+        children: [
+          Row(
+            spacing: 8,
+            children: [
+              Icon(
+                dictation
+                    ? Icons.hearing_outlined
+                    : Icons.auto_awesome_outlined,
+                color: context.color.onPrimaryContainer,
+                size: 20,
+              ),
+              Expanded(
+                child: Text(
+                  title,
+                  style: context.type.titleMedium?.copyWith(
+                    color: context.color.onPrimaryContainer,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          Semantics(
+            label: title,
+            child: TextField(
+              key: ValueKey(dictation ? 'dictation-prompt' : 'exercise-prompt'),
+              controller: dictation ? _words : _brief,
+              enabled: !_busy,
+              minLines: 5,
+              maxLines: 10,
+              maxLength: dictation ? maxExerciseQuestions * 49 : 600,
+              textCapitalization: dictation
+                  ? TextCapitalization.none
+                  : TextCapitalization.sentences,
+              style: dictation && _dictationSubject == 'chinese'
+                  ? chineseDictationStyle(context.type.titleMedium)
+                  : null,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                hintText: dictation
+                    ? c.dictationWordsHint(
+                        dictationEntryLimit(_dictationSubject),
+                      )
+                    : c.exercisePromptExample,
+                filled: true,
+                fillColor: context.color.surface,
+                counterText: '',
+              ),
+            ),
+          ),
+          ExerciseReferences(
+            files: _references,
+            enabled: !_busy,
+            choose: _pickReference,
+            open: _openReference,
+            remove: (index) => setState(() => _references.removeAt(index)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _dictationForm(BuildContext context) {
+    final c = context.copy;
+    final words = wordLines(_words.text);
+    final lengthError = dictationLengthError(context, words, _dictationSubject);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 12,
+      children: [
+        DictationLanguageField(
+          subject: _dictationSubject,
+          onChanged: _busy
+              ? null
+              : (value) => setState(() => _dictationSubject = value),
+        ),
+        _composer(context, dictation: true),
+        if (words.length > maxExerciseQuestions)
+          Text(
+            c.exerciseCountRange(maxExerciseQuestions),
+            style: TextStyle(color: context.color.error),
+          ),
+        if (lengthError != null)
+          Text(lengthError, style: TextStyle(color: context.color.error)),
+        _button(
+          context,
+          label: _generating ? c.dictationReading : c.dictationReviewWords,
+          icon: Icons.fact_check_outlined,
+          submit:
+              lengthError == null &&
+                  words.length <= maxExerciseQuestions &&
+                  (words.isNotEmpty || _references.isNotEmpty)
+              ? () => _reviewWords(words)
+              : null,
+        ),
+      ],
+    );
+  }
+
+  Widget _practiceForm(BuildContext context, double width) {
+    final c = context.copy;
+    final labels = exerciseFormatLabels(context)..remove('dictation');
+    final counts = _counts();
+    final total = counts.values.fold(0, (a, b) => a + b);
+    final validTotal = _count >= 1 && _count <= maxExerciseQuestions;
+    final valid =
+        _types.isNotEmpty &&
+        validTotal &&
+        (_aiDistribution ? total <= _count : total == _count) &&
+        counts.values.every((count) => count > 0);
+    final difficulty = {
+      'easy': c.exerciseEasy,
+      'medium': c.exerciseMedium,
+      'hard': c.exerciseHard,
+      'mixed': c.exerciseMixed,
+    };
+    final subject = _choices(c.hwSubject, _subject, {
+      for (final value in subjectCodes) value: subjectLabel(context, value),
+    }, (value) => _subject = value);
+    final grade = _choices(c.identityGrade, _grade, {
+      for (var value = 1; value <= 6; value++) value: c.exercisePrimary(value),
+    }, (value) => _grade = value);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 12,
+      children: [
+        _composer(context),
+        if (width >= 730)
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 12,
+            children: [
+              Expanded(flex: 3, child: subject),
+              Expanded(flex: 2, child: grade),
+            ],
+          )
+        else ...[
+          subject,
+          grade,
+        ],
+        _typeChoices(context, labels, narrow: width < 520),
+        _group(c.exerciseQuestionCount, [
+          for (final n in _presets)
+            ChoiceChip(
+              label: Text('$n'),
+              labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+              showCheckmark: false,
+              selected: !_customTotal && _count == n,
+              onSelected: _busy
+                  ? null
+                  : (_) => setState(() {
+                      _customTotal = false;
+                      _count = n;
+                      _customCounts.clear();
+                    }),
+            ),
+          _customCountChip(context),
+        ]),
+        _choices(
+          c.exerciseDifficulty,
+          _difficulty,
+          difficulty,
+          (value) => _difficulty = value,
+        ),
+        ExpansionTile(
+          key: const PageStorageKey('exercise-settings'),
+          leading: const Icon(Icons.tune),
+          title: Text(c.exerciseAdvanced),
+          tilePadding: EdgeInsets.zero,
+          children: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 12,
+              children: [
+                _choices(c.exerciseLanguage, _language, {
+                  'auto': c.exerciseAutomatic,
+                  'en': 'English',
+                  'zh-HK': c.exerciseTraditional,
+                  'zh-Hans': c.exerciseSimplified,
+                }, (value) => _language = value),
+                if (_types.length > 1) ...[
+                  _choices(c.exerciseDistribution, _distribution, {
+                    'balanced': c.exerciseBalanced,
+                    'ai': c.exerciseAiDistribution,
+                    'custom': c.exerciseCustomCounts,
+                  }, (value) => _distribution = value),
+                  if (_distribution == 'custom')
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final entry in counts.entries)
+                          KeyedSubtree(
+                            key: ValueKey((entry.key, _count, _subject)),
+                            child: _number(
+                              labels[entry.key]!,
+                              entry.value,
+                              (n) => _customCounts[entry.key] = n,
+                            ),
+                          ),
+                      ],
+                    ),
+                ],
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(c.exerciseGuidance),
+                  value: _guidance,
+                  onChanged: _busy
+                      ? null
+                      : (value) => setState(() => _guidance = value),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(c.exerciseShuffle),
+                  value: _shuffle,
+                  onChanged: _busy
+                      ? null
+                      : (value) => setState(() => _shuffle = value),
+                ),
+                if (_examMinutes case final minutes?)
+                  _choices(c.exerciseDuration, minutes, {
+                    for (final n in [5, 10, 15, 20, 30, 45, 60]) n: '$n',
+                  }, (value) => _minutes = value),
+              ],
+            ),
+          ],
+        ),
+        if (!valid)
+          Text(
+            _types.isEmpty
+                ? c.exerciseSelectQuestionType
+                : !validTotal
+                ? c.exerciseCountRange(maxExerciseQuestions)
+                : c.exerciseDistributionError,
+            style: TextStyle(color: context.color.error),
+          ),
+        const Divider(height: 1),
+        Text(
+          [
+            c.exerciseCount(_count),
+            c.exerciseTypesSelected(_types.length),
+            difficulty[_difficulty]!,
+            if (_examMinutes case final minutes?) c.timedPaperMinutes(minutes),
+          ].join(' · '),
+          style: context.type.bodySmall,
+        ),
+        ?_completionNotifications(),
+        _button(
+          context,
+          label: _generating ? c.exerciseQueueing : c.exerciseGenerate,
+          icon: Icons.auto_awesome_outlined,
+          submit: valid && (_prompt.length >= 4 || _references.isNotEmpty)
+              ? () => _generate(counts)
+              : null,
+        ),
+      ],
+    );
+  }
+
+  Widget _typeChoices(
+    BuildContext context,
+    Map<String, String> labels, {
+    required bool narrow,
+  }) {
+    final c = context.copy;
+    final allSelected = _types.length == labels.length;
+    final canToggleMore =
+        narrow &&
+        labels.keys.any(
+          (key) => !_coreTypes.contains(key) && !_types.contains(key),
+        );
+    return _group(
+      c.exerciseQuestionTypes,
+      [
+        for (final entry in labels.entries)
+          if (!narrow ||
+              _moreTypes ||
+              _coreTypes.contains(entry.key) ||
+              _types.contains(entry.key))
+            FilterChip(
+              label: Text(entry.value),
+              labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+              selected: _types.contains(entry.key),
+              onSelected: _busy
+                  ? null
+                  : (selected) {
+                      final types = {..._types};
+                      if (selected) {
+                        types.add(entry.key);
+                      } else {
+                        types.remove(entry.key);
+                      }
+                      _setTypes(types);
+                    },
+            ),
+        if (canToggleMore)
+          ActionChip(
+            avatar: Icon(
+              _moreTypes ? Icons.expand_less : Icons.expand_more,
+              size: 18,
+            ),
+            label: Text(
+              _moreTypes ? c.exerciseFewerTypes : c.exerciseMoreTypes,
+            ),
+            labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+            onPressed: _busy
+                ? null
+                : () => setState(() => _moreTypes = !_moreTypes),
+          ),
+      ],
+      action: IntrinsicWidth(
+        child: CheckboxListTile(
+          value: allSelected,
+          title: Text(c.exerciseSelectAll, style: context.type.labelLarge),
+          contentPadding: EdgeInsets.zero,
+          controlAffinity: ListTileControlAffinity.leading,
+          onChanged: _busy
+              ? null
+              : (selected) =>
+                    _setTypes(selected == true ? labels.keys : const []),
+        ),
+      ),
+    );
+  }
+
+  Widget _button(
+    BuildContext context, {
+    required String label,
+    required IconData icon,
+    VoidCallback? submit,
+  }) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: 8,
+    children: [
+      if (_error case final error?) PracticeSetError(error: error),
+      FilledButton.icon(
+        onPressed: _busy ? null : submit,
+        icon: _busy ? const ActionSpinner() : Icon(icon),
+        label: Text(label),
+      ),
+    ],
+  );
+
+  Widget _group(String? label, List<Widget> choices, {Widget? action}) =>
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 4,
+        children: [
+          if (label != null)
+            Wrap(
+              spacing: 12,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(label, style: context.type.titleSmall),
+                ?action,
+              ],
+            ),
+          Wrap(spacing: 6, runSpacing: 2, children: choices),
+        ],
+      );
+
+  Widget _customCountChip(BuildContext context) => CustomNumberChip(
+    selected: _customTotal,
+    enabled: !_busy,
+    label: context.copy.exerciseQuestionCount,
+    controller: _customCount,
+    focus: _customCountFocus,
+    inputKey: const ValueKey('exercise-custom-count'),
+    onSelect: _editCustomCount,
+    onChanged: (value) => setState(() {
+      _count = int.tryParse(value) ?? 0;
+      _customCounts.clear();
+    }),
+  );
+
+  Widget _choices<T>(
+    String? label,
+    T current,
+    Map<T, String> values,
+    ValueChanged<T> change,
+  ) => _group(label, [
+    for (final entry in values.entries)
+      ChoiceChip(
+        label: Text(entry.value),
+        labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+        showCheckmark: false,
+        selected: current == entry.key,
+        onSelected: _busy
+            ? null
+            : (chosen) {
+                if (chosen) setState(() => change(entry.key));
+              },
+      ),
+  ]);
+
+  Widget _number(String label, int value, ValueChanged<int> change) => SizedBox(
+    width: 178 * MediaQuery.textScalerOf(context).scale(16) / 16,
+    child: TextFormField(
+      initialValue: value > 0 ? '$value' : '',
+      enabled: !_busy,
+      keyboardType: TextInputType.number,
+      maxLength: 2,
+      decoration: InputDecoration(labelText: label, counterText: ''),
+      onChanged: (value) => setState(() => change(int.tryParse(value) ?? 0)),
+    ),
+  );
+}

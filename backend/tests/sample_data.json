@@ -1,0 +1,3189 @@
+{
+  "foundation": [
+    {
+      "code": "chinese-sunny",
+      "kind": "choice",
+      "language": "zh-HK",
+      "skill": "character_recognition",
+      "prompt": "選出適合的字：今天天氣很＿。",
+      "choices": [
+        {
+          "id": "a",
+          "label": "晴"
+        },
+        {
+          "id": "b",
+          "label": "睛"
+        }
+      ],
+      "answer": "a",
+      "hint": "想一想哪個字跟陽光有關。"
+    },
+    {
+      "code": "math-addition",
+      "kind": "number",
+      "language": "en",
+      "skill": "addition",
+      "prompt": "What is 24 + 17?",
+      "choices": [],
+      "answer": "41",
+      "hint": "Add the ones first, then the tens."
+    },
+    {
+      "code": "english-sentence",
+      "kind": "short_text",
+      "language": "en",
+      "skill": "english_sentence",
+      "prompt": "Write one sentence describing a place where you like to read.",
+      "choices": [],
+      "answer": null,
+      "hint": "Choose a place and describe one thing you can see there."
+    },
+    {
+      "code": "science-plants",
+      "kind": "choice",
+      "language": "en",
+      "skill": "plant_needs",
+      "prompt": "What does a plant need to grow?",
+      "choices": [
+        {
+          "id": "a",
+          "label": "Plastic"
+        },
+        {
+          "id": "b",
+          "label": "Water"
+        }
+      ],
+      "answer": "b",
+      "hint": "Think about what a gardener pours onto dry soil."
+    }
+  ],
+  "subject_practice": {
+    "skills": {
+      "character_components": [
+        "chinese",
+        "Identify a character component"
+      ],
+      "chinese_context": [
+        "chinese",
+        "Use a Chinese word in context"
+      ],
+      "chinese_dictation": [
+        "chinese",
+        "Write Traditional Chinese from dictation"
+      ],
+      "english_vocabulary": [
+        "english",
+        "Understand a word in context"
+      ],
+      "english_spelling": [
+        "english",
+        "Spell a word from dictation"
+      ],
+      "english_phonics": [
+        "english",
+        "Recognize a sound in a word"
+      ],
+      "english_listening": [
+        "english",
+        "Recall a detail from spoken English"
+      ],
+      "english_grammar": [
+        "english",
+        "Use present-tense verb agreement"
+      ],
+      "english_comprehension": [
+        "english",
+        "Recall a detail from a passage"
+      ],
+      "english_rehearsal": [
+        "english",
+        "Rehearse a short spoken explanation"
+      ],
+      "water_states": [
+        "general_studies",
+        "Identify changes of state"
+      ],
+      "general_observation": [
+        "general_studies",
+        "Describe an observation"
+      ]
+    },
+    "audio": {
+      "d01": {
+        "cmn": "qing2 tian1",
+        "yue": "晴天"
+      },
+      "d02": {
+        "cmn": "tai2 jie1",
+        "yue": "臺階"
+      },
+      "e01": {
+        "en": "bright"
+      },
+      "e02": {
+        "en": "ship"
+      },
+      "e03": {
+        "en": "Nora put her green book under the chair."
+      }
+    },
+    "science_choices_zh": {
+      "plants": [
+        "水",
+        "尺",
+        "更多塑膠"
+      ],
+      "melting": [
+        "凝固",
+        "熔化",
+        "沸騰"
+      ]
+    },
+    "cards": [
+      {
+        "deck": "chinese",
+        "code": "sky-eye",
+        "skill": "character_recognition",
+        "prompt": "今天天氣很好，天空很＿＿朗。",
+        "checker": "choice:1",
+        "choices": [
+          "晴",
+          "睛",
+          "清",
+          "情"
+        ],
+        "answer": "0",
+        "hint": "留意跟太陽有關的部件。",
+        "steps": [
+          "晴有「日」部，晴朗用來形容天氣。睛有「目」部，例如眼睛。"
+        ]
+      },
+      {
+        "deck": "chinese",
+        "code": "eye-part",
+        "skill": "character_components",
+        "prompt": "「睛」字的左邊是哪個部件？",
+        "checker": "choice:1",
+        "choices": [
+          "日",
+          "氵",
+          "目",
+          "忄"
+        ],
+        "answer": "2",
+        "hint": "想想「眼睛」跟身體哪個部分有關。",
+        "steps": [
+          "「睛」的左邊是「目」，右邊是「青」。"
+        ]
+      },
+      {
+        "deck": "chinese",
+        "code": "water-context",
+        "skill": "chinese_context",
+        "prompt": "河水很＿＿澈，可以看見河底的石頭。",
+        "checker": "choice:1",
+        "choices": [
+          "情",
+          "清",
+          "睛",
+          "晴"
+        ],
+        "answer": "1",
+        "hint": "水的形容詞可能有三點水。",
+        "steps": [
+          "「清澈」指乾淨而透明。「清」有三點水。"
+        ]
+      },
+      {
+        "deck": "chinese",
+        "code": "feeling-context",
+        "skill": "chinese_context",
+        "prompt": "收到朋友的卡片，我的心＿＿很好。",
+        "checker": "choice:1",
+        "choices": [
+          "睛",
+          "晴",
+          "清",
+          "情"
+        ],
+        "answer": "3",
+        "hint": "想想這句說的是感受還是天氣。",
+        "steps": [
+          "「心情」是心裏的感受。「情」的左邊是豎心旁。"
+        ]
+      },
+      {
+        "deck": "dictation",
+        "code": "sky-word",
+        "skill": "chinese_dictation",
+        "prompt": "聽錄音，寫出你聽到的詞語。",
+        "checker": "chinese_exact:1",
+        "answer": "晴天",
+        "steps": [
+          "晴天",
+          "「晴」有「日」部。"
+        ],
+        "audio": "d01"
+      },
+      {
+        "deck": "dictation",
+        "code": "stairs-word",
+        "skill": "chinese_dictation",
+        "prompt": "聽錄音，寫出你聽到的詞語。",
+        "checker": "chinese_exact:1",
+        "answer": "臺階",
+        "steps": [
+          "臺階",
+          "這一題也接受「台階」。"
+        ],
+        "variants": [
+          "台階"
+        ],
+        "audio": "d02"
+      },
+      {
+        "deck": "english",
+        "code": "vocabulary",
+        "skill": "english_vocabulary",
+        "prompt": "The parcel is light, so Kim can carry it. What does ‘light’ mean here?",
+        "checker": "choice:1",
+        "choices": [
+          "Not heavy",
+          "Very bright",
+          "Very new"
+        ],
+        "answer": "0",
+        "hint": "Think about the effort it takes to carry it.",
+        "hint_zh": "想想搬動這件物件需要多少力氣。",
+        "steps": [
+          "Here, ‘light’ means not heavy."
+        ]
+      },
+      {
+        "deck": "english",
+        "code": "spelling",
+        "skill": "english_spelling",
+        "prompt": "Listen and spell the word you hear.",
+        "checker": "english_exact:1",
+        "answer": "bright",
+        "steps": [
+          "bright"
+        ],
+        "audio": "e01"
+      },
+      {
+        "deck": "english",
+        "code": "phonics",
+        "skill": "english_phonics",
+        "prompt": "Listen. Which letters make the first sound in the word?",
+        "checker": "choice:1",
+        "choices": [
+          "ch",
+          "sh",
+          "th"
+        ],
+        "answer": "1",
+        "steps": [
+          "Ship starts with the /sh/ sound."
+        ],
+        "audio": "e02"
+      },
+      {
+        "deck": "english",
+        "code": "listening",
+        "skill": "english_listening",
+        "prompt": "Listen. Where did Nora put her book?",
+        "checker": "choice:1",
+        "choices": [
+          "On the table",
+          "Inside a bag",
+          "Under the chair"
+        ],
+        "answer": "2",
+        "steps": [
+          "Nora put her green book under the chair."
+        ],
+        "audio": "e03"
+      },
+      {
+        "deck": "english",
+        "code": "grammar",
+        "skill": "english_grammar",
+        "prompt": "Choose the verb that completes the sentence. ‘My brother ___ to school every day.’",
+        "checker": "choice:1",
+        "choices": [
+          "walk",
+          "walks",
+          "walking"
+        ],
+        "answer": "1",
+        "hint": "Look at who does the action.",
+        "hint_zh": "留意主語是一個人還是多於一個人。",
+        "steps": [
+          "‘My brother’ is singular, so use ‘walks’."
+        ]
+      },
+      {
+        "deck": "english",
+        "code": "comprehension",
+        "skill": "english_comprehension",
+        "prompt": "Jules packed a scarf because the wind was cold. Why did Jules pack a scarf?",
+        "checker": "choice:1",
+        "choices": [
+          "It was raining",
+          "The wind was cold",
+          "It was sunny"
+        ],
+        "answer": "1",
+        "hint": "Look for a word that introduces the reason.",
+        "hint_zh": "找出引出原因的字。",
+        "steps": [
+          "The word ‘because’ introduces the reason. The wind was cold."
+        ]
+      },
+      {
+        "deck": "english",
+        "code": "writing",
+        "skill": "english_sentence",
+        "prompt": "Write one sentence about what you do after school.",
+        "hint": "Start with ‘After school, I …’. Add one detail.",
+        "hint_zh": "可以先寫放學後做的事，再加上一個細節。"
+      },
+      {
+        "deck": "english",
+        "code": "rehearsal",
+        "skill": "english_rehearsal",
+        "prompt": "Say two sentences aloud about a place you like. Type a few words to remember what you said."
+      },
+      {
+        "deck": "science",
+        "code": "plants",
+        "skill": "plant_needs",
+        "prompt": "A plant has light and soil, but its soil is very dry. What does it need?",
+        "checker": "choice:1",
+        "choices": [
+          "Water",
+          "A ruler",
+          "More plastic"
+        ],
+        "answer": "0",
+        "hint": "Think about what roots take up from the soil.",
+        "hint_zh": "想想根會從泥土吸收甚麼。",
+        "prompt_zh": "盆栽有陽光和泥土，但泥土很乾。它需要甚麼？",
+        "steps": [
+          "Roots absorb water from the soil."
+        ],
+        "steps_zh": [
+          "植物的根從泥土吸收水分。"
+        ]
+      },
+      {
+        "deck": "science",
+        "code": "melting",
+        "skill": "water_states",
+        "prompt": "An ice cube turns into water in a warm room. What change happened?",
+        "checker": "choice:1",
+        "choices": [
+          "Freezing",
+          "Melting",
+          "Boiling"
+        ],
+        "answer": "1",
+        "hint": "Was the ice a solid or a liquid at the start?",
+        "hint_zh": "想想冰塊原本是固體還是液體。",
+        "prompt_zh": "冰塊放在溫暖的房間裏後變成水。這是甚麼變化？",
+        "steps": [
+          "Melting changes a solid into a liquid."
+        ],
+        "steps_zh": [
+          "熔化是由固體變成液體。"
+        ]
+      },
+      {
+        "deck": "science",
+        "code": "observation",
+        "skill": "general_observation",
+        "prompt": "Describe one change you can observe as a piece of ice melts.",
+        "hint": "Describe something you can see.",
+        "hint_zh": "描述一項你看得到的變化。",
+        "prompt_zh": "描述冰塊熔化時你看到的一項變化。"
+      }
+    ]
+  },
+  "tutor": {
+    "addition-1-0": {
+      "topic": "addition",
+      "min_grade": 1,
+      "max_grade": 2,
+      "answer_format": "number",
+      "prompts": [
+        "Find 35 + 11.",
+        "計算 35 + 11。"
+      ],
+      "answer": "46",
+      "steps_en": [
+        "30 + 10 + 5 + 1 = 46",
+        "35 + 11 = 46"
+      ],
+      "steps_zh": [
+        "30 + 10 + 5 + 1 = 46",
+        "35 + 11 = 46"
+      ]
+    },
+    "addition-1-1": {
+      "topic": "addition",
+      "min_grade": 1,
+      "max_grade": 2,
+      "answer_format": "number",
+      "prompts": [
+        "One shelf holds 22 books and another holds 36. How many books are there altogether?",
+        "一個書架有 22 本書，另一個有 36 本。一共有多少本書？"
+      ],
+      "answer": "58",
+      "steps_en": [
+        "20 + 30 + 2 + 6 = 58",
+        "22 + 36 = 58"
+      ],
+      "steps_zh": [
+        "20 + 30 + 2 + 6 = 58",
+        "22 + 36 = 58"
+      ]
+    },
+    "addition-1-2": {
+      "topic": "addition",
+      "min_grade": 1,
+      "max_grade": 2,
+      "answer_format": "number",
+      "prompts": [
+        "Find 27 + 19.",
+        "計算 27 + 19。"
+      ],
+      "answer": "46",
+      "steps_en": [
+        "20 + 10 + 7 + 9 = 46",
+        "27 + 19 = 46"
+      ],
+      "steps_zh": [
+        "20 + 10 + 7 + 9 = 46",
+        "27 + 19 = 46"
+      ]
+    },
+    "addition-1-3": {
+      "topic": "addition",
+      "min_grade": 1,
+      "max_grade": 2,
+      "answer_format": "number",
+      "prompts": [
+        "One shelf holds 18 books and another holds 12. How many books are there altogether?",
+        "一個書架有 18 本書，另一個有 12 本。一共有多少本書？"
+      ],
+      "answer": "30",
+      "steps_en": [
+        "10 + 10 + 8 + 2 = 30",
+        "18 + 12 = 30"
+      ],
+      "steps_zh": [
+        "10 + 10 + 8 + 2 = 30",
+        "18 + 12 = 30"
+      ]
+    },
+    "addition-1-4": {
+      "topic": "addition",
+      "min_grade": 1,
+      "max_grade": 2,
+      "answer_format": "number",
+      "prompts": [
+        "Find 30 + 29.",
+        "計算 30 + 29。"
+      ],
+      "answer": "59",
+      "steps_en": [
+        "30 + 20 + 0 + 9 = 59",
+        "30 + 29 = 59"
+      ],
+      "steps_zh": [
+        "30 + 20 + 0 + 9 = 59",
+        "30 + 29 = 59"
+      ]
+    },
+    "addition-1-5": {
+      "topic": "addition",
+      "min_grade": 1,
+      "max_grade": 2,
+      "answer_format": "number",
+      "prompts": [
+        "One shelf holds 36 books and another holds 34. How many books are there altogether?",
+        "一個書架有 36 本書，另一個有 34 本。一共有多少本書？"
+      ],
+      "answer": "70",
+      "steps_en": [
+        "30 + 30 + 6 + 4 = 70",
+        "36 + 34 = 70"
+      ],
+      "steps_zh": [
+        "30 + 30 + 6 + 4 = 70",
+        "36 + 34 = 70"
+      ]
+    },
+    "addition-1-6": {
+      "topic": "addition",
+      "min_grade": 1,
+      "max_grade": 2,
+      "answer_format": "number",
+      "prompts": [
+        "Find 28 + 28.",
+        "計算 28 + 28。"
+      ],
+      "answer": "56",
+      "steps_en": [
+        "20 + 20 + 8 + 8 = 56",
+        "28 + 28 = 56"
+      ],
+      "steps_zh": [
+        "20 + 20 + 8 + 8 = 56",
+        "28 + 28 = 56"
+      ]
+    },
+    "addition-1-7": {
+      "topic": "addition",
+      "min_grade": 1,
+      "max_grade": 2,
+      "answer_format": "number",
+      "prompts": [
+        "One shelf holds 27 books and another holds 21. How many books are there altogether?",
+        "一個書架有 27 本書，另一個有 21 本。一共有多少本書？"
+      ],
+      "answer": "48",
+      "steps_en": [
+        "20 + 20 + 7 + 1 = 48",
+        "27 + 21 = 48"
+      ],
+      "steps_zh": [
+        "20 + 20 + 7 + 1 = 48",
+        "27 + 21 = 48"
+      ]
+    },
+    "addition-1-8": {
+      "topic": "addition",
+      "min_grade": 1,
+      "max_grade": 2,
+      "answer_format": "number",
+      "prompts": [
+        "Find 20 + 15.",
+        "計算 20 + 15。"
+      ],
+      "answer": "35",
+      "steps_en": [
+        "20 + 10 + 0 + 5 = 35",
+        "20 + 15 = 35"
+      ],
+      "steps_zh": [
+        "20 + 10 + 0 + 5 = 35",
+        "20 + 15 = 35"
+      ]
+    },
+    "addition-1-9": {
+      "topic": "addition",
+      "min_grade": 1,
+      "max_grade": 2,
+      "answer_format": "number",
+      "prompts": [
+        "One shelf holds 37 books and another holds 19. How many books are there altogether?",
+        "一個書架有 37 本書，另一個有 19 本。一共有多少本書？"
+      ],
+      "answer": "56",
+      "steps_en": [
+        "30 + 10 + 7 + 9 = 56",
+        "37 + 19 = 56"
+      ],
+      "steps_zh": [
+        "30 + 10 + 7 + 9 = 56",
+        "37 + 19 = 56"
+      ]
+    },
+    "addition-1-10": {
+      "topic": "addition",
+      "min_grade": 1,
+      "max_grade": 2,
+      "answer_format": "number",
+      "prompts": [
+        "Find 21 + 13.",
+        "計算 21 + 13。"
+      ],
+      "answer": "34",
+      "steps_en": [
+        "20 + 10 + 1 + 3 = 34",
+        "21 + 13 = 34"
+      ],
+      "steps_zh": [
+        "20 + 10 + 1 + 3 = 34",
+        "21 + 13 = 34"
+      ]
+    },
+    "addition-1-11": {
+      "topic": "addition",
+      "min_grade": 1,
+      "max_grade": 2,
+      "answer_format": "number",
+      "prompts": [
+        "One shelf holds 38 books and another holds 15. How many books are there altogether?",
+        "一個書架有 38 本書，另一個有 15 本。一共有多少本書？"
+      ],
+      "answer": "53",
+      "steps_en": [
+        "30 + 10 + 8 + 5 = 53",
+        "38 + 15 = 53"
+      ],
+      "steps_zh": [
+        "30 + 10 + 8 + 5 = 53",
+        "38 + 15 = 53"
+      ]
+    },
+    "addition-1-12": {
+      "topic": "addition",
+      "min_grade": 1,
+      "max_grade": 2,
+      "answer_format": "number",
+      "prompts": [
+        "Find 31 + 27.",
+        "計算 31 + 27。"
+      ],
+      "answer": "58",
+      "steps_en": [
+        "30 + 20 + 1 + 7 = 58",
+        "31 + 27 = 58"
+      ],
+      "steps_zh": [
+        "30 + 20 + 1 + 7 = 58",
+        "31 + 27 = 58"
+      ]
+    },
+    "addition-1-13": {
+      "topic": "addition",
+      "min_grade": 1,
+      "max_grade": 2,
+      "answer_format": "number",
+      "prompts": [
+        "One shelf holds 37 books and another holds 25. How many books are there altogether?",
+        "一個書架有 37 本書，另一個有 25 本。一共有多少本書？"
+      ],
+      "answer": "62",
+      "steps_en": [
+        "30 + 20 + 7 + 5 = 62",
+        "37 + 25 = 62"
+      ],
+      "steps_zh": [
+        "30 + 20 + 7 + 5 = 62",
+        "37 + 25 = 62"
+      ]
+    },
+    "addition-1-14": {
+      "topic": "addition",
+      "min_grade": 1,
+      "max_grade": 2,
+      "answer_format": "number",
+      "prompts": [
+        "Find 18 + 26.",
+        "計算 18 + 26。"
+      ],
+      "answer": "44",
+      "steps_en": [
+        "10 + 20 + 8 + 6 = 44",
+        "18 + 26 = 44"
+      ],
+      "steps_zh": [
+        "10 + 20 + 8 + 6 = 44",
+        "18 + 26 = 44"
+      ]
+    },
+    "addition-1-15": {
+      "topic": "addition",
+      "min_grade": 1,
+      "max_grade": 2,
+      "answer_format": "number",
+      "prompts": [
+        "One shelf holds 13 books and another holds 24. How many books are there altogether?",
+        "一個書架有 13 本書，另一個有 24 本。一共有多少本書？"
+      ],
+      "answer": "37",
+      "steps_en": [
+        "10 + 20 + 3 + 4 = 37",
+        "13 + 24 = 37"
+      ],
+      "steps_zh": [
+        "10 + 20 + 3 + 4 = 37",
+        "13 + 24 = 37"
+      ]
+    },
+    "addition-1-16": {
+      "topic": "addition",
+      "min_grade": 1,
+      "max_grade": 2,
+      "answer_format": "number",
+      "prompts": [
+        "Find 19 + 35.",
+        "計算 19 + 35。"
+      ],
+      "answer": "54",
+      "steps_en": [
+        "10 + 30 + 9 + 5 = 54",
+        "19 + 35 = 54"
+      ],
+      "steps_zh": [
+        "10 + 30 + 9 + 5 = 54",
+        "19 + 35 = 54"
+      ]
+    },
+    "addition-1-17": {
+      "topic": "addition",
+      "min_grade": 1,
+      "max_grade": 2,
+      "answer_format": "number",
+      "prompts": [
+        "One shelf holds 25 books and another holds 25. How many books are there altogether?",
+        "一個書架有 25 本書，另一個有 25 本。一共有多少本書？"
+      ],
+      "answer": "50",
+      "steps_en": [
+        "20 + 20 + 5 + 5 = 50",
+        "25 + 25 = 50"
+      ],
+      "steps_zh": [
+        "20 + 20 + 5 + 5 = 50",
+        "25 + 25 = 50"
+      ]
+    },
+    "addition-1-18": {
+      "topic": "addition",
+      "min_grade": 1,
+      "max_grade": 2,
+      "answer_format": "number",
+      "prompts": [
+        "Find 24 + 17.",
+        "計算 24 + 17。"
+      ],
+      "answer": "41",
+      "steps_en": [
+        "20 + 10 + 4 + 7 = 41",
+        "24 + 17 = 41"
+      ],
+      "steps_zh": [
+        "20 + 10 + 4 + 7 = 41",
+        "24 + 17 = 41"
+      ]
+    },
+    "addition-1-19": {
+      "topic": "addition",
+      "min_grade": 1,
+      "max_grade": 2,
+      "answer_format": "number",
+      "prompts": [
+        "One shelf holds 20 books and another holds 18. How many books are there altogether?",
+        "一個書架有 20 本書，另一個有 18 本。一共有多少本書？"
+      ],
+      "answer": "38",
+      "steps_en": [
+        "20 + 10 + 0 + 8 = 38",
+        "20 + 18 = 38"
+      ],
+      "steps_zh": [
+        "20 + 10 + 0 + 8 = 38",
+        "20 + 18 = 38"
+      ]
+    },
+    "addition-1-20": {
+      "topic": "addition",
+      "min_grade": 1,
+      "max_grade": 2,
+      "answer_format": "number",
+      "prompts": [
+        "Find 21 + 12.",
+        "計算 21 + 12。"
+      ],
+      "answer": "33",
+      "steps_en": [
+        "20 + 10 + 1 + 2 = 33",
+        "21 + 12 = 33"
+      ],
+      "steps_zh": [
+        "20 + 10 + 1 + 2 = 33",
+        "21 + 12 = 33"
+      ]
+    },
+    "addition-1-21": {
+      "topic": "addition",
+      "min_grade": 1,
+      "max_grade": 2,
+      "answer_format": "number",
+      "prompts": [
+        "One shelf holds 33 books and another holds 39. How many books are there altogether?",
+        "一個書架有 33 本書，另一個有 39 本。一共有多少本書？"
+      ],
+      "answer": "72",
+      "steps_en": [
+        "30 + 30 + 3 + 9 = 72",
+        "33 + 39 = 72"
+      ],
+      "steps_zh": [
+        "30 + 30 + 3 + 9 = 72",
+        "33 + 39 = 72"
+      ]
+    },
+    "addition-1-22": {
+      "topic": "addition",
+      "min_grade": 1,
+      "max_grade": 2,
+      "answer_format": "number",
+      "prompts": [
+        "Find 17 + 24.",
+        "計算 17 + 24。"
+      ],
+      "answer": "41",
+      "steps_en": [
+        "10 + 20 + 7 + 4 = 41",
+        "17 + 24 = 41"
+      ],
+      "steps_zh": [
+        "10 + 20 + 7 + 4 = 41",
+        "17 + 24 = 41"
+      ]
+    },
+    "addition-1-23": {
+      "topic": "addition",
+      "min_grade": 1,
+      "max_grade": 2,
+      "answer_format": "number",
+      "prompts": [
+        "One shelf holds 27 books and another holds 34. How many books are there altogether?",
+        "一個書架有 27 本書，另一個有 34 本。一共有多少本書？"
+      ],
+      "answer": "61",
+      "steps_en": [
+        "20 + 30 + 7 + 4 = 61",
+        "27 + 34 = 61"
+      ],
+      "steps_zh": [
+        "20 + 30 + 7 + 4 = 61",
+        "27 + 34 = 61"
+      ]
+    },
+    "addition-2-0": {
+      "topic": "addition",
+      "min_grade": 3,
+      "max_grade": 4,
+      "answer_format": "number",
+      "prompts": [
+        "Find 45 + 44.",
+        "計算 45 + 44。"
+      ],
+      "answer": "89",
+      "steps_en": [
+        "40 + 40 + 5 + 4 = 89",
+        "45 + 44 = 89"
+      ],
+      "steps_zh": [
+        "40 + 40 + 5 + 4 = 89",
+        "45 + 44 = 89"
+      ]
+    },
+    "addition-2-1": {
+      "topic": "addition",
+      "min_grade": 3,
+      "max_grade": 4,
+      "answer_format": "number",
+      "prompts": [
+        "One shelf holds 16 books and another holds 55. How many books are there altogether?",
+        "一個書架有 16 本書，另一個有 55 本。一共有多少本書？"
+      ],
+      "answer": "71",
+      "steps_en": [
+        "10 + 50 + 6 + 5 = 71",
+        "16 + 55 = 71"
+      ],
+      "steps_zh": [
+        "10 + 50 + 6 + 5 = 71",
+        "16 + 55 = 71"
+      ]
+    },
+    "addition-2-2": {
+      "topic": "addition",
+      "min_grade": 3,
+      "max_grade": 4,
+      "answer_format": "number",
+      "prompts": [
+        "Find 83 + 54.",
+        "計算 83 + 54。"
+      ],
+      "answer": "137",
+      "steps_en": [
+        "80 + 50 + 3 + 4 = 137",
+        "83 + 54 = 137"
+      ],
+      "steps_zh": [
+        "80 + 50 + 3 + 4 = 137",
+        "83 + 54 = 137"
+      ]
+    },
+    "addition-2-3": {
+      "topic": "addition",
+      "min_grade": 3,
+      "max_grade": 4,
+      "answer_format": "number",
+      "prompts": [
+        "One shelf holds 85 books and another holds 86. How many books are there altogether?",
+        "一個書架有 85 本書，另一個有 86 本。一共有多少本書？"
+      ],
+      "answer": "171",
+      "steps_en": [
+        "80 + 80 + 5 + 6 = 171",
+        "85 + 86 = 171"
+      ],
+      "steps_zh": [
+        "80 + 80 + 5 + 6 = 171",
+        "85 + 86 = 171"
+      ]
+    },
+    "addition-2-4": {
+      "topic": "addition",
+      "min_grade": 3,
+      "max_grade": 4,
+      "answer_format": "number",
+      "prompts": [
+        "Find 76 + 31.",
+        "計算 76 + 31。"
+      ],
+      "answer": "107",
+      "steps_en": [
+        "70 + 30 + 6 + 1 = 107",
+        "76 + 31 = 107"
+      ],
+      "steps_zh": [
+        "70 + 30 + 6 + 1 = 107",
+        "76 + 31 = 107"
+      ]
+    },
+    "addition-2-5": {
+      "topic": "addition",
+      "min_grade": 3,
+      "max_grade": 4,
+      "answer_format": "number",
+      "prompts": [
+        "One shelf holds 91 books and another holds 44. How many books are there altogether?",
+        "一個書架有 91 本書，另一個有 44 本。一共有多少本書？"
+      ],
+      "answer": "135",
+      "steps_en": [
+        "90 + 40 + 1 + 4 = 135",
+        "91 + 44 = 135"
+      ],
+      "steps_zh": [
+        "90 + 40 + 1 + 4 = 135",
+        "91 + 44 = 135"
+      ]
+    },
+    "addition-2-6": {
+      "topic": "addition",
+      "min_grade": 3,
+      "max_grade": 4,
+      "answer_format": "number",
+      "prompts": [
+        "Find 49 + 34.",
+        "計算 49 + 34。"
+      ],
+      "answer": "83",
+      "steps_en": [
+        "40 + 30 + 9 + 4 = 83",
+        "49 + 34 = 83"
+      ],
+      "steps_zh": [
+        "40 + 30 + 9 + 4 = 83",
+        "49 + 34 = 83"
+      ]
+    },
+    "addition-2-7": {
+      "topic": "addition",
+      "min_grade": 3,
+      "max_grade": 4,
+      "answer_format": "number",
+      "prompts": [
+        "One shelf holds 15 books and another holds 16. How many books are there altogether?",
+        "一個書架有 15 本書，另一個有 16 本。一共有多少本書？"
+      ],
+      "answer": "31",
+      "steps_en": [
+        "10 + 10 + 5 + 6 = 31",
+        "15 + 16 = 31"
+      ],
+      "steps_zh": [
+        "10 + 10 + 5 + 6 = 31",
+        "15 + 16 = 31"
+      ]
+    },
+    "addition-2-8": {
+      "topic": "addition",
+      "min_grade": 3,
+      "max_grade": 4,
+      "answer_format": "number",
+      "prompts": [
+        "Find 48 + 28.",
+        "計算 48 + 28。"
+      ],
+      "answer": "76",
+      "steps_en": [
+        "40 + 20 + 8 + 8 = 76",
+        "48 + 28 = 76"
+      ],
+      "steps_zh": [
+        "40 + 20 + 8 + 8 = 76",
+        "48 + 28 = 76"
+      ]
+    },
+    "addition-2-9": {
+      "topic": "addition",
+      "min_grade": 3,
+      "max_grade": 4,
+      "answer_format": "number",
+      "prompts": [
+        "One shelf holds 27 books and another holds 48. How many books are there altogether?",
+        "一個書架有 27 本書，另一個有 48 本。一共有多少本書？"
+      ],
+      "answer": "75",
+      "steps_en": [
+        "20 + 40 + 7 + 8 = 75",
+        "27 + 48 = 75"
+      ],
+      "steps_zh": [
+        "20 + 40 + 7 + 8 = 75",
+        "27 + 48 = 75"
+      ]
+    },
+    "addition-2-10": {
+      "topic": "addition",
+      "min_grade": 3,
+      "max_grade": 4,
+      "answer_format": "number",
+      "prompts": [
+        "Find 51 + 12.",
+        "計算 51 + 12。"
+      ],
+      "answer": "63",
+      "steps_en": [
+        "50 + 10 + 1 + 2 = 63",
+        "51 + 12 = 63"
+      ],
+      "steps_zh": [
+        "50 + 10 + 1 + 2 = 63",
+        "51 + 12 = 63"
+      ]
+    },
+    "addition-2-11": {
+      "topic": "addition",
+      "min_grade": 3,
+      "max_grade": 4,
+      "answer_format": "number",
+      "prompts": [
+        "One shelf holds 50 books and another holds 51. How many books are there altogether?",
+        "一個書架有 50 本書，另一個有 51 本。一共有多少本書？"
+      ],
+      "answer": "101",
+      "steps_en": [
+        "50 + 50 + 0 + 1 = 101",
+        "50 + 51 = 101"
+      ],
+      "steps_zh": [
+        "50 + 50 + 0 + 1 = 101",
+        "50 + 51 = 101"
+      ]
+    },
+    "addition-2-12": {
+      "topic": "addition",
+      "min_grade": 3,
+      "max_grade": 4,
+      "answer_format": "number",
+      "prompts": [
+        "Find 53 + 35.",
+        "計算 53 + 35。"
+      ],
+      "answer": "88",
+      "steps_en": [
+        "50 + 30 + 3 + 5 = 88",
+        "53 + 35 = 88"
+      ],
+      "steps_zh": [
+        "50 + 30 + 3 + 5 = 88",
+        "53 + 35 = 88"
+      ]
+    },
+    "addition-2-13": {
+      "topic": "addition",
+      "min_grade": 3,
+      "max_grade": 4,
+      "answer_format": "number",
+      "prompts": [
+        "One shelf holds 76 books and another holds 23. How many books are there altogether?",
+        "一個書架有 76 本書，另一個有 23 本。一共有多少本書？"
+      ],
+      "answer": "99",
+      "steps_en": [
+        "70 + 20 + 6 + 3 = 99",
+        "76 + 23 = 99"
+      ],
+      "steps_zh": [
+        "70 + 20 + 6 + 3 = 99",
+        "76 + 23 = 99"
+      ]
+    },
+    "addition-2-14": {
+      "topic": "addition",
+      "min_grade": 3,
+      "max_grade": 4,
+      "answer_format": "number",
+      "prompts": [
+        "Find 97 + 91.",
+        "計算 97 + 91。"
+      ],
+      "answer": "188",
+      "steps_en": [
+        "90 + 90 + 7 + 1 = 188",
+        "97 + 91 = 188"
+      ],
+      "steps_zh": [
+        "90 + 90 + 7 + 1 = 188",
+        "97 + 91 = 188"
+      ]
+    },
+    "addition-2-15": {
+      "topic": "addition",
+      "min_grade": 3,
+      "max_grade": 4,
+      "answer_format": "number",
+      "prompts": [
+        "One shelf holds 75 books and another holds 65. How many books are there altogether?",
+        "一個書架有 75 本書，另一個有 65 本。一共有多少本書？"
+      ],
+      "answer": "140",
+      "steps_en": [
+        "70 + 60 + 5 + 5 = 140",
+        "75 + 65 = 140"
+      ],
+      "steps_zh": [
+        "70 + 60 + 5 + 5 = 140",
+        "75 + 65 = 140"
+      ]
+    },
+    "addition-2-16": {
+      "topic": "addition",
+      "min_grade": 3,
+      "max_grade": 4,
+      "answer_format": "number",
+      "prompts": [
+        "Find 57 + 13.",
+        "計算 57 + 13。"
+      ],
+      "answer": "70",
+      "steps_en": [
+        "50 + 10 + 7 + 3 = 70",
+        "57 + 13 = 70"
+      ],
+      "steps_zh": [
+        "50 + 10 + 7 + 3 = 70",
+        "57 + 13 = 70"
+      ]
+    },
+    "addition-2-17": {
+      "topic": "addition",
+      "min_grade": 3,
+      "max_grade": 4,
+      "answer_format": "number",
+      "prompts": [
+        "One shelf holds 20 books and another holds 91. How many books are there altogether?",
+        "一個書架有 20 本書，另一個有 91 本。一共有多少本書？"
+      ],
+      "answer": "111",
+      "steps_en": [
+        "20 + 90 + 0 + 1 = 111",
+        "20 + 91 = 111"
+      ],
+      "steps_zh": [
+        "20 + 90 + 0 + 1 = 111",
+        "20 + 91 = 111"
+      ]
+    },
+    "addition-2-18": {
+      "topic": "addition",
+      "min_grade": 3,
+      "max_grade": 4,
+      "answer_format": "number",
+      "prompts": [
+        "Find 30 + 25.",
+        "計算 30 + 25。"
+      ],
+      "answer": "55",
+      "steps_en": [
+        "30 + 20 + 0 + 5 = 55",
+        "30 + 25 = 55"
+      ],
+      "steps_zh": [
+        "30 + 20 + 0 + 5 = 55",
+        "30 + 25 = 55"
+      ]
+    },
+    "addition-2-19": {
+      "topic": "addition",
+      "min_grade": 3,
+      "max_grade": 4,
+      "answer_format": "number",
+      "prompts": [
+        "One shelf holds 56 books and another holds 19. How many books are there altogether?",
+        "一個書架有 56 本書，另一個有 19 本。一共有多少本書？"
+      ],
+      "answer": "75",
+      "steps_en": [
+        "50 + 10 + 6 + 9 = 75",
+        "56 + 19 = 75"
+      ],
+      "steps_zh": [
+        "50 + 10 + 6 + 9 = 75",
+        "56 + 19 = 75"
+      ]
+    },
+    "addition-2-20": {
+      "topic": "addition",
+      "min_grade": 3,
+      "max_grade": 4,
+      "answer_format": "number",
+      "prompts": [
+        "Find 78 + 38.",
+        "計算 78 + 38。"
+      ],
+      "answer": "116",
+      "steps_en": [
+        "70 + 30 + 8 + 8 = 116",
+        "78 + 38 = 116"
+      ],
+      "steps_zh": [
+        "70 + 30 + 8 + 8 = 116",
+        "78 + 38 = 116"
+      ]
+    },
+    "addition-2-21": {
+      "topic": "addition",
+      "min_grade": 3,
+      "max_grade": 4,
+      "answer_format": "number",
+      "prompts": [
+        "One shelf holds 73 books and another holds 58. How many books are there altogether?",
+        "一個書架有 73 本書，另一個有 58 本。一共有多少本書？"
+      ],
+      "answer": "131",
+      "steps_en": [
+        "70 + 50 + 3 + 8 = 131",
+        "73 + 58 = 131"
+      ],
+      "steps_zh": [
+        "70 + 50 + 3 + 8 = 131",
+        "73 + 58 = 131"
+      ]
+    },
+    "addition-2-22": {
+      "topic": "addition",
+      "min_grade": 3,
+      "max_grade": 4,
+      "answer_format": "number",
+      "prompts": [
+        "Find 14 + 62.",
+        "計算 14 + 62。"
+      ],
+      "answer": "76",
+      "steps_en": [
+        "10 + 60 + 4 + 2 = 76",
+        "14 + 62 = 76"
+      ],
+      "steps_zh": [
+        "10 + 60 + 4 + 2 = 76",
+        "14 + 62 = 76"
+      ]
+    },
+    "addition-2-23": {
+      "topic": "addition",
+      "min_grade": 3,
+      "max_grade": 4,
+      "answer_format": "number",
+      "prompts": [
+        "One shelf holds 22 books and another holds 79. How many books are there altogether?",
+        "一個書架有 22 本書，另一個有 79 本。一共有多少本書？"
+      ],
+      "answer": "101",
+      "steps_en": [
+        "20 + 70 + 2 + 9 = 101",
+        "22 + 79 = 101"
+      ],
+      "steps_zh": [
+        "20 + 70 + 2 + 9 = 101",
+        "22 + 79 = 101"
+      ]
+    },
+    "addition-3-0": {
+      "topic": "addition",
+      "min_grade": 5,
+      "max_grade": 6,
+      "answer_format": "number",
+      "prompts": [
+        "Find 14 + 46.",
+        "計算 14 + 46。"
+      ],
+      "answer": "60",
+      "steps_en": [
+        "10 + 40 + 4 + 6 = 60",
+        "14 + 46 = 60"
+      ],
+      "steps_zh": [
+        "10 + 40 + 4 + 6 = 60",
+        "14 + 46 = 60"
+      ]
+    },
+    "addition-3-1": {
+      "topic": "addition",
+      "min_grade": 5,
+      "max_grade": 6,
+      "answer_format": "number",
+      "prompts": [
+        "One shelf holds 39 books and another holds 27. How many books are there altogether?",
+        "一個書架有 39 本書，另一個有 27 本。一共有多少本書？"
+      ],
+      "answer": "66",
+      "steps_en": [
+        "30 + 20 + 9 + 7 = 66",
+        "39 + 27 = 66"
+      ],
+      "steps_zh": [
+        "30 + 20 + 9 + 7 = 66",
+        "39 + 27 = 66"
+      ]
+    },
+    "addition-3-2": {
+      "topic": "addition",
+      "min_grade": 5,
+      "max_grade": 6,
+      "answer_format": "number",
+      "prompts": [
+        "Find 56 + 11.",
+        "計算 56 + 11。"
+      ],
+      "answer": "67",
+      "steps_en": [
+        "50 + 10 + 6 + 1 = 67",
+        "56 + 11 = 67"
+      ],
+      "steps_zh": [
+        "50 + 10 + 6 + 1 = 67",
+        "56 + 11 = 67"
+      ]
+    },
+    "addition-3-3": {
+      "topic": "addition",
+      "min_grade": 5,
+      "max_grade": 6,
+      "answer_format": "number",
+      "prompts": [
+        "One shelf holds 73 books and another holds 27. How many books are there altogether?",
+        "一個書架有 73 本書，另一個有 27 本。一共有多少本書？"
+      ],
+      "answer": "100",
+      "steps_en": [
+        "70 + 20 + 3 + 7 = 100",
+        "73 + 27 = 100"
+      ],
+      "steps_zh": [
+        "70 + 20 + 3 + 7 = 100",
+        "73 + 27 = 100"
+      ]
+    },
+    "addition-3-4": {
+      "topic": "addition",
+      "min_grade": 5,
+      "max_grade": 6,
+      "answer_format": "number",
+      "prompts": [
+        "Find 43 + 15.",
+        "計算 43 + 15。"
+      ],
+      "answer": "58",
+      "steps_en": [
+        "40 + 10 + 3 + 5 = 58",
+        "43 + 15 = 58"
+      ],
+      "steps_zh": [
+        "40 + 10 + 3 + 5 = 58",
+        "43 + 15 = 58"
+      ]
+    },
+    "addition-3-5": {
+      "topic": "addition",
+      "min_grade": 5,
+      "max_grade": 6,
+      "answer_format": "number",
+      "prompts": [
+        "One shelf holds 97 books and another holds 38. How many books are there altogether?",
+        "一個書架有 97 本書，另一個有 38 本。一共有多少本書？"
+      ],
+      "answer": "135",
+      "steps_en": [
+        "90 + 30 + 7 + 8 = 135",
+        "97 + 38 = 135"
+      ],
+      "steps_zh": [
+        "90 + 30 + 7 + 8 = 135",
+        "97 + 38 = 135"
+      ]
+    },
+    "addition-3-6": {
+      "topic": "addition",
+      "min_grade": 5,
+      "max_grade": 6,
+      "answer_format": "number",
+      "prompts": [
+        "Find 61 + 69.",
+        "計算 61 + 69。"
+      ],
+      "answer": "130",
+      "steps_en": [
+        "60 + 60 + 1 + 9 = 130",
+        "61 + 69 = 130"
+      ],
+      "steps_zh": [
+        "60 + 60 + 1 + 9 = 130",
+        "61 + 69 = 130"
+      ]
+    },
+    "addition-3-7": {
+      "topic": "addition",
+      "min_grade": 5,
+      "max_grade": 6,
+      "answer_format": "number",
+      "prompts": [
+        "One shelf holds 50 books and another holds 70. How many books are there altogether?",
+        "一個書架有 50 本書，另一個有 70 本。一共有多少本書？"
+      ],
+      "answer": "120",
+      "steps_en": [
+        "50 + 70 + 0 + 0 = 120",
+        "50 + 70 = 120"
+      ],
+      "steps_zh": [
+        "50 + 70 + 0 + 0 = 120",
+        "50 + 70 = 120"
+      ]
+    },
+    "addition-3-8": {
+      "topic": "addition",
+      "min_grade": 5,
+      "max_grade": 6,
+      "answer_format": "number",
+      "prompts": [
+        "Find 36 + 95.",
+        "計算 36 + 95。"
+      ],
+      "answer": "131",
+      "steps_en": [
+        "30 + 90 + 6 + 5 = 131",
+        "36 + 95 = 131"
+      ],
+      "steps_zh": [
+        "30 + 90 + 6 + 5 = 131",
+        "36 + 95 = 131"
+      ]
+    },
+    "addition-3-9": {
+      "topic": "addition",
+      "min_grade": 5,
+      "max_grade": 6,
+      "answer_format": "number",
+      "prompts": [
+        "One shelf holds 77 books and another holds 25. How many books are there altogether?",
+        "一個書架有 77 本書，另一個有 25 本。一共有多少本書？"
+      ],
+      "answer": "102",
+      "steps_en": [
+        "70 + 20 + 7 + 5 = 102",
+        "77 + 25 = 102"
+      ],
+      "steps_zh": [
+        "70 + 20 + 7 + 5 = 102",
+        "77 + 25 = 102"
+      ]
+    },
+    "addition-3-10": {
+      "topic": "addition",
+      "min_grade": 5,
+      "max_grade": 6,
+      "answer_format": "number",
+      "prompts": [
+        "Find 45 + 39.",
+        "計算 45 + 39。"
+      ],
+      "answer": "84",
+      "steps_en": [
+        "40 + 30 + 5 + 9 = 84",
+        "45 + 39 = 84"
+      ],
+      "steps_zh": [
+        "40 + 30 + 5 + 9 = 84",
+        "45 + 39 = 84"
+      ]
+    },
+    "addition-3-11": {
+      "topic": "addition",
+      "min_grade": 5,
+      "max_grade": 6,
+      "answer_format": "number",
+      "prompts": [
+        "One shelf holds 60 books and another holds 27. How many books are there altogether?",
+        "一個書架有 60 本書，另一個有 27 本。一共有多少本書？"
+      ],
+      "answer": "87",
+      "steps_en": [
+        "60 + 20 + 0 + 7 = 87",
+        "60 + 27 = 87"
+      ],
+      "steps_zh": [
+        "60 + 20 + 0 + 7 = 87",
+        "60 + 27 = 87"
+      ]
+    },
+    "addition-3-12": {
+      "topic": "addition",
+      "min_grade": 5,
+      "max_grade": 6,
+      "answer_format": "number",
+      "prompts": [
+        "Find 92 + 91.",
+        "計算 92 + 91。"
+      ],
+      "answer": "183",
+      "steps_en": [
+        "90 + 90 + 2 + 1 = 183",
+        "92 + 91 = 183"
+      ],
+      "steps_zh": [
+        "90 + 90 + 2 + 1 = 183",
+        "92 + 91 = 183"
+      ]
+    },
+    "addition-3-13": {
+      "topic": "addition",
+      "min_grade": 5,
+      "max_grade": 6,
+      "answer_format": "number",
+      "prompts": [
+        "One shelf holds 58 books and another holds 61. How many books are there altogether?",
+        "一個書架有 58 本書，另一個有 61 本。一共有多少本書？"
+      ],
+      "answer": "119",
+      "steps_en": [
+        "50 + 60 + 8 + 1 = 119",
+        "58 + 61 = 119"
+      ],
+      "steps_zh": [
+        "50 + 60 + 8 + 1 = 119",
+        "58 + 61 = 119"
+      ]
+    },
+    "addition-3-14": {
+      "topic": "addition",
+      "min_grade": 5,
+      "max_grade": 6,
+      "answer_format": "number",
+      "prompts": [
+        "Find 85 + 88.",
+        "計算 85 + 88。"
+      ],
+      "answer": "173",
+      "steps_en": [
+        "80 + 80 + 5 + 8 = 173",
+        "85 + 88 = 173"
+      ],
+      "steps_zh": [
+        "80 + 80 + 5 + 8 = 173",
+        "85 + 88 = 173"
+      ]
+    },
+    "addition-3-15": {
+      "topic": "addition",
+      "min_grade": 5,
+      "max_grade": 6,
+      "answer_format": "number",
+      "prompts": [
+        "One shelf holds 65 books and another holds 12. How many books are there altogether?",
+        "一個書架有 65 本書，另一個有 12 本。一共有多少本書？"
+      ],
+      "answer": "77",
+      "steps_en": [
+        "60 + 10 + 5 + 2 = 77",
+        "65 + 12 = 77"
+      ],
+      "steps_zh": [
+        "60 + 10 + 5 + 2 = 77",
+        "65 + 12 = 77"
+      ]
+    },
+    "addition-3-16": {
+      "topic": "addition",
+      "min_grade": 5,
+      "max_grade": 6,
+      "answer_format": "number",
+      "prompts": [
+        "Find 63 + 37.",
+        "計算 63 + 37。"
+      ],
+      "answer": "100",
+      "steps_en": [
+        "60 + 30 + 3 + 7 = 100",
+        "63 + 37 = 100"
+      ],
+      "steps_zh": [
+        "60 + 30 + 3 + 7 = 100",
+        "63 + 37 = 100"
+      ]
+    },
+    "addition-3-17": {
+      "topic": "addition",
+      "min_grade": 5,
+      "max_grade": 6,
+      "answer_format": "number",
+      "prompts": [
+        "One shelf holds 58 books and another holds 97. How many books are there altogether?",
+        "一個書架有 58 本書，另一個有 97 本。一共有多少本書？"
+      ],
+      "answer": "155",
+      "steps_en": [
+        "50 + 90 + 8 + 7 = 155",
+        "58 + 97 = 155"
+      ],
+      "steps_zh": [
+        "50 + 90 + 8 + 7 = 155",
+        "58 + 97 = 155"
+      ]
+    },
+    "addition-3-18": {
+      "topic": "addition",
+      "min_grade": 5,
+      "max_grade": 6,
+      "answer_format": "number",
+      "prompts": [
+        "Find 68 + 84.",
+        "計算 68 + 84。"
+      ],
+      "answer": "152",
+      "steps_en": [
+        "60 + 80 + 8 + 4 = 152",
+        "68 + 84 = 152"
+      ],
+      "steps_zh": [
+        "60 + 80 + 8 + 4 = 152",
+        "68 + 84 = 152"
+      ]
+    },
+    "addition-3-19": {
+      "topic": "addition",
+      "min_grade": 5,
+      "max_grade": 6,
+      "answer_format": "number",
+      "prompts": [
+        "One shelf holds 82 books and another holds 23. How many books are there altogether?",
+        "一個書架有 82 本書，另一個有 23 本。一共有多少本書？"
+      ],
+      "answer": "105",
+      "steps_en": [
+        "80 + 20 + 2 + 3 = 105",
+        "82 + 23 = 105"
+      ],
+      "steps_zh": [
+        "80 + 20 + 2 + 3 = 105",
+        "82 + 23 = 105"
+      ]
+    },
+    "addition-3-20": {
+      "topic": "addition",
+      "min_grade": 5,
+      "max_grade": 6,
+      "answer_format": "number",
+      "prompts": [
+        "Find 52 + 42.",
+        "計算 52 + 42。"
+      ],
+      "answer": "94",
+      "steps_en": [
+        "50 + 40 + 2 + 2 = 94",
+        "52 + 42 = 94"
+      ],
+      "steps_zh": [
+        "50 + 40 + 2 + 2 = 94",
+        "52 + 42 = 94"
+      ]
+    },
+    "addition-3-21": {
+      "topic": "addition",
+      "min_grade": 5,
+      "max_grade": 6,
+      "answer_format": "number",
+      "prompts": [
+        "One shelf holds 85 books and another holds 94. How many books are there altogether?",
+        "一個書架有 85 本書，另一個有 94 本。一共有多少本書？"
+      ],
+      "answer": "179",
+      "steps_en": [
+        "80 + 90 + 5 + 4 = 179",
+        "85 + 94 = 179"
+      ],
+      "steps_zh": [
+        "80 + 90 + 5 + 4 = 179",
+        "85 + 94 = 179"
+      ]
+    },
+    "addition-3-22": {
+      "topic": "addition",
+      "min_grade": 5,
+      "max_grade": 6,
+      "answer_format": "number",
+      "prompts": [
+        "Find 53 + 59.",
+        "計算 53 + 59。"
+      ],
+      "answer": "112",
+      "steps_en": [
+        "50 + 50 + 3 + 9 = 112",
+        "53 + 59 = 112"
+      ],
+      "steps_zh": [
+        "50 + 50 + 3 + 9 = 112",
+        "53 + 59 = 112"
+      ]
+    },
+    "addition-3-23": {
+      "topic": "addition",
+      "min_grade": 5,
+      "max_grade": 6,
+      "answer_format": "number",
+      "prompts": [
+        "One shelf holds 73 books and another holds 25. How many books are there altogether?",
+        "一個書架有 73 本書，另一個有 25 本。一共有多少本書？"
+      ],
+      "answer": "98",
+      "steps_en": [
+        "70 + 20 + 3 + 5 = 98",
+        "73 + 25 = 98"
+      ],
+      "steps_zh": [
+        "70 + 20 + 3 + 5 = 98",
+        "73 + 25 = 98"
+      ]
+    },
+    "fractions-2-0": {
+      "topic": "fractions",
+      "min_grade": 3,
+      "max_grade": 4,
+      "answer_format": "fraction",
+      "prompts": [
+        "Find 3/7 + 6/7.",
+        "計算 3/7 + 6/7。"
+      ],
+      "answer": "9/7",
+      "steps_en": [
+        "Rewrite 3/7 as 3/7.",
+        "3/7 + 6/7 = 9/7 = 9/7"
+      ],
+      "steps_zh": [
+        "把 3/7 改寫成 3/7。",
+        "3/7 + 6/7 = 9/7 = 9/7"
+      ]
+    },
+    "fractions-2-1": {
+      "topic": "fractions",
+      "min_grade": 3,
+      "max_grade": 4,
+      "answer_format": "fraction",
+      "prompts": [
+        "Find 2/3 + 1/3.",
+        "計算 2/3 + 1/3。"
+      ],
+      "answer": "1",
+      "steps_en": [
+        "Rewrite 2/3 as 2/3.",
+        "2/3 + 1/3 = 3/3 = 1"
+      ],
+      "steps_zh": [
+        "把 2/3 改寫成 2/3。",
+        "2/3 + 1/3 = 3/3 = 1"
+      ]
+    },
+    "fractions-2-2": {
+      "topic": "fractions",
+      "min_grade": 3,
+      "max_grade": 4,
+      "answer_format": "fraction",
+      "prompts": [
+        "Find 6/12 + 4/12.",
+        "計算 6/12 + 4/12。"
+      ],
+      "answer": "5/6",
+      "steps_en": [
+        "Rewrite 6/12 as 6/12.",
+        "6/12 + 4/12 = 10/12 = 5/6"
+      ],
+      "steps_zh": [
+        "把 6/12 改寫成 6/12。",
+        "6/12 + 4/12 = 10/12 = 5/6"
+      ]
+    },
+    "fractions-2-3": {
+      "topic": "fractions",
+      "min_grade": 3,
+      "max_grade": 4,
+      "answer_format": "fraction",
+      "prompts": [
+        "Find 10/12 + 2/12.",
+        "計算 10/12 + 2/12。"
+      ],
+      "answer": "1",
+      "steps_en": [
+        "Rewrite 10/12 as 10/12.",
+        "10/12 + 2/12 = 12/12 = 1"
+      ],
+      "steps_zh": [
+        "把 10/12 改寫成 10/12。",
+        "10/12 + 2/12 = 12/12 = 1"
+      ]
+    },
+    "fractions-2-4": {
+      "topic": "fractions",
+      "min_grade": 3,
+      "max_grade": 4,
+      "answer_format": "fraction",
+      "prompts": [
+        "Find 3/11 + 7/11.",
+        "計算 3/11 + 7/11。"
+      ],
+      "answer": "10/11",
+      "steps_en": [
+        "Rewrite 3/11 as 3/11.",
+        "3/11 + 7/11 = 10/11 = 10/11"
+      ],
+      "steps_zh": [
+        "把 3/11 改寫成 3/11。",
+        "3/11 + 7/11 = 10/11 = 10/11"
+      ]
+    },
+    "fractions-2-5": {
+      "topic": "fractions",
+      "min_grade": 3,
+      "max_grade": 4,
+      "answer_format": "fraction",
+      "prompts": [
+        "Find 4/7 + 5/7.",
+        "計算 4/7 + 5/7。"
+      ],
+      "answer": "9/7",
+      "steps_en": [
+        "Rewrite 4/7 as 4/7.",
+        "4/7 + 5/7 = 9/7 = 9/7"
+      ],
+      "steps_zh": [
+        "把 4/7 改寫成 4/7。",
+        "4/7 + 5/7 = 9/7 = 9/7"
+      ]
+    },
+    "fractions-2-6": {
+      "topic": "fractions",
+      "min_grade": 3,
+      "max_grade": 4,
+      "answer_format": "fraction",
+      "prompts": [
+        "Find 2/7 + 6/7.",
+        "計算 2/7 + 6/7。"
+      ],
+      "answer": "8/7",
+      "steps_en": [
+        "Rewrite 2/7 as 2/7.",
+        "2/7 + 6/7 = 8/7 = 8/7"
+      ],
+      "steps_zh": [
+        "把 2/7 改寫成 2/7。",
+        "2/7 + 6/7 = 8/7 = 8/7"
+      ]
+    },
+    "fractions-2-7": {
+      "topic": "fractions",
+      "min_grade": 3,
+      "max_grade": 4,
+      "answer_format": "fraction",
+      "prompts": [
+        "Find 1/3 + 2/3.",
+        "計算 1/3 + 2/3。"
+      ],
+      "answer": "1",
+      "steps_en": [
+        "Rewrite 1/3 as 1/3.",
+        "1/3 + 2/3 = 3/3 = 1"
+      ],
+      "steps_zh": [
+        "把 1/3 改寫成 1/3。",
+        "1/3 + 2/3 = 3/3 = 1"
+      ]
+    },
+    "fractions-2-9": {
+      "topic": "fractions",
+      "min_grade": 3,
+      "max_grade": 4,
+      "answer_format": "fraction",
+      "prompts": [
+        "Find 3/5 + 2/5.",
+        "計算 3/5 + 2/5。"
+      ],
+      "answer": "1",
+      "steps_en": [
+        "Rewrite 3/5 as 3/5.",
+        "3/5 + 2/5 = 5/5 = 1"
+      ],
+      "steps_zh": [
+        "把 3/5 改寫成 3/5。",
+        "3/5 + 2/5 = 5/5 = 1"
+      ]
+    },
+    "fractions-2-10": {
+      "topic": "fractions",
+      "min_grade": 3,
+      "max_grade": 4,
+      "answer_format": "fraction",
+      "prompts": [
+        "Find 1/8 + 7/8.",
+        "計算 1/8 + 7/8。"
+      ],
+      "answer": "1",
+      "steps_en": [
+        "Rewrite 1/8 as 1/8.",
+        "1/8 + 7/8 = 8/8 = 1"
+      ],
+      "steps_zh": [
+        "把 1/8 改寫成 1/8。",
+        "1/8 + 7/8 = 8/8 = 1"
+      ]
+    },
+    "fractions-2-11": {
+      "topic": "fractions",
+      "min_grade": 3,
+      "max_grade": 4,
+      "answer_format": "fraction",
+      "prompts": [
+        "Find 3/7 + 4/7.",
+        "計算 3/7 + 4/7。"
+      ],
+      "answer": "1",
+      "steps_en": [
+        "Rewrite 3/7 as 3/7.",
+        "3/7 + 4/7 = 7/7 = 1"
+      ],
+      "steps_zh": [
+        "把 3/7 改寫成 3/7。",
+        "3/7 + 4/7 = 7/7 = 1"
+      ]
+    },
+    "fractions-2-12": {
+      "topic": "fractions",
+      "min_grade": 3,
+      "max_grade": 4,
+      "answer_format": "fraction",
+      "prompts": [
+        "Find 2/8 + 1/8.",
+        "計算 2/8 + 1/8。"
+      ],
+      "answer": "3/8",
+      "steps_en": [
+        "Rewrite 2/8 as 2/8.",
+        "2/8 + 1/8 = 3/8 = 3/8"
+      ],
+      "steps_zh": [
+        "把 2/8 改寫成 2/8。",
+        "2/8 + 1/8 = 3/8 = 3/8"
+      ]
+    },
+    "fractions-2-13": {
+      "topic": "fractions",
+      "min_grade": 3,
+      "max_grade": 4,
+      "answer_format": "fraction",
+      "prompts": [
+        "Find 2/11 + 6/11.",
+        "計算 2/11 + 6/11。"
+      ],
+      "answer": "8/11",
+      "steps_en": [
+        "Rewrite 2/11 as 2/11.",
+        "2/11 + 6/11 = 8/11 = 8/11"
+      ],
+      "steps_zh": [
+        "把 2/11 改寫成 2/11。",
+        "2/11 + 6/11 = 8/11 = 8/11"
+      ]
+    },
+    "fractions-2-14": {
+      "topic": "fractions",
+      "min_grade": 3,
+      "max_grade": 4,
+      "answer_format": "fraction",
+      "prompts": [
+        "Find 2/7 + 4/7.",
+        "計算 2/7 + 4/7。"
+      ],
+      "answer": "6/7",
+      "steps_en": [
+        "Rewrite 2/7 as 2/7.",
+        "2/7 + 4/7 = 6/7 = 6/7"
+      ],
+      "steps_zh": [
+        "把 2/7 改寫成 2/7。",
+        "2/7 + 4/7 = 6/7 = 6/7"
+      ]
+    },
+    "fractions-2-15": {
+      "topic": "fractions",
+      "min_grade": 3,
+      "max_grade": 4,
+      "answer_format": "fraction",
+      "prompts": [
+        "Find 7/11 + 9/11.",
+        "計算 7/11 + 9/11。"
+      ],
+      "answer": "16/11",
+      "steps_en": [
+        "Rewrite 7/11 as 7/11.",
+        "7/11 + 9/11 = 16/11 = 16/11"
+      ],
+      "steps_zh": [
+        "把 7/11 改寫成 7/11。",
+        "7/11 + 9/11 = 16/11 = 16/11"
+      ]
+    },
+    "fractions-2-16": {
+      "topic": "fractions",
+      "min_grade": 3,
+      "max_grade": 4,
+      "answer_format": "fraction",
+      "prompts": [
+        "Find 7/8 + 6/8.",
+        "計算 7/8 + 6/8。"
+      ],
+      "answer": "13/8",
+      "steps_en": [
+        "Rewrite 7/8 as 7/8.",
+        "7/8 + 6/8 = 13/8 = 13/8"
+      ],
+      "steps_zh": [
+        "把 7/8 改寫成 7/8。",
+        "7/8 + 6/8 = 13/8 = 13/8"
+      ]
+    },
+    "fractions-2-17": {
+      "topic": "fractions",
+      "min_grade": 3,
+      "max_grade": 4,
+      "answer_format": "fraction",
+      "prompts": [
+        "Find 3/4 + 1/4.",
+        "計算 3/4 + 1/4。"
+      ],
+      "answer": "1",
+      "steps_en": [
+        "Rewrite 3/4 as 3/4.",
+        "3/4 + 1/4 = 4/4 = 1"
+      ],
+      "steps_zh": [
+        "把 3/4 改寫成 3/4。",
+        "3/4 + 1/4 = 4/4 = 1"
+      ]
+    },
+    "fractions-2-18": {
+      "topic": "fractions",
+      "min_grade": 3,
+      "max_grade": 4,
+      "answer_format": "fraction",
+      "prompts": [
+        "Find 1/5 + 2/5.",
+        "計算 1/5 + 2/5。"
+      ],
+      "answer": "3/5",
+      "steps_en": [
+        "Rewrite 1/5 as 1/5.",
+        "1/5 + 2/5 = 3/5 = 3/5"
+      ],
+      "steps_zh": [
+        "把 1/5 改寫成 1/5。",
+        "1/5 + 2/5 = 3/5 = 3/5"
+      ]
+    },
+    "fractions-2-20": {
+      "topic": "fractions",
+      "min_grade": 3,
+      "max_grade": 4,
+      "answer_format": "fraction",
+      "prompts": [
+        "Find 4/11 + 1/11.",
+        "計算 4/11 + 1/11。"
+      ],
+      "answer": "5/11",
+      "steps_en": [
+        "Rewrite 4/11 as 4/11.",
+        "4/11 + 1/11 = 5/11 = 5/11"
+      ],
+      "steps_zh": [
+        "把 4/11 改寫成 4/11。",
+        "4/11 + 1/11 = 5/11 = 5/11"
+      ]
+    },
+    "fractions-2-21": {
+      "topic": "fractions",
+      "min_grade": 3,
+      "max_grade": 4,
+      "answer_format": "fraction",
+      "prompts": [
+        "Find 6/10 + 8/10.",
+        "計算 6/10 + 8/10。"
+      ],
+      "answer": "7/5",
+      "steps_en": [
+        "Rewrite 6/10 as 6/10.",
+        "6/10 + 8/10 = 14/10 = 7/5"
+      ],
+      "steps_zh": [
+        "把 6/10 改寫成 6/10。",
+        "6/10 + 8/10 = 14/10 = 7/5"
+      ]
+    },
+    "fractions-3-0": {
+      "topic": "fractions",
+      "min_grade": 5,
+      "max_grade": 6,
+      "answer_format": "fraction",
+      "prompts": [
+        "Find 2/3 + 1/12.",
+        "計算 2/3 + 1/12。"
+      ],
+      "answer": "3/4",
+      "steps_en": [
+        "Rewrite 2/3 as 8/12.",
+        "8/12 + 1/12 = 9/12 = 3/4"
+      ],
+      "steps_zh": [
+        "把 2/3 改寫成 8/12。",
+        "8/12 + 1/12 = 9/12 = 3/4"
+      ]
+    },
+    "fractions-3-1": {
+      "topic": "fractions",
+      "min_grade": 5,
+      "max_grade": 6,
+      "answer_format": "fraction",
+      "prompts": [
+        "Find 2/6 + 1/24.",
+        "計算 2/6 + 1/24。"
+      ],
+      "answer": "3/8",
+      "steps_en": [
+        "Rewrite 2/6 as 8/24.",
+        "8/24 + 1/24 = 9/24 = 3/8"
+      ],
+      "steps_zh": [
+        "把 2/6 改寫成 8/24。",
+        "8/24 + 1/24 = 9/24 = 3/8"
+      ]
+    },
+    "fractions-3-2": {
+      "topic": "fractions",
+      "min_grade": 5,
+      "max_grade": 6,
+      "answer_format": "fraction",
+      "prompts": [
+        "Find 1/8 + 3/24.",
+        "計算 1/8 + 3/24。"
+      ],
+      "answer": "1/4",
+      "steps_en": [
+        "Rewrite 1/8 as 3/24.",
+        "3/24 + 3/24 = 6/24 = 1/4"
+      ],
+      "steps_zh": [
+        "把 1/8 改寫成 3/24。",
+        "3/24 + 3/24 = 6/24 = 1/4"
+      ]
+    },
+    "fractions-3-3": {
+      "topic": "fractions",
+      "min_grade": 5,
+      "max_grade": 6,
+      "answer_format": "fraction",
+      "prompts": [
+        "Find 3/10 + 1/30.",
+        "計算 3/10 + 1/30。"
+      ],
+      "answer": "1/3",
+      "steps_en": [
+        "Rewrite 3/10 as 9/30.",
+        "9/30 + 1/30 = 10/30 = 1/3"
+      ],
+      "steps_zh": [
+        "把 3/10 改寫成 9/30。",
+        "9/30 + 1/30 = 10/30 = 1/3"
+      ]
+    },
+    "fractions-3-4": {
+      "topic": "fractions",
+      "min_grade": 5,
+      "max_grade": 6,
+      "answer_format": "fraction",
+      "prompts": [
+        "Find 1/7 + 6/28.",
+        "計算 1/7 + 6/28。"
+      ],
+      "answer": "5/14",
+      "steps_en": [
+        "Rewrite 1/7 as 4/28.",
+        "4/28 + 6/28 = 10/28 = 5/14"
+      ],
+      "steps_zh": [
+        "把 1/7 改寫成 4/28。",
+        "4/28 + 6/28 = 10/28 = 5/14"
+      ]
+    },
+    "fractions-3-5": {
+      "topic": "fractions",
+      "min_grade": 5,
+      "max_grade": 6,
+      "answer_format": "fraction",
+      "prompts": [
+        "Find 4/6 + 1/12.",
+        "計算 4/6 + 1/12。"
+      ],
+      "answer": "3/4",
+      "steps_en": [
+        "Rewrite 4/6 as 8/12.",
+        "8/12 + 1/12 = 9/12 = 3/4"
+      ],
+      "steps_zh": [
+        "把 4/6 改寫成 8/12。",
+        "8/12 + 1/12 = 9/12 = 3/4"
+      ]
+    },
+    "fractions-3-6": {
+      "topic": "fractions",
+      "min_grade": 5,
+      "max_grade": 6,
+      "answer_format": "fraction",
+      "prompts": [
+        "Find 8/9 + 4/27.",
+        "計算 8/9 + 4/27。"
+      ],
+      "answer": "28/27",
+      "steps_en": [
+        "Rewrite 8/9 as 24/27.",
+        "24/27 + 4/27 = 28/27 = 28/27"
+      ],
+      "steps_zh": [
+        "把 8/9 改寫成 24/27。",
+        "24/27 + 4/27 = 28/27 = 28/27"
+      ]
+    },
+    "fractions-3-7": {
+      "topic": "fractions",
+      "min_grade": 5,
+      "max_grade": 6,
+      "answer_format": "fraction",
+      "prompts": [
+        "Find 4/7 + 3/28.",
+        "計算 4/7 + 3/28。"
+      ],
+      "answer": "19/28",
+      "steps_en": [
+        "Rewrite 4/7 as 16/28.",
+        "16/28 + 3/28 = 19/28 = 19/28"
+      ],
+      "steps_zh": [
+        "把 4/7 改寫成 16/28。",
+        "16/28 + 3/28 = 19/28 = 19/28"
+      ]
+    },
+    "fractions-3-8": {
+      "topic": "fractions",
+      "min_grade": 5,
+      "max_grade": 6,
+      "answer_format": "fraction",
+      "prompts": [
+        "Find 2/6 + 1/12.",
+        "計算 2/6 + 1/12。"
+      ],
+      "answer": "5/12",
+      "steps_en": [
+        "Rewrite 2/6 as 4/12.",
+        "4/12 + 1/12 = 5/12 = 5/12"
+      ],
+      "steps_zh": [
+        "把 2/6 改寫成 4/12。",
+        "4/12 + 1/12 = 5/12 = 5/12"
+      ]
+    },
+    "fractions-3-9": {
+      "topic": "fractions",
+      "min_grade": 5,
+      "max_grade": 6,
+      "answer_format": "fraction",
+      "prompts": [
+        "Find 2/11 + 1/44.",
+        "計算 2/11 + 1/44。"
+      ],
+      "answer": "9/44",
+      "steps_en": [
+        "Rewrite 2/11 as 8/44.",
+        "8/44 + 1/44 = 9/44 = 9/44"
+      ],
+      "steps_zh": [
+        "把 2/11 改寫成 8/44。",
+        "8/44 + 1/44 = 9/44 = 9/44"
+      ]
+    },
+    "fractions-3-10": {
+      "topic": "fractions",
+      "min_grade": 5,
+      "max_grade": 6,
+      "answer_format": "fraction",
+      "prompts": [
+        "Find 2/7 + 5/28.",
+        "計算 2/7 + 5/28。"
+      ],
+      "answer": "13/28",
+      "steps_en": [
+        "Rewrite 2/7 as 8/28.",
+        "8/28 + 5/28 = 13/28 = 13/28"
+      ],
+      "steps_zh": [
+        "把 2/7 改寫成 8/28。",
+        "8/28 + 5/28 = 13/28 = 13/28"
+      ]
+    },
+    "fractions-3-11": {
+      "topic": "fractions",
+      "min_grade": 5,
+      "max_grade": 6,
+      "answer_format": "fraction",
+      "prompts": [
+        "Find 3/9 + 6/18.",
+        "計算 3/9 + 6/18。"
+      ],
+      "answer": "2/3",
+      "steps_en": [
+        "Rewrite 3/9 as 6/18.",
+        "6/18 + 6/18 = 12/18 = 2/3"
+      ],
+      "steps_zh": [
+        "把 3/9 改寫成 6/18。",
+        "6/18 + 6/18 = 12/18 = 2/3"
+      ]
+    },
+    "fractions-3-13": {
+      "topic": "fractions",
+      "min_grade": 5,
+      "max_grade": 6,
+      "answer_format": "fraction",
+      "prompts": [
+        "Find 4/8 + 3/32.",
+        "計算 4/8 + 3/32。"
+      ],
+      "answer": "19/32",
+      "steps_en": [
+        "Rewrite 4/8 as 16/32.",
+        "16/32 + 3/32 = 19/32 = 19/32"
+      ],
+      "steps_zh": [
+        "把 4/8 改寫成 16/32。",
+        "16/32 + 3/32 = 19/32 = 19/32"
+      ]
+    },
+    "fractions-3-14": {
+      "topic": "fractions",
+      "min_grade": 5,
+      "max_grade": 6,
+      "answer_format": "fraction",
+      "prompts": [
+        "Find 10/12 + 11/36.",
+        "計算 10/12 + 11/36。"
+      ],
+      "answer": "41/36",
+      "steps_en": [
+        "Rewrite 10/12 as 30/36.",
+        "30/36 + 11/36 = 41/36 = 41/36"
+      ],
+      "steps_zh": [
+        "把 10/12 改寫成 30/36。",
+        "30/36 + 11/36 = 41/36 = 41/36"
+      ]
+    },
+    "fractions-3-15": {
+      "topic": "fractions",
+      "min_grade": 5,
+      "max_grade": 6,
+      "answer_format": "fraction",
+      "prompts": [
+        "Find 1/9 + 5/18.",
+        "計算 1/9 + 5/18。"
+      ],
+      "answer": "7/18",
+      "steps_en": [
+        "Rewrite 1/9 as 2/18.",
+        "2/18 + 5/18 = 7/18 = 7/18"
+      ],
+      "steps_zh": [
+        "把 1/9 改寫成 2/18。",
+        "2/18 + 5/18 = 7/18 = 7/18"
+      ]
+    },
+    "fractions-3-16": {
+      "topic": "fractions",
+      "min_grade": 5,
+      "max_grade": 6,
+      "answer_format": "fraction",
+      "prompts": [
+        "Find 4/9 + 8/27.",
+        "計算 4/9 + 8/27。"
+      ],
+      "answer": "20/27",
+      "steps_en": [
+        "Rewrite 4/9 as 12/27.",
+        "12/27 + 8/27 = 20/27 = 20/27"
+      ],
+      "steps_zh": [
+        "把 4/9 改寫成 12/27。",
+        "12/27 + 8/27 = 20/27 = 20/27"
+      ]
+    },
+    "fractions-3-17": {
+      "topic": "fractions",
+      "min_grade": 5,
+      "max_grade": 6,
+      "answer_format": "fraction",
+      "prompts": [
+        "Find 6/8 + 5/16.",
+        "計算 6/8 + 5/16。"
+      ],
+      "answer": "17/16",
+      "steps_en": [
+        "Rewrite 6/8 as 12/16.",
+        "12/16 + 5/16 = 17/16 = 17/16"
+      ],
+      "steps_zh": [
+        "把 6/8 改寫成 12/16。",
+        "12/16 + 5/16 = 17/16 = 17/16"
+      ]
+    },
+    "fractions-3-18": {
+      "topic": "fractions",
+      "min_grade": 5,
+      "max_grade": 6,
+      "answer_format": "fraction",
+      "prompts": [
+        "Find 5/10 + 3/30.",
+        "計算 5/10 + 3/30。"
+      ],
+      "answer": "3/5",
+      "steps_en": [
+        "Rewrite 5/10 as 15/30.",
+        "15/30 + 3/30 = 18/30 = 3/5"
+      ],
+      "steps_zh": [
+        "把 5/10 改寫成 15/30。",
+        "15/30 + 3/30 = 18/30 = 3/5"
+      ]
+    },
+    "fractions-3-20": {
+      "topic": "fractions",
+      "min_grade": 5,
+      "max_grade": 6,
+      "answer_format": "fraction",
+      "prompts": [
+        "Find 6/8 + 2/32.",
+        "計算 6/8 + 2/32。"
+      ],
+      "answer": "13/16",
+      "steps_en": [
+        "Rewrite 6/8 as 24/32.",
+        "24/32 + 2/32 = 26/32 = 13/16"
+      ],
+      "steps_zh": [
+        "把 6/8 改寫成 24/32。",
+        "24/32 + 2/32 = 26/32 = 13/16"
+      ]
+    },
+    "fractions-3-21": {
+      "topic": "fractions",
+      "min_grade": 5,
+      "max_grade": 6,
+      "answer_format": "fraction",
+      "prompts": [
+        "Find 11/12 + 1/24.",
+        "計算 11/12 + 1/24。"
+      ],
+      "answer": "23/24",
+      "steps_en": [
+        "Rewrite 11/12 as 22/24.",
+        "22/24 + 1/24 = 23/24 = 23/24"
+      ],
+      "steps_zh": [
+        "把 11/12 改寫成 22/24。",
+        "22/24 + 1/24 = 23/24 = 23/24"
+      ]
+    },
+    "fractions-3-22": {
+      "topic": "fractions",
+      "min_grade": 5,
+      "max_grade": 6,
+      "answer_format": "fraction",
+      "prompts": [
+        "Find 4/8 + 3/24.",
+        "計算 4/8 + 3/24。"
+      ],
+      "answer": "5/8",
+      "steps_en": [
+        "Rewrite 4/8 as 12/24.",
+        "12/24 + 3/24 = 15/24 = 5/8"
+      ],
+      "steps_zh": [
+        "把 4/8 改寫成 12/24。",
+        "12/24 + 3/24 = 15/24 = 5/8"
+      ]
+    },
+    "fractions-3-23": {
+      "topic": "fractions",
+      "min_grade": 5,
+      "max_grade": 6,
+      "answer_format": "fraction",
+      "prompts": [
+        "Find 2/10 + 5/20.",
+        "計算 2/10 + 5/20。"
+      ],
+      "answer": "9/20",
+      "steps_en": [
+        "Rewrite 2/10 as 4/20.",
+        "4/20 + 5/20 = 9/20 = 9/20"
+      ],
+      "steps_zh": [
+        "把 2/10 改寫成 4/20。",
+        "4/20 + 5/20 = 9/20 = 9/20"
+      ]
+    },
+    "chinese-context-0": {
+      "topic": "chinese_context",
+      "min_grade": 1,
+      "max_grade": 6,
+      "answer_format": "choice",
+      "prompts": [
+        "小溪很＿＿澈。",
+        "小溪很＿＿澈。"
+      ],
+      "answer": "0",
+      "choices_en": [
+        "清",
+        "情",
+        "晴",
+        "請"
+      ],
+      "choices_zh": [
+        "清",
+        "情",
+        "晴",
+        "請"
+      ]
+    },
+    "chinese-context-1": {
+      "topic": "chinese_context",
+      "min_grade": 1,
+      "max_grade": 6,
+      "answer_format": "choice",
+      "prompts": [
+        "她的心＿＿很好。",
+        "她的心＿＿很好。"
+      ],
+      "answer": "1",
+      "choices_en": [
+        "清",
+        "情",
+        "晴",
+        "請"
+      ],
+      "choices_zh": [
+        "清",
+        "情",
+        "晴",
+        "請"
+      ]
+    },
+    "chinese-context-2": {
+      "topic": "chinese_context",
+      "min_grade": 1,
+      "max_grade": 6,
+      "answer_format": "choice",
+      "prompts": [
+        "今天是＿＿天。",
+        "今天是＿＿天。"
+      ],
+      "answer": "2",
+      "choices_en": [
+        "清",
+        "情",
+        "晴",
+        "請"
+      ],
+      "choices_zh": [
+        "清",
+        "情",
+        "晴",
+        "請"
+      ]
+    },
+    "chinese-context-3": {
+      "topic": "chinese_context",
+      "min_grade": 1,
+      "max_grade": 6,
+      "answer_format": "choice",
+      "prompts": [
+        "＿＿問，圖書館在哪裏？",
+        "＿＿問，圖書館在哪裏？"
+      ],
+      "answer": "3",
+      "choices_en": [
+        "清",
+        "情",
+        "晴",
+        "請"
+      ],
+      "choices_zh": [
+        "清",
+        "情",
+        "晴",
+        "請"
+      ]
+    },
+    "chinese-context-4": {
+      "topic": "chinese_context",
+      "min_grade": 1,
+      "max_grade": 6,
+      "answer_format": "choice",
+      "prompts": [
+        "玻璃很乾淨，可以＿＿楚看見窗外。",
+        "玻璃很乾淨，可以＿＿楚看見窗外。"
+      ],
+      "answer": "0",
+      "choices_en": [
+        "清",
+        "情",
+        "晴",
+        "請"
+      ],
+      "choices_zh": [
+        "清",
+        "情",
+        "晴",
+        "請"
+      ]
+    },
+    "chinese-context-5": {
+      "topic": "chinese_context",
+      "min_grade": 1,
+      "max_grade": 6,
+      "answer_format": "choice",
+      "prompts": [
+        "大家互相幫助，建立了友＿＿。",
+        "大家互相幫助，建立了友＿＿。"
+      ],
+      "answer": "1",
+      "choices_en": [
+        "清",
+        "情",
+        "晴",
+        "請"
+      ],
+      "choices_zh": [
+        "清",
+        "情",
+        "晴",
+        "請"
+      ]
+    },
+    "chinese-context-6": {
+      "topic": "chinese_context",
+      "min_grade": 1,
+      "max_grade": 6,
+      "answer_format": "choice",
+      "prompts": [
+        "雨停了，天＿＿了。",
+        "雨停了，天＿＿了。"
+      ],
+      "answer": "2",
+      "choices_en": [
+        "清",
+        "情",
+        "晴",
+        "請"
+      ],
+      "choices_zh": [
+        "清",
+        "情",
+        "晴",
+        "請"
+      ]
+    },
+    "chinese-context-7": {
+      "topic": "chinese_context",
+      "min_grade": 1,
+      "max_grade": 6,
+      "answer_format": "choice",
+      "prompts": [
+        "進房間前，＿＿先敲門。",
+        "進房間前，＿＿先敲門。"
+      ],
+      "answer": "3",
+      "choices_en": [
+        "清",
+        "情",
+        "晴",
+        "請"
+      ],
+      "choices_zh": [
+        "清",
+        "情",
+        "晴",
+        "請"
+      ]
+    },
+    "english-grammar-0": {
+      "topic": "english_grammar",
+      "min_grade": 1,
+      "max_grade": 6,
+      "answer_format": "choice",
+      "prompts": [
+        "The fox ___ across the field.",
+        "The fox ___ across the field."
+      ],
+      "answer": "1",
+      "choices_en": [
+        "run",
+        "runs",
+        "running"
+      ],
+      "choices_zh": [
+        "run",
+        "runs",
+        "running"
+      ]
+    },
+    "english-grammar-1": {
+      "topic": "english_grammar",
+      "min_grade": 1,
+      "max_grade": 6,
+      "answer_format": "choice",
+      "prompts": [
+        "My cousins ___ to school together.",
+        "My cousins ___ to school together."
+      ],
+      "answer": "0",
+      "choices_en": [
+        "walk",
+        "walks",
+        "walking"
+      ],
+      "choices_zh": [
+        "walk",
+        "walks",
+        "walking"
+      ]
+    },
+    "english-grammar-2": {
+      "topic": "english_grammar",
+      "min_grade": 1,
+      "max_grade": 6,
+      "answer_format": "choice",
+      "prompts": [
+        "Dad ___ lunch at noon.",
+        "Dad ___ lunch at noon."
+      ],
+      "answer": "2",
+      "choices_en": [
+        "eat",
+        "eating",
+        "eats"
+      ],
+      "choices_zh": [
+        "eat",
+        "eating",
+        "eats"
+      ]
+    },
+    "english-grammar-3": {
+      "topic": "english_grammar",
+      "min_grade": 1,
+      "max_grade": 6,
+      "answer_format": "choice",
+      "prompts": [
+        "Our neighbours ___ vegetables.",
+        "Our neighbours ___ vegetables."
+      ],
+      "answer": "1",
+      "choices_en": [
+        "grows",
+        "grow",
+        "growing"
+      ],
+      "choices_zh": [
+        "grows",
+        "grow",
+        "growing"
+      ]
+    },
+    "english-grammar-4": {
+      "topic": "english_grammar",
+      "min_grade": 1,
+      "max_grade": 6,
+      "answer_format": "choice",
+      "prompts": [
+        "She ___ a letter on Mondays.",
+        "She ___ a letter on Mondays."
+      ],
+      "answer": "0",
+      "choices_en": [
+        "writes",
+        "write",
+        "writing"
+      ],
+      "choices_zh": [
+        "writes",
+        "write",
+        "writing"
+      ]
+    },
+    "english-grammar-5": {
+      "topic": "english_grammar",
+      "min_grade": 1,
+      "max_grade": 6,
+      "answer_format": "choice",
+      "prompts": [
+        "Two friends ___ the violin.",
+        "Two friends ___ the violin."
+      ],
+      "answer": "2",
+      "choices_en": [
+        "plays",
+        "playing",
+        "play"
+      ],
+      "choices_zh": [
+        "plays",
+        "playing",
+        "play"
+      ]
+    },
+    "english-grammar-6": {
+      "topic": "english_grammar",
+      "min_grade": 1,
+      "max_grade": 6,
+      "answer_format": "choice",
+      "prompts": [
+        "Leo ___ a map in his bag.",
+        "Leo ___ a map in his bag."
+      ],
+      "answer": "1",
+      "choices_en": [
+        "keep",
+        "keeps",
+        "keeping"
+      ],
+      "choices_zh": [
+        "keep",
+        "keeps",
+        "keeping"
+      ]
+    },
+    "english-grammar-7": {
+      "topic": "english_grammar",
+      "min_grade": 1,
+      "max_grade": 6,
+      "answer_format": "choice",
+      "prompts": [
+        "The sisters ___ a seat to the visitor.",
+        "The sisters ___ a seat to the visitor."
+      ],
+      "answer": "0",
+      "choices_en": [
+        "offer",
+        "offers",
+        "offering"
+      ],
+      "choices_zh": [
+        "offer",
+        "offers",
+        "offering"
+      ]
+    },
+    "water-states-0": {
+      "topic": "water_states",
+      "min_grade": 1,
+      "max_grade": 6,
+      "answer_format": "choice",
+      "prompts": [
+        "An ice pop becomes liquid in the sun. Which change is this?",
+        "雪條在陽光下變成液體。 這是甚麼變化？"
+      ],
+      "answer": "0",
+      "choices_en": [
+        "Melting",
+        "Freezing",
+        "Evaporation"
+      ],
+      "choices_zh": [
+        "熔化",
+        "凝固",
+        "蒸發"
+      ]
+    },
+    "water-states-1": {
+      "topic": "water_states",
+      "min_grade": 1,
+      "max_grade": 6,
+      "answer_format": "choice",
+      "prompts": [
+        "Water in an ice tray becomes solid in the freezer. Which change is this?",
+        "冰格裏的水在冰箱變成固體。 這是甚麼變化？"
+      ],
+      "answer": "1",
+      "choices_en": [
+        "Melting",
+        "Freezing",
+        "Evaporation"
+      ],
+      "choices_zh": [
+        "熔化",
+        "凝固",
+        "蒸發"
+      ]
+    },
+    "water-states-2": {
+      "topic": "water_states",
+      "min_grade": 1,
+      "max_grade": 6,
+      "answer_format": "choice",
+      "prompts": [
+        "A puddle disappears as liquid water turns into vapour. Which change is this?",
+        "水窪裏的水變成水蒸氣，水窪消失了。 這是甚麼變化？"
+      ],
+      "answer": "2",
+      "choices_en": [
+        "Melting",
+        "Freezing",
+        "Evaporation"
+      ],
+      "choices_zh": [
+        "熔化",
+        "凝固",
+        "蒸發"
+      ]
+    },
+    "water-states-3": {
+      "topic": "water_states",
+      "min_grade": 1,
+      "max_grade": 6,
+      "answer_format": "choice",
+      "prompts": [
+        "Snow becomes liquid on a warm pavement. Which change is this?",
+        "雪在溫暖的行人路上變成水。 這是甚麼變化？"
+      ],
+      "answer": "0",
+      "choices_en": [
+        "Melting",
+        "Freezing",
+        "Evaporation"
+      ],
+      "choices_zh": [
+        "熔化",
+        "凝固",
+        "蒸發"
+      ]
+    },
+    "water-states-4": {
+      "topic": "water_states",
+      "min_grade": 1,
+      "max_grade": 6,
+      "answer_format": "choice",
+      "prompts": [
+        "A thin layer of water becomes ice overnight. Which change is this?",
+        "薄薄的一層水在夜裏結成冰。 這是甚麼變化？"
+      ],
+      "answer": "1",
+      "choices_en": [
+        "Melting",
+        "Freezing",
+        "Evaporation"
+      ],
+      "choices_zh": [
+        "熔化",
+        "凝固",
+        "蒸發"
+      ]
+    },
+    "water-states-5": {
+      "topic": "water_states",
+      "min_grade": 1,
+      "max_grade": 6,
+      "answer_format": "choice",
+      "prompts": [
+        "A wet shirt dries as the water turns into vapour. Which change is this?",
+        "濕衣服上的水變成水蒸氣，衣服乾了。 這是甚麼變化？"
+      ],
+      "answer": "2",
+      "choices_en": [
+        "Melting",
+        "Freezing",
+        "Evaporation"
+      ],
+      "choices_zh": [
+        "熔化",
+        "凝固",
+        "蒸發"
+      ]
+    },
+    "water-states-6": {
+      "topic": "water_states",
+      "min_grade": 1,
+      "max_grade": 6,
+      "answer_format": "choice",
+      "prompts": [
+        "An ice cube leaves liquid water in a bowl. Which change is this?",
+        "碗裏的冰塊變成了水。 這是甚麼變化？"
+      ],
+      "answer": "0",
+      "choices_en": [
+        "Melting",
+        "Freezing",
+        "Evaporation"
+      ],
+      "choices_zh": [
+        "熔化",
+        "凝固",
+        "蒸發"
+      ]
+    },
+    "water-states-7": {
+      "topic": "water_states",
+      "min_grade": 1,
+      "max_grade": 6,
+      "answer_format": "choice",
+      "prompts": [
+        "A shallow pond develops a layer of solid ice in cold weather. Which change is this?",
+        "天氣寒冷時，淺池塘表面結成一層冰。 這是甚麼變化？"
+      ],
+      "answer": "1",
+      "choices_en": [
+        "Melting",
+        "Freezing",
+        "Evaporation"
+      ],
+      "choices_zh": [
+        "熔化",
+        "凝固",
+        "蒸發"
+      ]
+    }
+  },
+  "math_templates": {
+    "place_value": {
+      "en": {
+        "prompt": "What is the value of the digit {digit} in the leftmost place of {given}?",
+        "hint": "Start at the right. Count ones, tens, then larger places.",
+        "steps": ["The leftmost place is worth {place} for each digit.", "{digit} × {place} = {value}."]
+      },
+      "zh-HK": {
+        "prompt": "{given} 最左邊的數字 {digit} 代表多少？",
+        "hint": "從右開始，依次數個位、十位和更高的數位。",
+        "steps": ["最左邊的數位是 {place}。", "{digit} × {place} = {value}。"]
+      }
+    },
+    "fractions": {
+      "en": {
+        "prompt": "Find {a}/{d} + {b}/{larger}.",
+        "hint": "Write both fractions with the same denominator, then add the numerators.",
+        "steps": ["Rewrite {a}/{d} as {left}/{larger}.", "{calculation}"]
+      },
+      "zh-HK": {
+        "prompt": "計算 {a}/{d} + {b}/{larger}。",
+        "hint": "先通分，再把分子相加。",
+        "steps": ["把 {a}/{d} 改寫成 {left}/{larger}。", "{calculation}"]
+      }
+    },
+    "decimals": {
+      "en": {
+        "prompt": "Find {decimal_a} + {decimal_b}.",
+        "hint": "Line up the decimal points.",
+        "steps": ["Combine {a} tenths and {b} tenths to make {total} tenths.", "{calculation}"]
+      },
+      "zh-HK": {
+        "prompt": "計算 {decimal_a} + {decimal_b}。",
+        "hint": "把小數點對齊。",
+        "steps": ["{a} 個十分之一加 {b} 個十分之一等於 {total} 個十分之一。", "{calculation}"]
+      }
+    },
+    "units": {
+      "en": {
+        "prompt": "A ribbon is {metres} m long. How many centimetres is that?",
+        "hint": "One metre is 100 centimetres.",
+        "steps": ["{calculation}", "The ribbon is {cm} cm long."]
+      },
+      "zh-HK": {
+        "prompt": "絲帶長 {metres} 米，即是多少厘米？",
+        "hint": "一米等於 100 厘米。",
+        "steps": ["{calculation}", "絲帶長 {cm} 厘米。"]
+      }
+    },
+    "equation": {
+      "en": "Find {equation}.",
+      "zh-HK": "計算 {equation}。"
+    },
+    "word_problems": {
+      "addition": {
+        "en": "There are {a} books on one shelf and {b} on another. How many books are there in all?",
+        "zh-HK": "一個書架有 {a} 本書，另一個有 {b} 本。一共有多少本書？"
+      },
+      "multiplication": {
+        "en": "There are {a} bags with {b} marbles in each. How many marbles are there in all?",
+        "zh-HK": "有 {a} 袋彈珠，每袋有 {b} 顆。一共有多少顆彈珠？"
+      },
+      "division": {
+        "en": "Share {a} stickers equally among {b} pupils. How many does each pupil get?",
+        "zh-HK": "把 {a} 張貼紙平均分給 {b} 位學生。每位學生分到多少張？"
+      }
+    },
+    "operation_hints": {
+      "addition": {
+        "en": "Add the ones and tens separately.",
+        "zh-HK": "分別把個位和十位相加。"
+      },
+      "subtraction": {
+        "en": "Count up from the smaller number to find the difference.",
+        "zh-HK": "從較小的數向上數，找出兩數的差。"
+      },
+      "multiplication": {
+        "en": "Think of equal groups. Split a factor into smaller parts if needed.",
+        "zh-HK": "想想每組數量相同，必要時可把因數拆開。"
+      },
+      "division": {
+        "en": "Which number multiplied by the divisor makes the total?",
+        "zh-HK": "哪個數乘以除數會得出總數？"
+      }
+    }
+  }
+}

@@ -1,0 +1,248 @@
+import 'package:ai_tutor/core/service_providers.dart';
+import 'package:ai_tutor/core/api/api_transport.dart';
+import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../models/identity.dart';
+import '../models/identity_dto.dart';
+
+import 'package:ai_tutor/features/settings/data/models/family.dart';
+
+import '../services/firebase_identity_service.dart';
+import '../services/identity_api.dart';
+
+part 'identity_repository.g.dart';
+
+abstract interface class IdentityRepository {
+  Future<IdentityActor?> restore();
+  Future<IdentityActor> signInParent(
+    String email,
+    String password, {
+    String? invitation,
+  });
+  GoogleSignIn signInParentWithGoogle({String? invitation});
+  Future<void> registerParent(String email, String password);
+  Future<void> resetPassword(String email);
+  Future<IdentityActor> pairDevice(String code);
+  Future<List<ParentAccessDto>> parentAccessRequests();
+  Future<void> approveParentAccess(String id);
+  Future<WorkspaceOptionsDto> workspaceOptions();
+  Future<List<Child>> workspaceChildren();
+  Future<void> setWorkspacePin(String pin);
+  Future<String> childWorkspaceToken(String id);
+  Future<IdentityActor> activateChildWorkspace(String token, String id);
+  Future<WorkspaceAccess> unlockParentWorkspace(String pin);
+  void forgetWorkspaceUnlock();
+  Future<void> signOut();
+}
+
+@Riverpod(keepAlive: true)
+Future<IdentityRepository> identityRepository(Ref ref) async {
+  final credentials = ref.watch(identityCredentialsProvider.future);
+  final transport = await ref.watch(apiTransportProvider.future);
+  return FirebaseIdentityRepository(
+    await credentials,
+    transport,
+    IdentityApi(transport.dio),
+  );
+}
+
+class FirebaseIdentityRepository implements IdentityRepository {
+  FirebaseIdentityRepository(this._credentials, this._transport, this._api);
+
+  final IdentityCredentials _credentials;
+  final ApiTransport _transport;
+  final IdentityApi _api;
+  String? _pendingCode;
+  String? _redemptionKey;
+  final _workspacePreferences = SharedPreferencesAsync();
+
+  @override
+  Future<IdentityActor?> restore() async {
+    if (!await _credentials.restore()) return null;
+    try {
+      return await _currentActor();
+    } on IdentityFailure catch (error) {
+      if (error.code != 'AUTH_REQUIRED') rethrow;
+      await signOut();
+      return null;
+    }
+  }
+
+  @override
+  Future<void> signOut() async {
+    if (_transport.workspaceUnlocked) {
+      try {
+        await _transport.read(_api.lockWorkspace);
+      } on IdentityFailure {
+        // The server grant also expires independently of this client.
+      } finally {
+        forgetWorkspaceUnlock();
+      }
+    }
+    _transport.clear();
+    _pendingCode = null;
+    _redemptionKey = null;
+    await _credentials.signOut();
+  }
+
+  @override
+  Future<IdentityActor> signInParent(
+    String email,
+    String password, {
+    String? invitation,
+  }) async {
+    await signOut();
+    try {
+      await _credentials.signIn(email, password);
+      return await _parentActor(invitation: invitation);
+    } catch (_) {
+      await signOut();
+      rethrow;
+    }
+  }
+
+  @override
+  GoogleSignIn signInParentWithGoogle({String? invitation}) =>
+      _credentials.googleSignIn(
+        (token) => _parentActor(
+          authorization: 'Bearer $token',
+          invitation: invitation,
+        ),
+      );
+
+  Future<IdentityActor> _parentActor({
+    String? authorization,
+    String? invitation,
+  }) async {
+    final actor = _actor(
+      await _transport.read(
+        () => invitation == null
+            ? _api.requestParentAccess(authorization)
+            : _api.acceptParentInvitation(
+                authorization,
+                InvitationEntryDto(token: invitation),
+              ),
+      ),
+    );
+    if (!actor.isParent) throw const IdentityFailure('PARENT_REQUIRED');
+    return actor;
+  }
+
+  @override
+  Future<void> registerParent(String email, String password) =>
+      _credentials.register(email, password);
+
+  @override
+  Future<void> resetPassword(String email) => _credentials.resetPassword(email);
+
+  @override
+  Future<IdentityActor> pairDevice(String code) async {
+    await _credentials.signOut();
+    if (code != _pendingCode) {
+      _pendingCode = code;
+      _redemptionKey = newRequestKey();
+    }
+    try {
+      final value = await _transport.read(
+        () => _api.redeem(_redemptionKey!, RedeemCode(code: code)),
+      );
+      await _credentials.exchange(value.customToken);
+      final actor = await _currentActor();
+      if (actor.isParent) throw const IdentityFailure('AUTH_REQUIRED');
+      _pendingCode = null;
+      _redemptionKey = null;
+      return actor;
+    } catch (_) {
+      // Preserve the request key across a lost token or exchange response.
+      await _credentials.signOut();
+      rethrow;
+    }
+  }
+
+  Future<IdentityActor> _currentActor() async =>
+      _actor(await _transport.read(() => _api.actor(null)));
+
+  @override
+  Future<List<ParentAccessDto>> parentAccessRequests() =>
+      _transport.read(_api.parentAccessRequests);
+
+  @override
+  Future<void> approveParentAccess(String id) =>
+      _transport.read(() => _api.approveParentAccess(id));
+
+  @override
+  Future<WorkspaceOptionsDto> workspaceOptions() =>
+      _transport.read(_api.workspaceOptions);
+
+  @override
+  Future<List<Child>> workspaceChildren() async {
+    final children = <Child>[];
+    while (true) {
+      final page = await _transport.read(
+        () => _api.workspaceChildren(children.lastOrNull?.id, 100),
+      );
+      children.addAll(page);
+      if (page.length < 100) return children;
+    }
+  }
+
+  @override
+  Future<void> setWorkspacePin(String pin) =>
+      _transport.read(() => _api.setWorkspacePin(PinRequest(pin: pin)));
+
+  @override
+  Future<String> childWorkspaceToken(String id) async {
+    final setting = 'aitutor.shared-device.$id';
+    var key = await _workspacePreferences.getString(setting);
+    if (key == null) {
+      key = newRequestKey();
+      await _workspacePreferences.setString(setting, key);
+    }
+    final deviceKey = key;
+    try {
+      final device = await _transport.read(
+        () => _api.openChildWorkspace(id, deviceKey),
+      );
+      return device.customToken;
+    } on IdentityFailure catch (error) {
+      if (error.code == 'WORKSPACE_DEVICE_REVOKED') {
+        await _workspacePreferences.remove(setting);
+      }
+      rethrow;
+    }
+  }
+
+  @override
+  Future<IdentityActor> activateChildWorkspace(String token, String id) async {
+    await signOut();
+    await _credentials.exchange(token);
+    final child = await _currentActor();
+    if (child.isParent || child.childId != id) {
+      throw const IdentityFailure('AUTH_REQUIRED');
+    }
+    return child;
+  }
+
+  @override
+  Future<WorkspaceAccess> unlockParentWorkspace(String pin) async {
+    final grant = await _transport.read(
+      () => _api.unlockWorkspace(PinRequest(pin: pin)),
+    );
+    _transport.setWorkspaceGrant(grant.token);
+    try {
+      final parent = await _currentActor();
+      if (!parent.isParent) throw const IdentityFailure('AUTH_REQUIRED');
+      return (actor: parent, expiresAt: grant.expiresAt);
+    } catch (_) {
+      forgetWorkspaceUnlock();
+      rethrow;
+    }
+  }
+
+  @override
+  void forgetWorkspaceUnlock() => _transport.setWorkspaceGrant(null);
+
+  static IdentityActor _actor(ActorDto value) =>
+      (isParent: value.role == 'parent', childId: value.childId);
+}

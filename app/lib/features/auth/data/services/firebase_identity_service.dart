@@ -1,0 +1,222 @@
+import 'dart:async';
+
+import 'package:ai_tutor/core/service_config.dart';
+import 'package:ai_tutor/core/api/api_transport.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
+import 'package:google_sign_in/google_sign_in.dart' as google;
+
+import '../models/identity.dart';
+import 'google_popup.dart';
+
+abstract interface class IdentityCredentials {
+  Future<bool> restore();
+  Future<String?> token();
+  Future<void> signIn(String email, String password);
+  GoogleAttempt<T> googleSignIn<T>(Future<T> Function(String) authorize);
+  Future<void> register(String email, String password);
+  Future<void> resetPassword(String email);
+  Future<void> exchange(String customToken);
+  Future<void> signOut();
+}
+
+class FirebaseIdentityService implements IdentityCredentials {
+  FirebaseIdentityService(this._config);
+
+  final ServiceConfig _config;
+  Future<FirebaseAuth>? _defaultFirebase;
+  Future<void>? _nativeGoogle;
+  FirebaseAuth? _googleAuth;
+  bool _signedOut = false;
+
+  Future<FirebaseAuth> _defaultAuth() async {
+    try {
+      return await (_defaultFirebase ??= _connect());
+    } catch (_) {
+      _defaultFirebase = null;
+      rethrow;
+    }
+  }
+
+  Future<FirebaseAuth> _active() async => _googleAuth ?? await _defaultAuth();
+
+  Future<FirebaseAuth> _connect({String? name, bool restore = false}) async {
+    final app = await Firebase.initializeApp(
+      name: name,
+      options: _config.firebase,
+    );
+    try {
+      final auth = FirebaseAuth.instanceFor(app: app);
+      if (kIsWeb) {
+        await auth.setPersistence(
+          name == null || restore ? Persistence.SESSION : Persistence.NONE,
+        );
+      }
+      return auth;
+    } catch (_) {
+      await app.delete();
+      rethrow;
+    }
+  }
+
+  @override
+  Future<bool> restore() => _translate(() async {
+    if (_signedOut) return false;
+    if (_googleAuth == null && rememberedGoogleApp != null) {
+      _googleAuth = await _connect(name: rememberedGoogleApp, restore: true);
+    }
+    if (await (await _active()).authStateChanges().first != null) return true;
+    rememberedGoogleApp = null;
+    await _releaseGoogle();
+    return false;
+  });
+
+  @override
+  Future<String?> token() => _translate(() async {
+    if (_signedOut) return null;
+    return (await _active()).currentUser?.getIdToken();
+  });
+
+  @override
+  Future<void> signIn(String email, String password) => _translate(() async {
+    await (await _defaultAuth()).signInWithEmailAndPassword(
+      email: email,
+      password: password,
+    );
+    _signedOut = false;
+  });
+
+  @override
+  GoogleAttempt<T> googleSignIn<T>(Future<T> Function(String) authorize) {
+    final appName = 'ai-tutor-google-${newRequestKey()}';
+    final popup = GooglePopup(
+      appName,
+      Uri.https(_config.firebase.authDomain!, '/__/auth/handler'),
+    );
+    return (
+      result: _translate(() => _completeGoogle(appName, popup, authorize)),
+      cancel: popup.cancel,
+    );
+  }
+
+  Future<T?> _completeGoogle<T>(
+    String appName,
+    GooglePopup popup,
+    Future<T> Function(String) authorize,
+  ) async {
+    // Each attempt uses an isolated Auth instance until the server admits it.
+    FirebaseAuth? candidate;
+    try {
+      candidate = await _connect(name: appName);
+      if (popup.cancelled) return null;
+      await _authenticateGoogle(candidate);
+      if (popup.cancelled) return null;
+      final token = await candidate.currentUser?.getIdToken();
+      if (token == null) throw const IdentityFailure('AUTH_REQUIRED');
+      final actor = await authorize(token);
+      if (popup.cancelled) return null;
+      if (kIsWeb) {
+        await candidate.setPersistence(Persistence.SESSION);
+        if (popup.cancelled) {
+          await candidate.signOut();
+          return null;
+        }
+        rememberedGoogleApp = appName;
+      }
+      _googleAuth = candidate;
+      _signedOut = false;
+      candidate = null;
+      return actor;
+    } on FirebaseAuthException catch (error) {
+      if (error.code == 'popup-closed-by-user') return null;
+      rethrow;
+    } on google.GoogleSignInException catch (error) {
+      if (error.code == google.GoogleSignInExceptionCode.canceled) return null;
+      rethrow;
+    } finally {
+      popup.dispose();
+      await candidate?.app.delete();
+    }
+  }
+
+  Future<void> _authenticateGoogle(FirebaseAuth auth) async {
+    if (kIsWeb) {
+      await auth.signInWithPopup(GoogleAuthProvider());
+      return;
+    }
+    final serverClient = _config.googleWebClient;
+    if (serverClient == null || serverClient.isEmpty) {
+      throw const IdentityFailure('GOOGLE_CONFIGURATION_REQUIRED');
+    }
+    final native = google.GoogleSignIn.instance;
+    await (_nativeGoogle ??= native.initialize(
+      clientId: auth.app.options.iosClientId,
+      serverClientId: serverClient,
+    ));
+    final account = await native.authenticate();
+    final token = account.authentication.idToken;
+    if (token == null) throw const IdentityFailure('FIREBASE_AUTH');
+    await auth.signInWithCredential(
+      GoogleAuthProvider.credential(idToken: token),
+    );
+  }
+
+  @override
+  Future<void> register(String email, String password) => _translate(() async {
+    final auth = await _defaultAuth();
+    final account = await auth.createUserWithEmailAndPassword(
+      email: email,
+      password: password,
+    );
+    _signedOut = true;
+    try {
+      await account.user!.sendEmailVerification();
+    } finally {
+      await auth.signOut();
+    }
+  });
+
+  @override
+  Future<void> resetPassword(String email) => _translate(() async {
+    await (await _active()).sendPasswordResetEmail(email: email);
+  });
+
+  @override
+  Future<void> exchange(String customToken) => _translate(() async {
+    await (await _defaultAuth()).signInWithCustomToken(customToken);
+    _signedOut = false;
+  });
+
+  @override
+  Future<void> signOut() => _translate(() async {
+    _signedOut = true;
+    rememberedGoogleApp = null;
+    try {
+      await (await _active()).signOut();
+    } finally {
+      await _releaseGoogle();
+    }
+  });
+
+  Future<void> _releaseGoogle() async {
+    final auth = _googleAuth;
+    _googleAuth = null;
+    await auth?.app.delete();
+  }
+
+  void dispose() => unawaited(_releaseGoogle());
+
+  Future<T> _translate<T>(Future<T> Function() operation) async {
+    try {
+      return await operation();
+    } on FirebaseAuthException catch (error) {
+      throw IdentityFailure(switch (error.code) {
+        'configuration-not-found' ||
+        'operation-not-allowed' => 'SERVICE_CONFIGURATION_REQUIRED',
+        'unauthorized-domain' => 'GOOGLE_CONFIGURATION_REQUIRED',
+        _ => 'FIREBASE_AUTH',
+      });
+    }
+  }
+}

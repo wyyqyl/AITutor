@@ -1,0 +1,235 @@
+import 'package:ai_tutor/core/ui/design.dart';
+import 'package:ai_tutor/core/ui/question_labels.dart';
+import 'package:ai_tutor/core/ui/workspace_content.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../data/models/practice_contract.dart';
+import 'practice_answers.dart';
+import 'practice_layout.dart';
+
+bool practicePromptPanel(BuildContext context, PracticeQuestion question) {
+  final width = MediaQuery.sizeOf(context).width;
+  return width >= desktopWidth ||
+      (width < compactWidth && question.format == AnswerFormat.ordering) ||
+      (width >= compactWidth && question.format == AnswerFormat.classification);
+}
+
+class PracticeQuestionView extends StatelessWidget {
+  const PracticeQuestionView({
+    super.key,
+    required this.question,
+    this.controller,
+    this.selection,
+    this.result,
+    this.submitted = false,
+    this.panelPrompt = false,
+    this.audio,
+    this.responseLabel,
+    this.responseStatus,
+    this.onChoice,
+    this.onText,
+    this.onSubmitted,
+  });
+
+  final PracticeQuestion question;
+  final TextEditingController? controller;
+  final String? selection, responseLabel;
+  final PracticeResult? result;
+  final bool submitted, panelPrompt;
+  final Widget? audio, responseStatus;
+  final ValueChanged<String?>? onChoice;
+  final ValueChanged<String>? onText, onSubmitted;
+
+  @override
+  Widget build(BuildContext context) {
+    final format = question.format;
+    final structured = format == AnswerFormat.choice || format.isIndexed;
+    final inlinePrompt =
+        format == AnswerFormat.wordBank && responseStatus == null;
+    final prompt = Semantics(
+      header: true,
+      child: Text(question.prompt, style: context.type.titleLarge),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 12,
+      children: [
+        if (inlinePrompt)
+          ?audio
+        else if (audio != null)
+          PracticePrompt(question.prompt, controls: audio)
+        else if (panelPrompt)
+          Panel(padding: const EdgeInsets.all(12), child: prompt)
+        else
+          prompt,
+        if (responseStatus case final status?)
+          status
+        else if (structured)
+          PracticeChoiceAnswer(
+            key: ValueKey(question.id),
+            question: question,
+            selection: selection,
+            result: result,
+            submitted: submitted,
+            onChanged: onChoice,
+          )
+        else if (controller case final input?)
+          PracticeAnswer(
+            question: question,
+            controller: input,
+            selectedChoice: selection,
+            label: responseLabel,
+            showInstruction: false,
+            onTextChanged: onText,
+            onSubmitted: onSubmitted,
+          )
+        else if (question.unit case final unit? when unit.isNotEmpty)
+          Text(unit, style: context.type.bodySmall),
+      ],
+    );
+  }
+}
+
+class PracticeMetadata extends StatelessWidget {
+  const PracticeMetadata({
+    super.key,
+    required this.subject,
+    this.question,
+    this.number,
+    this.trailing,
+    this.timed = false,
+  });
+
+  final String? subject;
+  final PracticeQuestion? question;
+  final int? number;
+  final Widget? trailing;
+  final bool timed;
+
+  @override
+  Widget build(BuildContext context) {
+    final details = [
+      ?exerciseFormatLabels(context)[question?.typeCode],
+      if (timed) context.copy.timedPaper,
+    ];
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 12,
+      runSpacing: 4,
+      children: [
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 6,
+          runSpacing: 3,
+          children: [
+            if (number case final index?)
+              Semantics(
+                label: context.copy.practiceSetQuestion(index),
+                excludeSemantics: true,
+                child: MetadataBadge(
+                  MaterialLocalizations.of(context).formatDecimal(index),
+                ),
+              ),
+            if (subject case final label?)
+              StatusLabel(label, Icons.school_outlined),
+            for (final (index, detail) in details.indexed) ...[
+              if (subject != null || index > 0)
+                const ExcludeSemantics(child: Text('·')),
+              Text(detail, style: context.type.labelMedium),
+            ],
+          ],
+        ),
+        ?trailing,
+      ],
+    );
+  }
+}
+
+class PracticeViewport extends StatelessWidget {
+  const PracticeViewport({
+    super.key,
+    required this.body,
+    required this.action,
+    required this.onAction,
+    this.scroll,
+    this.busy = false,
+  });
+
+  final WidgetBuilder body;
+  final String action;
+  final VoidCallback? onAction;
+  final ScrollController? scroll;
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final width = MediaQuery.sizeOf(context).width;
+      final compact = width < compactWidth;
+      final inlineAction = width >= desktopWidth;
+      final inset = compact
+          ? 16.0
+          : constraints.maxWidth < 900
+          ? 24.0
+          : 32.0;
+      final button = Align(
+        alignment: AlignmentDirectional.centerEnd,
+        child: SizedBox(
+          width: compact ? double.infinity : null,
+          child: FilledButton(
+            style: FilledButton.styleFrom(minimumSize: const Size(120, 48)),
+            onPressed: onAction,
+            child: ActionLabel(action, busy: busy),
+          ),
+        ),
+      );
+      return Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 964),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: SingleChildScrollView(
+                  controller: scroll,
+                  padding: EdgeInsets.fromLTRB(
+                    inset,
+                    compact ? 12 : 20,
+                    inset,
+                    16,
+                  ),
+                  child: SelectableContent(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: 12,
+                      children: [
+                        Builder(builder: body),
+                        if (inlineAction) button,
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              if (!inlineAction)
+                SafeArea(
+                  top: false,
+                  minimum: EdgeInsets.symmetric(horizontal: inset),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Divider(height: 1),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        child: button,
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+}

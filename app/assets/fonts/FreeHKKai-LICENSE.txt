@@ -1,0 +1,14 @@
+Free HK Kai 4700 (自由香港楷書), version 1.01
+Free Hong Kong Fonts project, a collaboration of the Hong Kong Creative
+Open Technology Association and Hong Kong Sheng Kung Hui.
+The original font is based on Taiwan's CNS11643 standard Kai typeface.
+
+The AI Tutor subset keeps CJK glyphs and punctuation from the publisher's
+version 1.01 for Chinese dictation.
+Project and attribution: https://freehkfonts.opensource.hk/download/
+Publisher's notice: https://github.com/freehkfonts/freehkkai/blob/download/Notice%20for%20Use.txt
+License: Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+
+Source SHA-256: f949362df4c3e8d8f2f5e9c6e5932ce3aa4ab3176b3c0bfa61afbb8c7b750ada
+AI Tutor subset SHA-256: b484a112ba2a9f57d81962684a9d4a1c1b0814e23b41123393e74aa80757efbc
