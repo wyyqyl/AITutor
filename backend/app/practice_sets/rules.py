@@ -71,6 +71,11 @@ def calculation_result(value: dto.Calculation) -> tuple[str, str, str]:
 def question_view(question: dto.QuestionDraft) -> dto.QuestionView:
     if question.calculation is not None:
         prompt, answer, _ = calculation_result(question.calculation)
+    elif question.blank_answers:
+        prompt, answer = (
+            question.prompt,
+            " / ".join(" / ".join(options) for options in question.blank_answers),
+        )
     elif question.answer is not None:
         prompt, answer = question.prompt or "Dictation", question.answer
     elif question.correct_choices:
@@ -133,9 +138,14 @@ def reveals_answer(question: dto.QuestionDraft) -> bool:
     prompt = normalize("NFKC", question.prompt)
     if ANSWER_LABEL.search(prompt):
         return True
-    if question.format in dto.INDEXED_TYPES or question.format in (
-        "true_false",
-        "long_answer",
+    if (
+        question.format in dto.INDEXED_TYPES
+        or question.blank_answers
+        or question.format
+        in (
+            "true_false",
+            "long_answer",
+        )
     ):
         return False
     # Evidence in a reading passage can be used to work out the answer.
@@ -200,7 +210,9 @@ def validate_question(question, subject, grade, excerpts=()):
             *question.choices,
             *question.targets,
             *question.variants,
+            *(answer for slot in question.blank_answers for answer in slot),
             *question.rubric,
+            *((question.section.title, question.section.instructions) if question.section else ()),
             question.answer or "",
             quote or "",
             question.hint or "",

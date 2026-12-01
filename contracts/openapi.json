@@ -185,6 +185,20 @@
       "AssessmentChange": {
         "additionalProperties": false,
         "properties": {
+          "earned_marks": {
+            "anyOf": [
+              {
+                "maximum": 10.0,
+                "minimum": 0.0,
+                "multipleOf": 0.01,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Earned Marks"
+          },
           "expected_revision": {
             "maximum": 2147483646.0,
             "minimum": 0.0,
@@ -547,6 +561,20 @@
       },
       "AttemptView": {
         "properties": {
+          "ai_criteria": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RubricFeedback"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Criteria"
+          },
           "ai_suggestion": {
             "anyOf": [
               {
@@ -590,6 +618,17 @@
               }
             ],
             "title": "Dictation Round"
+          },
+          "earned_marks": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Earned Marks"
           },
           "exercise_id": {
             "format": "uuid",
@@ -1735,6 +1774,20 @@
       },
       "EvidenceEntry": {
         "properties": {
+          "ai_criteria": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RubricFeedback"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Criteria"
+          },
           "ai_suggestion": {
             "anyOf": [
               {
@@ -1764,6 +1817,7 @@
               "matching",
               "ordering",
               "word_bank",
+              "fill_blanks",
               "classification",
               "long_answer"
             ],
@@ -1819,6 +1873,17 @@
             ],
             "title": "Dictation Round"
           },
+          "earned_marks": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Earned Marks"
+          },
           "exercise_id": {
             "format": "uuid",
             "title": "Exercise Id",
@@ -1851,6 +1916,17 @@
             "format": "uuid",
             "title": "Item Version Id",
             "type": "string"
+          },
+          "max_marks": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Marks"
           },
           "original_outcome": {
             "enum": [
@@ -2100,7 +2176,7 @@
           "marks": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "number"
               },
               {
                 "type": "null"
@@ -3964,6 +4040,20 @@
       },
       "PlaybackAnswer": {
         "properties": {
+          "ai_criteria": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RubricFeedback"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Criteria"
+          },
           "ai_suggestion": {
             "anyOf": [
               {
@@ -3990,6 +4080,17 @@
             ],
             "title": "Attempt Kind",
             "type": "string"
+          },
+          "earned_marks": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Earned Marks"
           },
           "feedback": {
             "anyOf": [
@@ -4219,6 +4320,7 @@
               "matching",
               "ordering",
               "word_bank",
+              "fill_blanks",
               "classification",
               "long_answer"
             ],
@@ -4265,6 +4367,21 @@
               }
             ],
             "title": "Answer"
+          },
+          "blank_answers": {
+            "items": {
+              "items": {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 5,
+              "minItems": 1,
+              "type": "array"
+            },
+            "maxItems": 4,
+            "title": "Blank Answers",
+            "type": "array"
           },
           "calculation": {
             "anyOf": [
@@ -4361,6 +4478,21 @@
             "title": "Marks",
             "type": "integer"
           },
+          "part_marks": {
+            "items": {
+              "maximum": 10.0,
+              "minimum": 1.0,
+              "type": "integer"
+            },
+            "maxItems": 8,
+            "title": "Part Marks",
+            "type": "array"
+          },
+          "partial_credit": {
+            "default": false,
+            "title": "Partial Credit",
+            "type": "boolean"
+          },
           "passage_id": {
             "anyOf": [
               {
@@ -4408,6 +4540,16 @@
             },
             "maxItems": 5,
             "title": "Rubric",
+            "type": "array"
+          },
+          "rubric_marks": {
+            "items": {
+              "maximum": 10.0,
+              "minimum": 1.0,
+              "type": "integer"
+            },
+            "maxItems": 5,
+            "title": "Rubric Marks",
             "type": "array"
           },
           "secondary_skill": {
@@ -4683,6 +4825,7 @@
               "matching",
               "ordering",
               "word_bank",
+              "fill_blanks",
               "classification",
               "long_answer"
             ],
@@ -4833,6 +4976,34 @@
           "next_due_at"
         ],
         "title": "ReviewQueueView",
+        "type": "object"
+      },
+      "RubricFeedback": {
+        "properties": {
+          "criterion": {
+            "title": "Criterion",
+            "type": "string"
+          },
+          "feedback": {
+            "title": "Feedback",
+            "type": "string"
+          },
+          "marks": {
+            "title": "Marks",
+            "type": "integer"
+          },
+          "maximum": {
+            "title": "Maximum",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "criterion",
+          "marks",
+          "maximum",
+          "feedback"
+        ],
+        "title": "RubricFeedback",
         "type": "object"
       },
       "SkillActivity": {

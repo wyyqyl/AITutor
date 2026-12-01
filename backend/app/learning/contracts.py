@@ -56,6 +56,7 @@ AnswerFormat = Literal[
     "matching",
     "ordering",
     "word_bank",
+    "fill_blanks",
     "classification",
     "long_answer",
 ]
@@ -104,12 +105,23 @@ class ChoiceFeedback(BaseModel):
     explanation: str | None = None
 
 
+class RubricFeedback(BaseModel):
+    criterion: str
+    marks: int
+    maximum: int
+    feedback: str
+
+
 class PlaybackAnswer(BaseModel):
     response: str
     response_mode: ResponseMode
     attempt_kind: AttemptKind
     outcome: Outcome
+    earned_marks: float | None = Field(default=None, exclude_if=lambda value: value is None)
     ai_suggestion: AISuggestion | None = Field(default=None, exclude_if=lambda value: value is None)
+    ai_criteria: list[RubricFeedback] | None = Field(
+        default=None, exclude_if=lambda value: not value
+    )
     feedback: ChoiceFeedback | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
@@ -154,8 +166,12 @@ class AttemptView(BaseModel):
     review_status: ReviewStatus
     revision: int
     submitted_at: datetime
+    earned_marks: float | None = Field(default=None, exclude_if=lambda value: value is None)
     dictation_round: DictationRound | None = None
     ai_suggestion: AISuggestion | None = Field(default=None, exclude_if=lambda value: value is None)
+    ai_criteria: list[RubricFeedback] | None = Field(
+        default=None, exclude_if=lambda value: not value
+    )
     feedback: ChoiceFeedback | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
@@ -164,6 +180,7 @@ class AssessmentChange(BaseModel):
     expected_revision: Annotated[int, Field(strict=True, ge=0, le=2_147_483_646)]
     outcome: Outcome
     reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=250)]
+    earned_marks: Annotated[float, Field(ge=0, le=10, multiple_of=0.01)] | None = None
 
 
 class ReviewQueueView(BaseModel):
@@ -190,6 +207,7 @@ class EvidenceEntry(AttemptView):
     source_reference: str
     item_version: int
     correction_reason: str | None
+    max_marks: int | None = None
 
 
 class ReviewItemView(ItemView):

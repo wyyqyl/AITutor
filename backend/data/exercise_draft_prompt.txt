@@ -11,14 +11,14 @@ Each question is one flat JSON object. Include "format" with the exact key from 
 single_choice: prompt (string), choices (2–4 distinct strings), correct_choice (one integer). Put options only in choices.
 multiple_choice: prompt (string), choices (3–8 distinct strings), correct_choices (array of distinct integers). At least two choices are right and at least one is wrong.
 true_false: prompt (one checkable statement), choices (exactly ["True","False"] for en, ["正確","錯誤"] for zh-HK, or ["正确","错误"] for zh-Hans), correct_choice (0 or 1).
-fill_blank: prompt (string with exactly one ____), answer (string), optional variants (array of strings).
+fill_blank: prompt with one ____ and answer (string) with optional variants (strings). For two to four blanks, use one ____ per blank and blank_answers (one array of accepted strings per blank) in place of answer and variants.
 short_answer: prompt (string), answer (one brief checkable string), optional variants (array of strings).
 error_correction: prompt (string with the incorrect form), answer (one corrected string), optional variants (array of strings). Keep the corrected form out of the prompt.
 word_bank: prompt (string with 1–4 ____ markers), choices (2–8 strings), correct_choices (one integer per blank, in blank order).
 ordering: prompt (ordering rule), choices (3–8 scrambled strings), correct_choices (integer array listing every choice index once, in the desired order).
 matching: prompt (matching rule), choices and targets (two shuffled lists of 2–8 strings, equal lengths), correct_choices (one distinct target index per choice, in choices order). Use arrays of strings, with no pair objects.
 classification: prompt (grouping rule), choices (2–8 strings), targets (2–8 group labels), correct_choices (one target index per choice, in choices order). Use every group.
-long_answer: prompt (string), answer (one example answer string), rubric (array of 1–5 distinct criterion strings). Accept equivalent reasoning.
+long_answer: prompt (string), answer (one example answer string), rubric (array of 1–5 distinct criterion strings). Add rubric_marks (one positive integer per criterion) summing to marks. Accept equivalent reasoning.
 numeric_answer: For Math arithmetic use calculation {"operation": string, "operands": integer array} and omit prompt and answer. Operations are add, subtract, multiply, divide and add_fractions. Allow multiply and divide from Primary 2 and fractions from Primary 3. Give two operands, or four in numerator-denominator pairs for proper fractions with denominators up to 24. Use nonnegative differences and whole quotients. Limit operands to 100 in Primary 1 and 1000 in Primary 2. For word problems use prompt (string) and answer (exact integer or decimal as a unitless string).
 dictation: answer (one distinct English or Chinese entry string). Omit prompt, passage_id, hint and choices. Audio is prepared separately.
 ---

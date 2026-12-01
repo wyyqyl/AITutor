@@ -154,14 +154,20 @@ class EvidenceViewModel extends _$EvidenceViewModel {
   Future<bool> correct(
     EvidenceEntry entry,
     PracticeOutcome outcome,
-    String reason,
-  ) async {
+    String reason, {
+    double? earnedMarks,
+  }) async {
     if (state.busy || state.conflict) return false;
     state = (busy: true, conflict: false, error: null);
     try {
       await session.request(
         ref.read(progressRepositoryProvider.future),
-        (repo) => repo.correctEvidence(entry, outcome, reason),
+        (repo) => repo.correctEvidence(
+          entry,
+          outcome,
+          reason,
+          earnedMarks: earnedMarks,
+        ),
       );
       if (ref.mounted) state = (busy: false, conflict: false, error: null);
       return true;

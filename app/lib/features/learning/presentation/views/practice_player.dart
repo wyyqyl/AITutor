@@ -210,7 +210,10 @@ class PracticePlayer extends HookConsumerWidget {
           if (exam != null)
             if (reviewing) ...[
               Text(
-                c.timedPaperScore(exam.marks ?? 0, exam.maxMarks ?? data.total),
+                c.timedPaperScore(
+                  (exam.marks ?? 0).toDouble(),
+                  exam.maxMarks ?? data.total,
+                ),
                 style: context.type.titleMedium,
               ),
               if (exam.pendingMarks > 0)
@@ -507,6 +510,7 @@ class PracticePlayer extends HookConsumerWidget {
           question: question,
           selection: view.selection,
           savedOnly: inExam,
+          maxMarks: data.marks,
           action: showSolution
               ? TextButton(
                   onPressed: view.busy

@@ -45,8 +45,9 @@ abstract interface class ProgressRepository {
   Future<void> correctEvidence(
     EvidenceEntry entry,
     PracticeOutcome outcome,
-    String reason,
-  );
+    String reason, {
+    double? earnedMarks,
+  });
   Future<FocusPolicy> focusPolicy(String child);
   Future<FocusUsage> focusUsage(String child);
   Future<void> saveFocusPolicy(
@@ -129,12 +130,14 @@ class ApiProgressRepository implements ProgressRepository {
   Future<void> correctEvidence(
     EvidenceEntry entry,
     PracticeOutcome outcome,
-    String reason,
-  ) {
+    String reason, {
+    double? earnedMarks,
+  }) {
     final body = CorrectEvidence(
       expectedRevision: entry.revision,
       outcome: outcome,
       reason: reason,
+      earnedMarks: earnedMarks,
     );
     return _transport.write(
       'correct:${entry.id}',

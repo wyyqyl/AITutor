@@ -1,4 +1,5 @@
 from datetime import UTC, date, datetime, time, timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4, uuid5
@@ -12,10 +13,13 @@ from app.identity.service import Actor, IdentityService
 from app.learning import contracts as dto
 from app.learning import memory_store as memory
 from app.learning.grading import (
+    BLANK_CHECKER,
     INDEXED_CHECKERS,
     complete_draft,
     evaluate,
+    partial_marks,
     response_label,
+    valid_blanks,
     valid_indexed_response,
 )
 from app.learning.playback import choice_feedback, question_at, saved_answer
@@ -75,6 +79,8 @@ def _exam_receipt(attempt: dto.AttemptView) -> dto.AttemptView:
             "outcome": "unassessed",
             "review_status": "provisional",
             "ai_suggestion": None,
+            "ai_criteria": [],
+            "earned_marks": None,
             "feedback": None,
         }
     )
@@ -758,7 +764,8 @@ class LearningService:
             f"""
             SELECT e.item_version_id, e.hinted_at, e.review_due_at, e.review_day, e.dictation_round, e.exam_round,
                    v.item_id, v.kind, v.source_kind, v.choices, v.prompt,
-                   k.accepted_answer, k.hint, k.checker_version, k.details->>'explanation' AS explanation,
+                   k.accepted_answer, k.hint, k.checker_version,k.details,i.marks AS max_marks,
+                   k.details->>'explanation' AS explanation,
                    p.questions->(i.position-1)->>'format' AS question_type,
                    COALESCE(m.hint_zh, c.hint_zh) AS hint_zh, COALESCE(c.variants,k.details->'variants') AS variants,
                    CASE WHEN speech.voices IS NOT NULL THEN 'dictation' ELSE c.deck END AS deck,
@@ -975,7 +982,7 @@ class LearningService:
             connection,
             """
             SELECT id, exercise_id, item_version_id, response, response_mode, checker_version, attempt_kind, fresh,
-                   outcome, review_status, submitted_at
+                   outcome, review_status, submitted_at,earned_marks
             FROM learning_attempts
             WHERE household_id = :household AND child_id = :child AND request_key = :key
             """,
@@ -1043,6 +1050,8 @@ class LearningService:
             """,
             {**params, "item": exercise["item_id"]},
         )
+        earned = None
+        maximum = exercise["max_marks"]
         if response_mode != "typed":
             if exam is not None or not (
                 response_mode == "paper"
@@ -1055,6 +1064,10 @@ class LearningService:
                 raise Failure.INVALID_REQUEST.error()
             outcome, review = "unassessed", "needs_review"
         else:
+            if exercise["checker_version"] == BLANK_CHECKER and not valid_blanks(
+                answer, exercise["prompt"]
+            ):
+                raise Failure.INVALID_REQUEST.error()
             if exercise["checker_version"] in INDEXED_CHECKERS and not valid_indexed_response(
                 exercise["checker_version"],
                 answer,
@@ -1071,6 +1084,19 @@ class LearningService:
             )
             if exercise["question_type"] == "short_answer" and outcome == "incorrect":
                 outcome, review = "unassessed", "needs_review"
+            if maximum is not None and outcome in ("correct", "incorrect"):
+                earned = Decimal(maximum if outcome == "correct" else 0)
+                details = exercise["details"]
+                if outcome == "incorrect" and details.get("partial_credit"):
+                    earned = partial_marks(
+                        exercise["checker_version"],
+                        exercise["accepted_answer"],
+                        answer,
+                        maximum,
+                        details.get("part_marks"),
+                    )
+                    if earned:
+                        outcome = "partial"
         attempt_kind = (
             "exam"
             if exam is not None
@@ -1083,13 +1109,13 @@ class LearningService:
             """
             INSERT INTO learning_attempts (
                 id, household_id, child_id, exercise_id, item_version_id, request_key, response, response_mode,
-                attempt_kind, fresh, outcome, review_status, checker_version, submitted_at
+                attempt_kind, fresh, outcome, review_status, checker_version, submitted_at,earned_marks
             ) VALUES (
                 :id, :household, :child, :exercise, :version, :key, :answer, :mode,
-                :kind, :fresh, :outcome, :review, :checker, :submitted
+                :kind, :fresh, :outcome, :review, :checker, :submitted,:earned
             )
             RETURNING id, exercise_id, item_version_id, response, response_mode, checker_version,
-                      attempt_kind, fresh, outcome, review_status, submitted_at
+                      attempt_kind, fresh, outcome, review_status, submitted_at,earned_marks
             """,
             {
                 **params,
@@ -1103,6 +1129,7 @@ class LearningService:
                 "review": review,
                 "checker": exercise["checker_version"],
                 "submitted": exam_finalize_at or self.clock.now(),
+                "earned": earned,
             },
         )
         await ledger.execute(
@@ -1132,6 +1159,8 @@ class LearningService:
                            a.attempt_kind, a.fresh, a.submitted_at, e.dictation_round,
                            {EFFECTIVE_OUTCOME} AS outcome, COALESCE(revision.revision, 0) AS revision,
                            CASE WHEN revision.revision IS NULL THEN ai.outcome END AS ai_suggestion,
+                           CASE WHEN revision.revision IS NULL THEN ai.criteria END AS ai_criteria,
+                           {memory.effective_marks("pi.marks")} AS earned_marks,
                            CASE WHEN revision.revision IS NULL THEN a.review_status ELSE 'corrected' END AS review_status,
                            EXISTS (
                              SELECT 1 FROM practice_set_items i JOIN practice_exam_runs r ON r.set_id=i.set_id
@@ -1139,6 +1168,7 @@ class LearningService:
                            ) AS exam_locked
                     FROM learning_attempts a
                     JOIN learning_exercises e ON e.id = a.exercise_id
+                    LEFT JOIN practice_set_items pi ON pi.item_version_id=a.item_version_id
                     LEFT JOIN exercise_ai_assessments ai ON ai.attempt_id = a.id
                     {EFFECTIVE_REVISION}
                     WHERE a.household_id = :household AND a.child_id = :child
@@ -1200,6 +1230,8 @@ class LearningService:
                 text(f"""
                 WITH evidence AS (
                 SELECT a.*, e.dictation_round, {EFFECTIVE_OUTCOME} AS effective_outcome,
+                    {memory.effective_marks("task_group.marks")} AS effective_marks,
+                    task_group.marks AS max_marks,ai.criteria AS ai_criteria,
                     CASE WHEN revision.revision IS NULL THEN ai.outcome END AS ai_suggestion,
                     COALESCE(revision.revision,0) AS revision, revision.reason AS correction_reason,
                     v.version AS item_version,v.source_reference,v.subject,
@@ -1215,7 +1247,7 @@ class LearningService:
                 JOIN item_answer_keys ak ON ak.item_version_id=v.id
                 LEFT JOIN LATERAL (
                     SELECT p.id,p.title,p.questions->(pi.position-1)->>'format' AS question_type,
-                           pi.primary_skill_id
+                           pi.primary_skill_id,pi.marks
                     FROM practice_set_items pi JOIN practice_sets p ON p.id=pi.set_id
                     WHERE pi.item_version_id=v.id AND p.household_id=a.household_id AND p.child_id=a.child_id
                     LIMIT 1
@@ -1269,6 +1301,7 @@ class LearningService:
                 if explanation := item["details"].get("explanation"):
                     item["solution_steps"].append(explanation)
                 item["outcome"] = item["effective_outcome"]
+                item["earned_marks"] = item["effective_marks"]
                 if item["outcome"] == item["original_outcome"] and item["response_mode"] == "typed":
                     item["feedback"] = choice_feedback(item, item["outcome"])
                 if item["revision"]:
@@ -1289,8 +1322,9 @@ class LearningService:
                 """
                 SELECT a.id, a.child_id, a.exercise_id, a.item_version_id, a.response, a.response_mode,
                        a.checker_version, a.attempt_kind, a.fresh, a.outcome, a.review_status,
-                       a.submitted_at, e.dictation_round
+                       a.submitted_at, e.dictation_round,pi.marks AS maximum
                 FROM learning_attempts a JOIN learning_exercises e ON e.id = a.exercise_id
+                LEFT JOIN practice_set_items pi ON pi.item_version_id=a.item_version_id
                 WHERE a.household_id = :household AND a.id = :attempt
                 """,
                 params,
@@ -1298,24 +1332,48 @@ class LearningService:
             if attempt is None:
                 raise Failure.NOT_FOUND.error()
             await self.identity.scoped_child(connection, actor, attempt["child_id"], lock=True)
+            maximum = attempt["maximum"]
+            marks = Decimal(str(change.earned_marks)) if change.earned_marks is not None else None
+            if marks is not None and (
+                maximum is None or change.outcome != "partial" or not 0 < marks < maximum
+            ):
+                raise Failure.INVALID_REQUEST.error()
+            score = (
+                marks
+                if change.outcome == "partial"
+                else (
+                    maximum
+                    if change.outcome == "correct"
+                    else 0
+                    if change.outcome == "incorrect" and maximum is not None
+                    else None
+                )
+            )
             prior = await _first(
                 connection,
                 """
-                SELECT revision, outcome, reason, parent_id FROM assessment_revisions
+                SELECT revision, outcome, reason, parent_id,earned_marks FROM assessment_revisions
                 WHERE household_id = :household AND attempt_id = :attempt AND request_key = :key
                 """,
                 {**params, "key": key},
             )
             revision = change.expected_revision + 1
             if prior:
-                if (prior["revision"], prior["outcome"], prior["reason"], prior["parent_id"]) != (
+                if (
+                    prior["revision"],
+                    prior["outcome"],
+                    prior["reason"],
+                    prior["parent_id"],
+                    prior["earned_marks"],
+                ) != (
                     revision,
                     change.outcome,
                     change.reason,
                     actor.id,
+                    marks,
                 ):
                     raise Failure.REQUEST_CONFLICT.error()
-                return _attempt(attempt, revision, change.outcome)
+                return _attempt({**attempt, "earned_marks": score}, revision, change.outcome)
             latest = await connection.scalar(
                 text("""
                     SELECT COALESCE(max(revision), 0) FROM assessment_revisions
@@ -1328,8 +1386,8 @@ class LearningService:
             await connection.execute(
                 text("""
                     INSERT INTO assessment_revisions (
-                        attempt_id, revision, household_id, parent_id, request_key, outcome, reason, created_at
-                    ) VALUES (:attempt, :revision, :household, :parent, :key, :outcome, :reason, :created)
+                        attempt_id, revision, household_id, parent_id, request_key, outcome, reason, created_at,earned_marks
+                    ) VALUES (:attempt, :revision, :household, :parent, :key, :outcome, :reason, :created,:marks)
                 """),
                 {
                     **params,
@@ -1339,9 +1397,10 @@ class LearningService:
                     "outcome": change.outcome,
                     "reason": change.reason,
                     "created": self.clock.now(),
+                    "marks": marks,
                 },
             )
             await memory.refresh_cards(
                 connection, {"household": actor.household_id, "child": attempt["child_id"]}
             )
-            return _attempt(attempt, revision, change.outcome)
+            return _attempt({**attempt, "earned_marks": score}, revision, change.outcome)

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:ai_tutor/features/practice_sets/data/models/practice_set_models.dart';
 
@@ -17,6 +19,8 @@ enum AnswerFormat {
   ordering,
   @JsonValue('word_bank')
   wordBank,
+  @JsonValue('fill_blanks')
+  fillBlanks,
   classification,
   @JsonValue('long_answer')
   longAnswer;
@@ -89,7 +93,7 @@ abstract class ExamProgress with _$ExamProgress {
     required DateTime deadline,
     required int secondsLeft,
     required bool finished,
-    int? marks,
+    num? marks,
     int? maxMarks,
     @Default(0) int pendingMarks,
     @Default(1) int round,
@@ -143,12 +147,13 @@ abstract class PracticeQuestion with _$PracticeQuestion {
         AnswerFormat.ordering => 'ordering',
         AnswerFormat.matching => 'matching',
         AnswerFormat.wordBank => 'word_bank',
+        AnswerFormat.fillBlanks => 'fill_blank',
         AnswerFormat.classification => 'classification',
         AnswerFormat.longAnswer => 'long_answer',
       };
 
   int get answerSlots => switch (format) {
-    AnswerFormat.wordBank =>
+    AnswerFormat.wordBank || AnswerFormat.fillBlanks =>
       '____'.allMatches(prompt.split('\n\n').last).length,
     AnswerFormat.matching ||
     AnswerFormat.classification ||
@@ -159,11 +164,41 @@ abstract class PracticeQuestion with _$PracticeQuestion {
 
   bool completeAnswer(String answer) {
     if (answer.isEmpty) return false;
+    if (format == AnswerFormat.fillBlanks) {
+      final values = blankValues(answer);
+      return values.length == answerSlots &&
+          values.every((value) => value.trim().isNotEmpty);
+    }
     if (!format.isIndexed || format == AnswerFormat.multipleChoice) return true;
     final values = answer.split(',');
     return values.length == answerSlots &&
         values.every((value) => value.isNotEmpty);
   }
+}
+
+List<String> blankValues(String? value) {
+  if (value == null || value.isEmpty) return const [];
+  try {
+    final result = jsonDecode(value);
+    if (result is List && result.every((value) => value is String)) {
+      return List<String>.from(result);
+    }
+  } on FormatException {
+    return const [];
+  }
+  return const [];
+}
+
+@freezed
+abstract class RubricFeedback with _$RubricFeedback {
+  const factory RubricFeedback({
+    required String criterion,
+    required int marks,
+    required int maximum,
+    required String feedback,
+  }) = _RubricFeedback;
+  factory RubricFeedback.fromJson(Map<String, dynamic> json) =>
+      _$RubricFeedbackFromJson(json);
 }
 
 @freezed
@@ -175,6 +210,8 @@ abstract class PracticeResult with _$PracticeResult {
     required String attemptKind,
     String? response,
     AISuggestion? aiSuggestion,
+    List<RubricFeedback>? aiCriteria,
+    num? earnedMarks,
     ChoiceFeedback? feedback,
   }) = _PracticeResult;
   factory PracticeResult.fromJson(Map<String, dynamic> json) =>

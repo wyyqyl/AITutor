@@ -22,6 +22,7 @@ PracticeQuestion previewQuestion(
     'matching' => AnswerFormat.matching,
     'ordering' => AnswerFormat.ordering,
     'word_bank' => AnswerFormat.wordBank,
+    'fill_blank' when item.blankAnswers.isNotEmpty => AnswerFormat.fillBlanks,
     'classification' => AnswerFormat.classification,
     'long_answer' => AnswerFormat.longAnswer,
     _ => AnswerFormat.text,

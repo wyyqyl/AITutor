@@ -1365,8 +1365,28 @@ def test_open_answer_ai_suggestion_uses_configured_model_and_leaves_marks_to_the
     async def judge(route, request, **kwargs):
         assert route == model.route
         fields = json.loads(request["messages"][1]["content"])
-        assert set(fields) == {"question", "expected", "variants", "rubric", "response"}
+        assert set(fields) - {"rubric_marks"} == {
+            "question",
+            "expected",
+            "variants",
+            "rubric",
+            "response",
+        }
         seen.append(fields)
+        if fields.get("rubric_marks") == [1, 2]:
+            return json.dumps(
+                {
+                    "outcome": "partial",
+                    "criteria": [
+                        {"index": 1, "marks": 1, "feedback": "Names the signal."},
+                        {
+                            "index": 2,
+                            "marks": 0,
+                            "feedback": "Explain how it prevents an accident.",
+                        },
+                    ],
+                }
+            )
         return '{"outcome":"correct"}'
 
     monkeypatch.setattr("app.learning.assessment.complete", judge)
@@ -1393,7 +1413,14 @@ def test_open_answer_ai_suggestion_uses_configured_model_and_leaves_marks_to_the
                     prompt=prompt,
                     answer=answer,
                     **(
-                        {"rubric": ["Connects a signal with avoiding a hazard."]}
+                        {
+                            "rubric": [
+                                "Names the signal.",
+                                "Connects a signal with avoiding a hazard.",
+                            ],
+                            "marks": 3,
+                            "rubric_marks": [1, 2],
+                        }
                         if kind == "long_answer"
                         else {}
                     ),
@@ -1428,16 +1455,97 @@ def test_open_answer_ai_suggestion_uses_configured_model_and_leaves_marks_to_the
         (3, "It flashes to warn ships of rocks."),
     ]:
         result, url, headers = submit(position, answer)
-        assert result["ai_suggestion"] == "correct" and result["outcome"] == "unassessed"
+        suggestion = "partial" if position == 3 else "correct"
+        assert result["ai_suggestion"] == suggestion and result["outcome"] == "unassessed"
+        assert "earned_marks" not in result
+        if position == 3:
+            assert [item["marks"] for item in result["ai_criteria"]] == [1, 0]
         assert client.post(url, headers=headers, json={"response": answer}).json() == result
         revisited = client.post(
             play, headers=profile, json={"version": 1, "position": position}
         ).json()
-        assert revisited["exercise"]["answer"]["ai_suggestion"] == "correct"
-    assert len(seen) == 3 and seen[-1]["rubric"] == ["Connects a signal with avoiding a hazard."]
+        assert revisited["exercise"]["answer"]["ai_suggestion"] == suggestion
+    assert len(seen) == 3 and seen[-1]["rubric_marks"] == [1, 2]
     records = client.get(root + "/evidence", headers=parent).json()
-    assert sum(row.get("ai_suggestion") == "correct" for row in records) == 3
+    assert sum(row.get("ai_suggestion") == "correct" for row in records) == 2
     assert all(row["outcome"] == "unassessed" for row in records)
+    written = next(record for record in records if record.get("ai_suggestion") == "partial")
+    change = {
+        "expected_revision": 0,
+        "outcome": "partial",
+        "reason": "Award a mark for the signal.",
+    }
+    path = f"/api/v1/attempts/{written['id']}/corrections"
+    assert (
+        client.post(path, headers=key(parent), json={**change, "earned_marks": 4}).status_code
+        == 422
+    )
+    assert (
+        client.post(path, headers=key(parent), json={**change, "earned_marks": 1.5}).json()[
+            "earned_marks"
+        ]
+        == 1.5
+    )
+
+
+def test_multiblank_and_weighted_choice_award_partial_exam_marks(world):
+    client, provider, (uid, _) = world
+    parent = provider.credential(uid)
+    child, root, profile, *_ = enrolled_child(client, provider, parent, "Synthetic marking child")
+    response = client.post(
+        "/api/v1/tasks",
+        headers=key(parent),
+        json={
+            "title": "Vocabulary",
+            "kind": "practice",
+            "subject": "english",
+            "exam_minutes": 5,
+            "questions": [
+                {
+                    "format": "fill_blank",
+                    "prompt": "Grass is ____, and the sky is ____.",
+                    "blank_answers": [["green"], ["blue", "azure"]],
+                    "partial_credit": True,
+                    "marks": 3,
+                    "part_marks": [1, 2],
+                },
+                {
+                    "format": "multiple_choice",
+                    "prompt": "Which of these are fruits?",
+                    "choices": ["Pear", "Carrot", "Apple"],
+                    "correct_choices": [0, 2],
+                    "partial_credit": True,
+                    "marks": 3,
+                },
+            ],
+        },
+    )
+    assert response.status_code == 201, response.text
+    task = response.json()
+    assigned = client.post(
+        f"/api/v1/tasks/{task['id']}/assignments",
+        headers=parent,
+        json={"version": task["version"], "children": [child["id"]]},
+    ).json()[0]
+    paper = f"{root}/practice-sets/{assigned['practice_id']}"
+    for position, answer in [(1, '["pink","azure"]'), (2, "0")]:
+        question = client.post(paper + "/next", headers=profile, json={"version": 1}).json()
+        assert question["position"] == position
+        assert "azure" not in str(question)
+        result = client.post(
+            f"{root}/exercises/{question['exercise']['id']}/attempts",
+            headers=key(profile),
+            json={"response": answer},
+        )
+        assert result.status_code == 201, result.text
+        assert result.json()["outcome"] == "unassessed" and "earned_marks" not in result.json()
+    finished = client.post(
+        paper + "/exam", headers=profile, json={"version": 1, "round": 1, "action": "submit"}
+    ).json()
+    assert finished["exam"]["marks"] == 3.5
+    records = client.get(root + "/evidence", headers=parent).json()
+    assert sorted(record["earned_marks"] for record in records) == [1.5, 2]
+    assert all(record["outcome"] == "partial" for record in records)
 
 
 @pytest.mark.parametrize("counts", [{}, None])

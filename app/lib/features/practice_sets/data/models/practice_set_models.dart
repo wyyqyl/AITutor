@@ -48,11 +48,15 @@ abstract class PracticeQuestionDraft with _$PracticeQuestionDraft {
     @Default([]) List<int> correctChoices,
     @Default([]) List<String> targets,
     @Default([]) List<String> variants,
+    @Default([]) List<List<String>> blankAnswers,
     String? hint,
     String? explanation,
     @Default([]) List<String> rubric,
+    @Default([]) List<int> rubricMarks,
     String? passageId,
     @Default(1) int marks,
+    @Default(false) bool partialCredit,
+    @Default([]) List<int> partMarks,
     String? sourceQuote,
   }) = _PracticeQuestionDraft;
   factory PracticeQuestionDraft.fromJson(Map<String, dynamic> json) =>

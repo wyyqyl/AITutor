@@ -8,7 +8,7 @@ from app.focus.ledger import execute, row
 from app.identity.errors import Failure
 from app.learning.contracts import ExerciseView, ReviewItemView
 from app.learning.grading import complete_draft
-from app.learning.memory_store import EFFECTIVE_OUTCOME, EFFECTIVE_REVISION
+from app.learning.memory_store import EFFECTIVE_OUTCOME, EFFECTIVE_REVISION, effective_marks
 from app.learning.playback import question_at, saved_answer
 from app.practice_sets import contracts as dto
 from app.tasks.audio import ITEM_VOICES
@@ -161,7 +161,7 @@ async def exam_view(db, scope, practice, now, run, items):
         scores = await row(
             db,
             f"""
-            SELECT coalesce(sum(i.marks) FILTER (WHERE {EFFECTIVE_OUTCOME}='correct'),0) AS earned,
+            SELECT coalesce(sum({effective_marks("i.marks")}),0) AS earned,
                    coalesce(sum(i.marks) FILTER (WHERE {EFFECTIVE_OUTCOME}='unassessed'),0) AS pending
             FROM learning_attempts a
             JOIN learning_exercises e ON e.id=a.exercise_id
@@ -219,7 +219,9 @@ async def next_question(
                e.id AS exercise_id, e.hinted_at IS NOT NULL AS assisted,e.draft_response,
                a.id IS NOT NULL AS done, a.id IS NOT NULL AS submitted,
                a.response,a.response_mode,a.attempt_kind,{EFFECTIVE_OUTCOME} AS outcome,
+               {effective_marks("i.marks")} AS earned_marks,
                CASE WHEN revision.revision IS NULL THEN ai.outcome END AS ai_suggestion,
+               CASE WHEN revision.revision IS NULL THEN ai.criteria END AS ai_criteria,
                coalesce(speech.voices,'[]'::jsonb) AS voices
         FROM practice_set_items i JOIN item_versions v ON v.id=i.item_version_id
         JOIN practice_sets p ON p.id=i.set_id

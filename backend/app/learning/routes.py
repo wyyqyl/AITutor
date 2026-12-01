@@ -164,8 +164,9 @@ async def submit(
         args = (service.identity, model, actor, child_id, receipt.id)
         if receipt.attempt_kind == "exam":
             background.add_task(assess, *args)
-        else:
-            receipt.ai_suggestion = await assess(*args)
+        elif result := await assess(*args):
+            receipt.ai_suggestion = result[0]
+            receipt.ai_criteria = [dto.RubricFeedback.model_validate(value) for value in result[1]]
     return receipt
 
 

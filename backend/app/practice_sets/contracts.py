@@ -39,6 +39,7 @@ QuestionType = Literal[
 INDEXED_TYPES = frozenset(
     {"multiple_choice", "matching", "ordering", "classification", "word_bank"}
 )
+PARTIAL_TYPES = INDEXED_TYPES | {"fill_blank"}
 MAX_QUESTIONS = 50
 
 
@@ -94,14 +95,24 @@ class QuestionDraft(Input):
     )
     targets: list[Choice] = Field(default_factory=list, max_length=8)
     variants: list[Choice] = Field(default_factory=list, max_length=5)
+    blank_answers: list[Annotated[list[Choice], Field(min_length=1, max_length=5)]] = Field(
+        default_factory=list, max_length=4
+    )
     hint: (
         Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=250)]
         | None
     ) = None
     explanation: Answer | None = None
     rubric: list[Choice] = Field(default_factory=list, max_length=5)
+    rubric_marks: list[Annotated[StrictInt, Field(ge=1, le=10)]] = Field(
+        default_factory=list, max_length=5
+    )
     passage_id: Annotated[str, StringConstraints(max_length=32)] | None = None
     marks: Annotated[StrictInt, Field(ge=1, le=10)] = 1
+    partial_credit: bool = False
+    part_marks: list[Annotated[StrictInt, Field(ge=1, le=10)]] = Field(
+        default_factory=list, max_length=8
+    )
     source_quote: (
         Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=160)]
         | None
@@ -118,9 +129,21 @@ class QuestionDraft(Input):
             or self.correct_choice is not None
             and format not in ("single_choice", "true_false")
             or self.rubric
-            and format != "long_answer"
+            and format not in ("short_answer", "long_answer")
             or self.variants
             and format not in ("fill_blank", "short_answer", "error_correction")
+            or self.blank_answers
+            and format != "fill_blank"
+            or self.rubric_marks
+            and (len(self.rubric_marks) != len(self.rubric) or sum(self.rubric_marks) != self.marks)
+            or self.partial_credit
+            and format not in PARTIAL_TYPES
+            or self.part_marks
+            and (
+                not self.partial_credit
+                or sum(self.part_marks) != self.marks
+                or len(self.part_marks) != len(self.blank_answers or self.correct_choices)
+            )
         ):
             raise ValueError("Use the answer fields for the selected question type.")
         match format:
@@ -157,6 +180,15 @@ class QuestionDraft(Input):
                     and self.rubric
                     and not self.choices
                     and not self.calculation
+                )
+            case "fill_blank" if self.blank_answers:
+                valid = (
+                    self.prompt
+                    and not self.answer
+                    and not self.variants
+                    and not self.choices
+                    and not self.calculation
+                    and 2 <= len(self.blank_answers) == self.prompt.count("____")
                 )
             case _:
                 valid = (
@@ -222,7 +254,7 @@ class ExamProgress(BaseModel):
     deadline: datetime
     seconds_left: int
     finished: bool
-    marks: int | None = None
+    marks: float | None = None
     max_marks: int | None = None
     pending_marks: int = 0
     round: int = 1

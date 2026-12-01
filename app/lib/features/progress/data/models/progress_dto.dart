@@ -11,6 +11,7 @@ abstract class CorrectEvidence with _$CorrectEvidence {
     required int expectedRevision,
     required PracticeOutcome outcome,
     required String reason,
+    double? earnedMarks,
   }) = _CorrectEvidence;
   @override
   Map<String, dynamic> toJson();

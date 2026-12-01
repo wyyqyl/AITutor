@@ -13,11 +13,20 @@ from app.learning.evidence import ALGORITHM, SCHEDULER, replay
 EFFECTIVE_OUTCOME = "COALESCE(revision.outcome, a.outcome)"
 EFFECTIVE_REVISION = """
     LEFT JOIN LATERAL (
-        SELECT r.revision, r.outcome, r.reason FROM assessment_revisions r
+        SELECT r.revision, r.outcome, r.reason, r.earned_marks FROM assessment_revisions r
         WHERE r.household_id = a.household_id AND r.attempt_id = a.id
         ORDER BY r.revision DESC LIMIT 1
     ) revision ON true
 """
+
+
+def effective_marks(maximum):
+    return f"""CASE WHEN {maximum} IS NOT NULL THEN CASE WHEN revision.revision IS NULL
+        THEN COALESCE(a.earned_marks, CASE a.outcome WHEN 'correct' THEN {maximum} WHEN 'incorrect' THEN 0 END)
+        ELSE COALESCE(revision.earned_marks, CASE revision.outcome WHEN 'correct' THEN {maximum} WHEN 'incorrect' THEN 0 END)
+        END END"""
+
+
 LEARNING_DAY = "timezone('Asia/Hong_Kong', CAST(:now AS timestamptz))::date"
 
 
@@ -48,7 +57,7 @@ async def refresh_cards(connection: AsyncConnection, scope: dict[str, UUID]) -> 
         INSERT INTO review_logs (attempt_id, assessment_revision, household_id, reviewed_at, rating, algorithm)
         SELECT a.id, assessment.revision, a.household_id, a.submitted_at,
             CASE WHEN assessment.outcome = 'correct' THEN 3
-                 WHEN assessment.outcome = 'incorrect' THEN 1 END,
+                 WHEN assessment.outcome IN ('incorrect','partial') THEN 1 END,
             :algorithm
         FROM learning_attempts a
         JOIN recall_items i ON i.item_version_id = a.item_version_id

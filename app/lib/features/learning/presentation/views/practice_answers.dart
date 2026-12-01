@@ -446,6 +446,7 @@ class PracticeFeedback extends StatelessWidget {
     required this.question,
     required this.selection,
     this.savedOnly = false,
+    this.maxMarks,
     this.action,
   });
 
@@ -453,6 +454,7 @@ class PracticeFeedback extends StatelessWidget {
   final PracticeQuestion question;
   final String? selection;
   final bool savedOnly;
+  final int? maxMarks;
   final Widget? action;
 
   @override
@@ -498,12 +500,15 @@ class PracticeFeedback extends StatelessWidget {
     final labels = {
       for (final choice in question.choices) choice.id: choice.label,
     };
-    final correction = incorrect || partlyCorrect
+    final correction =
+        incorrect || partlyCorrect || grade?.outcome == PracticeOutcome.partial
         ? switch (question.format) {
             AnswerFormat.ordering when expected.isNotEmpty =>
               '${c.exerciseCorrectOrder}: ${expected.map((id) => labels[id] ?? id).join(' → ')}',
             AnswerFormat.wordBank when expected.isNotEmpty =>
               '${c.exerciseAnswer}: ${expected.indexed.map((item) => '${item.$1 + 1}. ${labels[item.$2]}').join(' · ')}',
+            AnswerFormat.fillBlanks when grade?.feedback != null =>
+              '${c.exerciseAnswer} · ${grade!.feedback!.correctResponse}',
             _ => null,
           }
         : null;
@@ -537,6 +542,20 @@ class PracticeFeedback extends StatelessWidget {
             ),
             if (correct && partCount != null)
               Text(c.practicePartsCorrect(partCount, total)),
+            if (grade?.earnedMarks case final earned? when maxMarks != null)
+              Text(c.exerciseEarnedMarks(earned.toDouble(), maxMarks!)),
+            for (final criterion
+                in grade?.aiCriteria ?? const <RubricFeedback>[])
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${criterion.criterion} · ${criterion.marks}/${criterion.maximum}',
+                    style: context.type.labelLarge,
+                  ),
+                  Text(criterion.feedback),
+                ],
+              ),
             if (correction != null) Text(correction),
             if (grade?.feedback?.explanation case final explanation?)
               Text(explanation),

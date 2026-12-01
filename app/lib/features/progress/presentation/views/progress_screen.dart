@@ -424,6 +424,7 @@ class _EvidenceDialogState extends ConsumerState<_EvidenceDialog> {
   final _form = GlobalKey<FormState>();
   final _assessmentField = GlobalKey();
   final _reason = TextEditingController();
+  final _marks = TextEditingController();
   late final _answer = TextEditingController(text: widget.entry.response);
   late PracticeOutcome _selected = widget.entry.outcome;
   bool _editing = false;
@@ -433,6 +434,7 @@ class _EvidenceDialogState extends ConsumerState<_EvidenceDialog> {
   @override
   void dispose() {
     _reason.dispose();
+    _marks.dispose();
     _answer.dispose();
     super.dispose();
   }
@@ -441,11 +443,26 @@ class _EvidenceDialogState extends ConsumerState<_EvidenceDialog> {
     if (!_form.currentState!.validate()) return;
     final saved = await ref
         .read(_provider.notifier)
-        .correct(widget.entry, _selected, _reason.text.trim());
+        .correct(
+          widget.entry,
+          _selected,
+          _reason.text.trim(),
+          earnedMarks: _selected == PracticeOutcome.partial
+              ? double.tryParse(_marks.text.trim().replaceAll(',', '.'))
+              : null,
+        );
     if (saved && mounted) Navigator.pop(context, true);
   }
 
   void _edit() {
+    final e = widget.entry;
+    if (e.earnedMarks != null && e.outcome == PracticeOutcome.partial) {
+      _marks.text = '${e.earnedMarks}';
+    } else if (e.aiSuggestion == AISuggestion.partial && e.aiCriteria != null) {
+      _selected = PracticeOutcome.partial;
+      _marks.text =
+          '${e.aiCriteria!.fold(0, (sum, criterion) => sum + criterion.marks)}';
+    }
     setState(() => _editing = true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final field = _assessmentField.currentContext;
@@ -462,6 +479,8 @@ class _EvidenceDialogState extends ConsumerState<_EvidenceDialog> {
       attemptKind: e.kind,
       response: e.response,
       aiSuggestion: e.aiSuggestion,
+      aiCriteria: e.aiCriteria,
+      earnedMarks: e.earnedMarks,
       feedback: e.feedback,
     );
     final reference = e.solution
@@ -515,6 +534,7 @@ class _EvidenceDialogState extends ConsumerState<_EvidenceDialog> {
               result: result,
               question: e.item,
               selection: e.response,
+              maxMarks: e.maxMarks,
             ),
             if (reference.isNotEmpty)
               Panel(
@@ -550,6 +570,27 @@ class _EvidenceDialogState extends ConsumerState<_EvidenceDialog> {
                 ],
                 onChanged: busy ? null : (v) => setState(() => _selected = v!),
               ),
+              if (_selected == PracticeOutcome.partial && e.maxMarks != null)
+                TextFormField(
+                  controller: _marks,
+                  enabled: !busy,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: InputDecoration(
+                    labelText: copy.exercisePartialMarks(e.maxMarks!),
+                  ),
+                  validator: (value) {
+                    final raw = value?.trim().replaceAll(',', '.') ?? '';
+                    final score = double.tryParse(raw);
+                    return score == null ||
+                            score <= 0 ||
+                            score >= e.maxMarks! ||
+                            !RegExp(r'^\d+(\.\d{1,2})?$').hasMatch(raw)
+                        ? copy.practiceCheckFields
+                        : null;
+                  },
+                ),
               TextFormField(
                 controller: _reason,
                 maxLength: 250,

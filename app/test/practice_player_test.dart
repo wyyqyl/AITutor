@@ -369,6 +369,30 @@ Future<void> _tap(WidgetTester tester, String label) async {
 }
 
 void main() {
+  testWidgets('fill in the blanks saves and submits each typed answer', (
+    tester,
+  ) async {
+    final session = await _open(
+      tester,
+      deck: PracticeDeck.assigned,
+      assignedQuestion: const PracticeQuestion(
+        id: 'blanks',
+        prompt: 'Grass is ____, and the sky is ____.',
+        format: AnswerFormat.fillBlanks,
+      ),
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Blank 1'),
+      'green',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Blank 2'),
+      'blue',
+    );
+    await _tap(tester, 'Submit');
+    expect(session.practice.sent, ['["green","blue"]']);
+  });
+
   testWidgets('autosaved unsubmitted answers restore when the player reopens', (
     tester,
   ) async {

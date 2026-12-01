@@ -1256,13 +1256,13 @@ Prefer static JSON fixtures and mocked provider responses for routine automated 
 
 - **Create exercises** offers Practice, Exam paper and Dictation and remembers the form settings on the device. Practice and exam papers offer the standard question catalogue, 1–50 questions, four difficulty levels and English, Traditional Chinese or Simplified Chinese. Balanced and custom counts use the selected formats. The AI option validates the proposed distribution before generating. Dictation detects Chinese or English from typed and scanned entries and rejects mixed lists. The parent can crop a dictation photo with four corner handles before it is sent. Questions store one of the five subjects directly.
 - LiteLLM receives the chosen formats, grade, language and objective. The prompt illustrates answer leaks and asks the model to verify the draft. The server validates every item and asks for bounded replacements for missing slots. A complete draft keeps the requested total and goes to parent review.
-- Objective formats use deterministic checking. Short text supports accepted variants. Fill in the blank has one blank, and Word bank supports up to four. Long answers use an example and criteria during parent assessment. Exam scores show submitted marks awaiting review.
+- Objective formats use deterministic checking. Fill in the blank and Word bank support up to four blanks, with accepted variants for typed blanks. Parents can enable partial credit for multi-part items and assign weights. Written answers can receive criterion-level AI suggestions and feedback, with final corrections recorded separately by parents. Exams show awarded marks and marks awaiting review.
 
 - Question number navigation is available in the editor and the numbered practice and exam players. The player autosaves edits and restores them on reopening. Timed papers include saved review flags, explicit submission with an unanswered-question summary, and separate retakes of the assigned version. The server blocks Tutor while a timed paper is active and grades complete saved drafts when it closes. A parent can edit choices and keys together. The parent drafting route sends original images and PDFs with the prompt. [Attachments](DEPLOYMENT.md#parent-reference-attachments)
 
 - The parent editor supports named sections, paper and section instructions, and separate printable question papers and answer keys. Timed papers can be answered as a whole paper or one question at a time. Printed dictation uses the answer key as the examiner’s script.
 
-The next design work includes reusable worksheet links, bilingual wording, weighted partial credit, scoped child generation and the advanced multimedia renderers. Curriculum mapping and semantic grading need their own validation evidence.
+The next design work includes reusable worksheet links, bilingual wording, scoped child generation and the advanced multimedia renderers. Curriculum mapping and live semantic grading quality need their own validation evidence.
 
 ## 18. Final recommendation
 

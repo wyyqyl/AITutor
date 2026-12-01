@@ -25,6 +25,9 @@ class QuestionFields extends StatelessWidget {
     final format = item.format;
     final dictation = format == 'dictation';
     final calculation = item.calculation;
+    final parts = item.blankAnswers.isNotEmpty
+        ? item.blankAnswers.length
+        : item.correctChoices.length;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 14,
@@ -48,13 +51,45 @@ class QuestionFields extends StatelessWidget {
                         final blanks = '____'.allMatches(text).length;
                         return text.replaceAll('____', '').trim().length < 4 ||
                                 text.length > 500 ||
-                                (format == 'fill_blank' && blanks != 1) ||
-                                (format == 'word_bank' &&
+                                ((format == 'fill_blank' ||
+                                        format == 'word_bank') &&
                                     (blanks < 1 || blanks > 4))
                             ? c.practiceCheckFields
                             : null;
                       },
                       onChanged: (value) {
+                        if (format == 'fill_blank') {
+                          final count = '____'
+                              .allMatches(value)
+                              .length
+                              .clamp(1, 4);
+                          final previous = item.blankAnswers.isEmpty
+                              ? [
+                                  [item.answer ?? '', ...item.variants],
+                                ]
+                              : item.blankAnswers;
+                          change(
+                            item.copyWith(
+                              prompt: value.trim(),
+                              answer: count == 1
+                                  ? previous.first.firstOrNull ?? ''
+                                  : null,
+                              variants: count == 1
+                                  ? previous.first.skip(1).toList()
+                                  : [],
+                              blankAnswers: count == 1
+                                  ? []
+                                  : List.generate(
+                                      count,
+                                      (i) => i < previous.length
+                                          ? previous[i]
+                                          : [''],
+                                    ),
+                              partMarks: count == parts ? item.partMarks : [],
+                            ),
+                          );
+                          return;
+                        }
                         if (format != 'word_bank') {
                           change(item.copyWith(prompt: value.trim()));
                           return;
@@ -108,7 +143,11 @@ class QuestionFields extends StatelessWidget {
         ),
         if (item.sourceQuote case final quote?)
           Text(c.practiceSourceQuote(quote), style: context.type.bodySmall),
-        if (paper || item.hint != null || item.explanation != null)
+        if (paper ||
+            parts > 1 ||
+            item.rubric.isNotEmpty ||
+            item.hint != null ||
+            item.explanation != null)
           _section(
             context,
             c.exerciseMarking,
@@ -116,7 +155,7 @@ class QuestionFields extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: 6,
               children: [
-                if (paper)
+                if (paper || parts > 1 || item.rubric.isNotEmpty)
                   Align(
                     alignment: AlignmentDirectional.centerStart,
                     child: SizedBox(
@@ -147,6 +186,36 @@ class QuestionFields extends StatelessWidget {
                     limit: 250,
                     optional: true,
                   ),
+                if (parts > 1 &&
+                    const {
+                      'multiple_choice',
+                      'matching',
+                      'classification',
+                      'ordering',
+                      'word_bank',
+                      'fill_blank',
+                    }.contains(format)) ...[
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(c.exercisePartialCredit),
+                    value: item.partialCredit,
+                    onChanged: busy
+                        ? null
+                        : (enabled) => change(
+                            item.copyWith(
+                              partialCredit: enabled,
+                              partMarks: enabled ? item.partMarks : [],
+                            ),
+                          ),
+                  ),
+                  if (item.partialCredit)
+                    _weights(
+                      context,
+                      parts,
+                      item.partMarks,
+                      (marks) => change(item.copyWith(partMarks: marks)),
+                    ),
+                ],
                 if (item.explanation case final explanation?)
                   _text(
                     context,
@@ -299,8 +368,86 @@ class QuestionFields extends StatelessWidget {
       'matching' || 'classification' => _mapping(context),
       'ordering' => _ordering(context),
       'word_bank' => _bank(context),
+      'fill_blank' when item.blankAnswers.isNotEmpty => _textBlanks(context),
       _ => _writtenAnswer(context),
     };
+  }
+
+  Widget _textBlanks(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: 10,
+    children: [
+      for (final (index, variants) in item.blankAnswers.indexed)
+        TextFormField(
+          key: ValueKey(index),
+          initialValue: variants.join(' | '),
+          enabled: !busy,
+          decoration: InputDecoration(
+            labelText: context.copy.exerciseBlank(index + 1),
+            helperText: context.copy.exerciseBlankVariants,
+          ),
+          validator: (value) {
+            final entries =
+                value?.split('|').map((entry) => entry.trim()).toList() ?? [];
+            return entries.isEmpty ||
+                    entries.length > 5 ||
+                    entries.any((entry) => entry.isEmpty || entry.length > 120)
+                ? context.copy.practiceCheckFields
+                : null;
+          },
+          onChanged: (value) {
+            final answers = [
+              ...item.blankAnswers,
+            ]..[index] = value.split('|').map((entry) => entry.trim()).toList();
+            change(item.copyWith(blankAnswers: answers));
+          },
+        ),
+    ],
+  );
+
+  Widget _weights(
+    BuildContext context,
+    int count,
+    List<int> values,
+    ValueChanged<List<int>> save,
+  ) {
+    final c = context.copy;
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (var i = 0; i < count; i++)
+          SizedBox(
+            width: 120,
+            child: TextFormField(
+              key: ValueKey((count, i)),
+              initialValue: i < values.length && values[i] > 0
+                  ? '${values[i]}'
+                  : '',
+              enabled: !busy,
+              keyboardType: TextInputType.number,
+              decoration: InputDecoration(
+                labelText: c.exercisePartWeight(i + 1),
+              ),
+              validator: (_) =>
+                  values.isNotEmpty &&
+                      (values.any((value) => value <= 0) ||
+                          values.fold(0, (sum, weight) => sum + weight) !=
+                              item.marks)
+                  ? c.practiceCheckFields
+                  : null,
+              onChanged: (value) {
+                final next = List.generate(
+                  count,
+                  (index) => index < values.length ? values[index] : 0,
+                );
+                next[i] = int.tryParse(value) ?? 0;
+                save(next.every((weight) => weight == 0) ? [] : next);
+              },
+            ),
+          ),
+      ],
+    );
   }
 
   Widget _writtenAnswer(BuildContext context) {
@@ -360,7 +507,7 @@ class QuestionFields extends StatelessWidget {
               ],
             ),
           ),
-        if (item.rubric.isNotEmpty)
+        if (long || item.format == 'short_answer')
           _section(
             context,
             c.exerciseRubricTitle,
@@ -369,12 +516,61 @@ class QuestionFields extends StatelessWidget {
               spacing: 5,
               children: [
                 for (final (i, criterion) in item.rubric.indexed)
-                  _text(context, c.exerciseCriterion(i + 1), criterion, (
-                    value,
-                  ) {
-                    final rubric = [...item.rubric]..[i] = value;
-                    change(item.copyWith(rubric: rubric));
-                  }, labeled: false),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _text(
+                          context,
+                          c.exerciseCriterion(i + 1),
+                          criterion,
+                          (value) {
+                            final rubric = [...item.rubric]..[i] = value;
+                            change(item.copyWith(rubric: rubric));
+                          },
+                          labeled: false,
+                        ),
+                      ),
+                      if (!long || item.rubric.length > 1)
+                        IconButton(
+                          tooltip: c.exerciseRemoveCriterion,
+                          onPressed: busy
+                              ? null
+                              : () {
+                                  final rubric = [...item.rubric]..removeAt(i);
+                                  change(
+                                    item.copyWith(
+                                      rubric: rubric,
+                                      rubricMarks: [],
+                                    ),
+                                  );
+                                },
+                          icon: const Icon(Icons.remove_circle_outline),
+                        ),
+                    ],
+                  ),
+                if (item.rubric.isNotEmpty)
+                  _weights(
+                    context,
+                    item.rubric.length,
+                    item.rubricMarks,
+                    (marks) => change(item.copyWith(rubricMarks: marks)),
+                  ),
+                if (item.rubric.length < 5)
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton.icon(
+                      label: Text(c.exerciseAddCriterion),
+                      icon: const Icon(Icons.add),
+                      onPressed: busy
+                          ? null
+                          : () => change(
+                              item.copyWith(
+                                rubric: [...item.rubric, ''],
+                                rubricMarks: [],
+                              ),
+                            ),
+                    ),
+                  ),
               ],
             ),
           ),

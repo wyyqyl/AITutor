@@ -67,9 +67,16 @@ List<List<PaperBlock>> exercisePaperBlocks(
               question.correctChoices
                   .map((i) => question.choices[i])
                   .join('  /  '),
-            _ => [?question.answer, ...question.variants].join('  /  '),
+            _ => [
+              ?question.answer,
+              ...question.variants,
+              for (final slot in question.blankAnswers) slot.join(' / '),
+            ].join('  /  '),
           }),
-          for (final criterion in question.rubric) body('• $criterion'),
+          for (final (index, criterion) in question.rubric.indexed)
+            body(
+              '• $criterion ${index < question.rubricMarks.length ? '[${points(question.rubricMarks[index])}]' : ''}',
+            ),
           if (question.explanation case final explanation?) body(explanation),
         ] else ...[
           if (question.format == 'dictation')

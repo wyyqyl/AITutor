@@ -61,8 +61,9 @@ class _Records implements ProgressRepository {
   Future<void> correctEvidence(
     EvidenceEntry entry,
     PracticeOutcome outcome,
-    String reason,
-  ) async {
+    String reason, {
+    double? earnedMarks,
+  }) async {
     expect(entry.revision, 0);
     expect(outcome, PracticeOutcome.correct);
     expect(reason, 'Checked the addition');

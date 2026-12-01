@@ -1,7 +1,10 @@
+import 'dart:convert';
+
 import 'package:ai_tutor/core/ui/design.dart';
 import 'package:ai_tutor/core/ui/question_labels.dart';
 import 'package:ai_tutor/core/ui/workspace_content.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_hooks/flutter_hooks.dart';
 
 import '../../data/models/practice_contract.dart';
 import 'practice_answers.dart';
@@ -45,7 +48,9 @@ class PracticeQuestionView extends StatelessWidget {
     final format = question.format;
     final structured = format == AnswerFormat.choice || format.isIndexed;
     final inlinePrompt =
-        format == AnswerFormat.wordBank && responseStatus == null;
+        (format == AnswerFormat.wordBank ||
+            format == AnswerFormat.fillBlanks) &&
+        responseStatus == null;
     final prompt = Semantics(
       header: true,
       child: Text(question.prompt, style: context.type.titleLarge),
@@ -64,6 +69,14 @@ class PracticeQuestionView extends StatelessWidget {
           prompt,
         if (responseStatus case final status?)
           status
+        else if (format == AnswerFormat.fillBlanks)
+          _InlineTextBlanks(
+            key: ValueKey(question.id),
+            question: question,
+            controller: controller,
+            onChanged: onText,
+            onSubmitted: onSubmitted,
+          )
         else if (structured)
           PracticeChoiceAnswer(
             key: ValueKey(question.id),
@@ -85,6 +98,72 @@ class PracticeQuestionView extends StatelessWidget {
           )
         else if (question.unit case final unit? when unit.isNotEmpty)
           Text(unit, style: context.type.bodySmall),
+      ],
+    );
+  }
+}
+
+class _InlineTextBlanks extends HookWidget {
+  const _InlineTextBlanks({
+    super.key,
+    required this.question,
+    required this.controller,
+    this.onChanged,
+    this.onSubmitted,
+  });
+
+  final PracticeQuestion question;
+  final TextEditingController? controller;
+  final ValueChanged<String>? onChanged, onSubmitted;
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.copy;
+    final prompt = question.prompt.split('\n\n');
+    final segments = prompt.last.split('____');
+    final state = useMemoized(() {
+      final saved = blankValues(controller?.text);
+      return List.generate(
+        segments.length - 1,
+        (i) => i < saved.length ? saved[i] : '',
+      );
+    }, [controller]);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 8,
+      children: [
+        if (prompt.length > 1)
+          Text(prompt.take(prompt.length - 1).join('\n\n')),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            for (final (i, segment) in segments.indexed) ...[
+              if (segment.trim().isNotEmpty)
+                Text(segment.trim(), style: context.type.titleMedium),
+              if (i < state.length)
+                SizedBox(
+                  width: 128,
+                  child: TextFormField(
+                    initialValue: state[i],
+                    readOnly: onChanged == null,
+                    maxLength: 120,
+                    decoration: InputDecoration(
+                      labelText: copy.exerciseBlank(i + 1),
+                      counterText: '',
+                    ),
+                    onChanged: (value) {
+                      state[i] = value;
+                      onChanged?.call(jsonEncode(state));
+                    },
+                    onFieldSubmitted: (_) =>
+                        onSubmitted?.call(jsonEncode(state)),
+                  ),
+                ),
+            ],
+          ],
+        ),
       ],
     );
   }

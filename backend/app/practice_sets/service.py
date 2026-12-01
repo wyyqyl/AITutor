@@ -4,6 +4,7 @@ from uuid import uuid5
 
 from app.focus.ledger import execute
 from app.identity.errors import Failure
+from app.learning.grading import BLANK_CHECKER
 from app.learning.service import LearningService
 from app.practice_sets import contracts as dto
 from app.practice_sets import player, rules
@@ -51,6 +52,9 @@ async def _publish_item(db, saved, question, position, passage=None, *, shuffle=
     if question.calculation:
         prompt, answer, answer_format = rules.calculation_result(question.calculation)
         kind, choices, checker = "number", [], f"math:{answer_format}:1"
+    elif question.blank_answers:
+        kind, choices, checker = "short_text", [], BLANK_CHECKER
+        prompt, answer = question.prompt, json.dumps(question.blank_answers, ensure_ascii=False)
     elif question.format in dto.INDEXED_TYPES:
         prompt, answer = question.prompt, rules.index_key(question)
         kind, choices, checker = (
@@ -118,7 +122,14 @@ async def _publish_item(db, saved, question, position, passage=None, *, shuffle=
         details=json.dumps(
             {
                 name: value
-                for name in ("variants", "explanation", "rubric")
+                for name in (
+                    "variants",
+                    "explanation",
+                    "rubric",
+                    "rubric_marks",
+                    "partial_credit",
+                    "part_marks",
+                )
                 if (value := getattr(question, name))
             }
         ),
