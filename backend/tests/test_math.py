@@ -126,7 +126,9 @@ def test_scoped_math_practice_records_and_post_attempt_steps(world):
     next_item = client.get(path, headers=auth).json()
     assert next_item["completed"] == 1 and next_item["item"]["id"] != item["id"]
     assert (
-        client.get(f"/api/v1/children/{child}/progress/activity", headers=parent).json()["subjects"][0]["correct"]
+        client.get(f"/api/v1/children/{child}/progress/activity", headers=parent).json()[
+            "subjects"
+        ][0]["correct"]
         == 0
     )
     assert client.delete(f"/api/v1/devices/{device}", headers=key(parent)).status_code == 204

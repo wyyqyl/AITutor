@@ -48,6 +48,8 @@ docker compose up -d
 
 Open [AI Tutor](http://localhost:8780/). Compose initializes the database and serves the files from `app/build/web`. You can start the API before building the website. Run subsequent Compose commands from `backend/`. `docker compose stop` keeps PostgreSQL and materials in their named volumes. [Account and task walkthrough](IDENTITY_DEMO.md)
 
+For VS Code Chrome debugging, start the local backend, select **Chrome** as the Flutter device, and start a new debug session. Flutter 3.38 or later reads `app/web_dev_config.yaml` and forwards `/api/v1/` to port `8781`. If `AITUTOR_API_PORT` in `backend/.env` uses a different port, set the proxy target to that port and restart the debug session. Keep `localhost` in the Firebase authorized domains for Google sign-in. [Flutter development proxy](https://docs.flutter.dev/platform-integration/web/web-dev-config-file)
+
 When AI drafting is configured, the API and worker load LiteLLM. Keep the worker running to process queued exercise drafts. Use `docker compose ps` to check startup or add `--wait` to the startup command.
 
 The default backend image build fetches the two pinned OCR models, verifies their SHA-256 checksums and caches them in the Docker image. The worker processes uploads locally. Set `AITUTOR_ENABLE_OCR=false` in `backend/.env` to build without printed OCR. Text-layer PDF extraction and manual transcription remain available. [RapidOCR model attribution](https://rapidai.github.io/RapidOCRDocs/latest/en/model_licenses/)

@@ -27,6 +27,8 @@ AI Tutor is a self-hosted family learning app. It uses one Flutter client for we
 
 ## Local verification
 
+- VS Code Chrome debug sessions proxy `/api/v1/` to the local backend on port `8781`. Verified API readiness and the expected unauthenticated response from parent sign-in through a fresh Chrome debug server. Firebase authorizes `localhost`.
+
 The owner confirmed provider eligibility and guardian authorization for this local Tutor installation. Development checks use synthetic questions and injected providers. [Provider decision](adr/0002-provider-eligibility.md)
 
 - A fresh disposable PostgreSQL install at `20261201_38` contained zero skills. Upgrading a separate disposable database from `20261201_37` preserved an existing published exercise without tags.

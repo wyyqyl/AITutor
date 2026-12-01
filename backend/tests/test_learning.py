@@ -131,7 +131,10 @@ def test_scope_and_append_only_corrections(world):
     original = submit(client, exercise, key(auth), "I read near the window.").json()
     assert original["response"] == "I read near the window."
     assert client.get(f"/api/v1/children/{child}/attempts", headers=sibling_auth).status_code == 404
-    assert client.get(f"/api/v1/children/{child}/progress/activity", headers=outsider).status_code == 404
+    assert (
+        client.get(f"/api/v1/children/{child}/progress/activity", headers=outsider).status_code
+        == 404
+    )
     assert (
         client.post(
             f"/api/v1/children/{sibling}/exercises/{state['id']}/hint", headers=key(sibling_auth)
