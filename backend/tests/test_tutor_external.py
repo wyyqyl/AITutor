@@ -8,6 +8,7 @@ from app.tutor.external import (
     MAX_RESPONSE_BYTES,
     EvaluationError,
     EvaluationRoute,
+    complete,
     evaluate_addition,
 )
 
@@ -20,6 +21,49 @@ def teaching_content(*, hint="Trade ten ones for one ten.", addends=(17, 28)):
             "addends": addends,
         }
     )
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_litellm_message_logs_include_text_only_when_enabled(monkeypatch, caplog, enabled):
+    monkeypatch.delenv("LITELLM_LOG_MESSAGES", raising=False)
+    if enabled:
+        monkeypatch.setenv("LITELLM_LOG_MESSAGES", "true")
+    caplog.set_level("INFO", logger="uvicorn.error.litellm_messages")
+    route = EvaluationRoute("https://gateway.example/v1", "route", "synthetic-gateway-key")
+    request = {
+        "messages": [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "Synthetic request with synthetic-gateway-key"},
+                    {
+                        "type": "image_url",
+                        "image_url": {"url": "data:image/png;base64,YXR0YWNobWVudA=="},
+                    },
+                ],
+            },
+        ],
+    }
+
+    def reply(_):
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {"role": "assistant", "content": "Synthetic reply"},
+                    }
+                ]
+            },
+        )
+
+    result = asyncio.run(complete(route, request, transport=httpx.MockTransport(reply)))
+    assert result == "Synthetic reply"
+    assert ("Synthetic request" in caplog.text) == enabled
+    assert ("Synthetic reply" in caplog.text) == enabled
+    assert "synthetic-gateway-key" not in caplog.text
+    assert "YXR0YWNobWVudA==" not in caplog.text
 
 
 @pytest.mark.parametrize(

@@ -9,7 +9,7 @@ from dataclasses import replace
 from datetime import timedelta
 from functools import partial
 from io import BytesIO
-from uuid import UUID, uuid4
+from uuid import uuid4
 from wave import open as wave_open
 from xml.etree.ElementTree import fromstring
 
@@ -33,7 +33,6 @@ from app.settings import Settings
 from app.speech import VOICES, AzureSpeech
 from app.tasks.audio import run_one as prepare_audio
 from app.tutor.external import EvaluationError, EvaluationRoute, complete
-from app.tutor.homework import record_grant, record_review
 
 
 def test_first_verified_signup_claims_the_only_admin():
@@ -1221,7 +1220,7 @@ def test_dictation_reads_original_files_and_merges_only_valid_words(world, monke
     assert len(sent) == 1 and client.get("/api/v1/tasks", headers=parent).json() == []
 
 
-def test_open_answer_ai_suggestion_needs_a_scoped_grant_and_leaves_marks_to_the_parent(
+def test_open_answer_ai_suggestion_uses_configured_model_and_leaves_marks_to_the_parent(
     world, monkeypatch
 ):
     client, identity, (uid, _) = world
@@ -1231,7 +1230,6 @@ def test_open_answer_ai_suggestion_needs_a_scoped_grant_and_leaves_marks_to_the_
         EvaluationRoute("https://provider.example.invalid/v1", "openai/test-model", "fake-key")
     )
     client.app.state.exercise_assessment_model = model
-    engine = client.app.state.identity_service.engine
     seen = []
 
     async def judge(route, request, **kwargs):
@@ -1294,21 +1292,8 @@ def test_open_answer_ai_suggestion_needs_a_scoped_grant_and_leaves_marks_to_the_
         assert result.status_code == 201, result.text
         return result.json(), url, headers
 
-    async def approve(consent=False):
-        now = identity.clock.now()
-        async with engine.begin() as db:
-            if consent:
-                await record_grant(db, model, UUID(child["id"]), "Synthetic guardian grant", now)
-            else:
-                await record_review(
-                    db, model, "Synthetic route review", now, now + timedelta(days=1)
-                )
-
-    client.portal.call(approve)
-    result, _, _ = submit(1, "It covers your skull in a crash.")
-    assert result["outcome"] == "unassessed" and "ai_suggestion" not in result and not seen
-    client.portal.call(approve, True)
     for position, answer in [
+        (1, "It covers your skull in a crash."),
         (2, "So you do not fly forward."),
         (3, "It flashes to warn ships of rocks."),
     ]:
@@ -1319,9 +1304,9 @@ def test_open_answer_ai_suggestion_needs_a_scoped_grant_and_leaves_marks_to_the_
             play, headers=profile, json={"version": 1, "position": position}
         ).json()
         assert revisited["exercise"]["answer"]["ai_suggestion"] == "correct"
-    assert len(seen) == 2 and seen[-1]["rubric"] == ["Connects a signal with avoiding a hazard."]
+    assert len(seen) == 3 and seen[-1]["rubric"] == ["Connects a signal with avoiding a hazard."]
     records = client.get(root + "/evidence", headers=parent).json()
-    assert sum(row.get("ai_suggestion") == "correct" for row in records) == 2
+    assert sum(row.get("ai_suggestion") == "correct" for row in records) == 3
     assert all(row["outcome"] == "unassessed" for row in records)
 
 
@@ -1637,15 +1622,6 @@ def test_indexed_exercises_and_written_marking_keep_private_keys(world, monkeypa
 
     monkeypatch.setattr("app.learning.assessment.complete", judge)
 
-    async def approve():
-        now = identity.clock.now()
-        async with client.app.state.identity_service.engine.begin() as db:
-            await record_review(
-                db, model, "Synthetic exam route review", now, now + timedelta(days=1)
-            )
-            await record_grant(db, model, UUID(child["id"]), "Synthetic exam guardian grant", now)
-
-    client.portal.call(approve)
     position = {"version": 1, "position": len(questions)}
     written_question = client.post(play, headers=profile, json=position).json()
     assert written_question["item"]["answer_format"] == "long_answer"

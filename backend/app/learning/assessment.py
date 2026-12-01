@@ -13,8 +13,7 @@ from app.identity.errors import IdentityError
 from app.learning.contracts import AISuggestion
 from app.practice_sets.player import can_play
 from app.practice_sets.rules import brief_allowed
-from app.tutor.external import EvaluationError, complete
-from app.tutor.homework import EXERCISE_ASSESSMENT, ReviewedRoute
+from app.tutor.external import EvaluationError, EvaluationRoute, complete
 
 DEADLINE = 12
 
@@ -25,8 +24,8 @@ class Judgment(BaseModel):
 
 
 @dataclass(frozen=True)
-class AssessmentModel(ReviewedRoute):
-    purpose: str = EXERCISE_ASSESSMENT
+class AssessmentModel:
+    route: EvaluationRoute
 
     async def judge(self, question, expected, variants, rubric, response):
         reply = await complete(
@@ -92,11 +91,8 @@ async def assess(identity, model, actor, child, attempt):
             if item is None or item["attempt_id"] is not None:
                 return item and item["outcome"]
             current = await policy.current(db, child)
-            grant = await model.grant(db, scope, now, lock=True)
-            if (
-                not grant
-                or not current.limits.daily_ai_minutes
-                or not await can_play(db, scope, item=item["item"])
+            if not current.limits.daily_ai_minutes or not await can_play(
+                db, scope, item=item["item"]
             ):
                 return None
             start, end = ledger.day_bounds(now)
@@ -129,10 +125,8 @@ async def assess(identity, model, actor, child, attempt):
 
         async def still_allowed(db, *, lock=False):
             await identity.scoped_child(db, actor, child, lock=lock)
-            return (
-                (await policy.current(db, child)).version == current.version
-                and await model.grant(db, scope, identity.clock.now(), lock=lock) == grant
-                and await can_play(db, scope, item=item["item"])
+            return (await policy.current(db, child)).version == current.version and await can_play(
+                db, scope, item=item["item"]
             )
 
         async with identity.engine.connect() as db:

@@ -26,6 +26,7 @@ AI Tutor is a self-hosted family learning app. It uses one Flutter client for we
 
 ## Local verification
 
+- Written-answer AI suggestions use the configured LiteLLM route. The provider-review and child-grant checks and their management commands were removed. Local LiteLLM message logging is enabled in Compose for the API and worker. Eighteen gateway tests and three written-assessment and exam checks passed with synthetic data. [Logging setup](DEPLOYMENT.md#litellm-message-logs)
 - The offline provider and safety checks run from the synthetic fixtures. All 12 passed after the documentation cleanup, and the remaining local Markdown links and section targets resolved.
 - English dictation Learn uses equal-width cards on tablet and desktop and a word list that scales with the window height. The widget checks covered two window heights, drawer toggling and word jumps. Dart analysis and Chrome hot reload passed, and localhost serves the verified web bundle.
 - Dictation Learn and Practice now return directly to the mode tabs. Learn supports character selection in the word card and a word list on tablet and desktop. Timed Practice repeats each word and counts down the writing window. The wide workspace navigation drawer can be hidden or shown from the app bar. Ten targeted Flutter widget tests, four backend dictation checks, Dart analysis, Ruff, OpenAPI verification and a Chrome hot reload passed. The disposable PostgreSQL test applied revision `1` and then upgraded to revision `2`.

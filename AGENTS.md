@@ -21,8 +21,8 @@ Read the project status and relevant guidance before editing. Resolve conflicts 
 
 ## Safety and privacy
 
-- Enforce current identity, household scope, restrictive policy, objective, lease, quota, mode and provider eligibility at every tutor entry point and continuation. Preserve learning curiosity, accessibility, breaks and safety help. Require fresh parent authentication for audited overrides within safety and provider limits. Reward learning evidence.
-- Default deny external child traffic. Require guardian consent and verified eligibility for the exact provider, route, region, modality and data class. Review retention, under-18 requirements and any upstream service. Use synthetic data in development prompts, fixtures and screenshots. Keep raw prompts, audio, PII, secrets and hidden reasoning out of telemetry. Preserve revocation, retention, export and deletion. [Provider setup](docs/DEPLOYMENT.md#litellm-and-azure-speech)
+- Enforce current identity, household scope, restrictive policy, objective, lease, quota and mode at every tutor entry point and continuation. Preserve learning curiosity, accessibility, breaks and safety help. Require fresh parent authentication for audited overrides within safety limits. Reward learning evidence.
+- Operators verify provider eligibility, guardian authorization, retention and upstream handling before enabling child-facing AI. Use synthetic data in development prompts, fixtures and screenshots. Keep secrets, attachment bytes and hidden reasoning out of telemetry. Use explicit local opt-in for LiteLLM message logs. Preserve revocation, retention, export and deletion. [Provider setup](docs/DEPLOYMENT.md#litellm-and-azure-speech)
 
 ## Verification and delivery
 

@@ -1,28 +1,19 @@
 """Text homework provider with a narrow teaching response."""
 
-import argparse
-import asyncio
 import hmac
 import json
 import re
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, time
 from fractions import Fraction
 from typing import Literal
 from unicodedata import normalize
-from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import text
 
-from app.database import migration_head, open_engine, schema_ready
-from app.focus.ledger import execute, row
 from app.practice_sets.contracts import QuestionDraft
 from app.practice_sets.rules import validate_question
-from app.settings import Settings
 from app.tutor.external import EvaluationRoute, complete
-
-EXERCISE_ASSESSMENT = "exercise-assessment-text"
 
 
 class HomeworkReply(BaseModel):
@@ -74,41 +65,6 @@ def checked_reply(content: str, answer: str | None) -> HomeworkReply:
             if value == expected:
                 raise ValueError("Tutor reply revealed a verified answer.")
     return reply
-
-
-@dataclass(frozen=True)
-class ReviewedRoute:
-    route: EvaluationRoute
-    purpose: str
-
-    @property
-    def fingerprint(self) -> str:
-        payload = json.dumps([self.purpose, self.route.completion_endpoint, self.route.model_id])
-        return hmac.digest(self.route.api_key.encode(), payload.encode(), "sha256").hex()
-
-    async def review(self, db, now, *, lock=False):
-        return await db.scalar(
-            text(
-                "SELECT id FROM homework_provider_review WHERE purpose=:purpose AND fingerprint=:fingerprint "
-                "AND reviewed_at<=:now AND expires_at>:now" + (" FOR SHARE" if lock else "")
-            ),
-            {"purpose": self.purpose, "fingerprint": self.fingerprint, "now": now},
-        )
-
-    async def grant(self, db, scope, now, *, lock=False):
-        return await db.scalar(
-            text(f"""
-                SELECT g.id FROM homework_provider_grants g
-                JOIN homework_provider_review r ON r.id=g.review_id
-                JOIN children s ON (s.household_id,s.id)=(g.household_id,g.child_id)
-                WHERE g.household_id=:household AND g.child_id=:child AND s.enabled
-                  AND s.access_version=g.access_version AND s.grade BETWEEN 1 AND 6
-                  AND r.purpose=:purpose AND r.fingerprint=:fingerprint
-                  AND r.reviewed_at<=:now AND r.expires_at>:now
-                {"FOR SHARE OF g,r" if lock else ""}
-            """),
-            {**scope, "purpose": self.purpose, "fingerprint": self.fingerprint, "now": now},
-        )
 
 
 @dataclass(frozen=True)
@@ -221,108 +177,3 @@ def configured_homework() -> HomeworkModel | None:
         return HomeworkModel(EvaluationRoute.from_environment())
     except ValueError:
         return None
-
-
-async def record_review(db, model, evidence, now, expires) -> None:
-    if not 1 <= len(evidence.strip()) <= 200 or now >= expires:
-        raise ValueError("Use a verified eligibility reference and a future expiration.")
-    await execute(db, "LOCK TABLE homework_provider_review IN SHARE ROW EXCLUSIVE MODE")
-    await execute(
-        db, "DELETE FROM homework_provider_review WHERE purpose=:purpose", purpose=model.purpose
-    )
-    await execute(
-        db,
-        """
-        INSERT INTO homework_provider_review(purpose,id,fingerprint,evidence,reviewed_at,expires_at)
-        VALUES (:purpose,:id,:fingerprint,:evidence,:now,:expires)
-    """,
-        id=uuid4(),
-        purpose=model.purpose,
-        fingerprint=model.fingerprint,
-        evidence=evidence.strip(),
-        now=now,
-        expires=expires,
-    )
-
-
-async def record_grant(db, model, child, evidence, now) -> None:
-    if not 1 <= len(evidence.strip()) <= 200:
-        raise ValueError("Use an exact-route guardian consent reference.")
-    profile = await row(
-        db,
-        "SELECT household_id,access_version FROM children WHERE id=:id AND enabled FOR UPDATE",
-        id=child,
-    )
-    review = await model.review(db, now, lock=True)
-    if profile is None or review is None:
-        raise ValueError("Register a current provider review and child consent first.")
-    await execute(
-        db,
-        """
-        INSERT INTO homework_provider_grants (id,child_id,household_id,review_id,access_version,evidence)
-        VALUES (:id,:child,:household_id,:review,:access_version,:evidence)
-        ON CONFLICT (child_id,review_id) DO UPDATE SET id=EXCLUDED.id,
-            access_version=EXCLUDED.access_version,evidence=EXCLUDED.evidence
-    """,
-        **profile,
-        id=uuid4(),
-        child=child,
-        review=review,
-        evidence=evidence.strip(),
-    )
-
-
-async def configure(args) -> str:
-    engine = open_engine(Settings.from_environment())
-    now = datetime.now(UTC)
-    try:
-        if not await schema_ready(engine, migration_head()):
-            raise ValueError("Apply the database migration before managing provider access.")
-        async with engine.begin() as db:
-            if args.command == "revoke":
-                await execute(
-                    db,
-                    "DELETE FROM homework_provider_grants g USING homework_provider_review r "
-                    "WHERE g.review_id=r.id AND g.child_id=:id AND r.purpose=:purpose",
-                    id=args.child,
-                    purpose=args.scope,
-                )
-                return "Consent revoked for the selected provider use."
-            if args.command == "disable":
-                await execute(
-                    db,
-                    "DELETE FROM homework_provider_review WHERE purpose=:purpose",
-                    purpose=args.scope,
-                )
-                return "External traffic disabled for the selected provider use."
-            model = ReviewedRoute(EvaluationRoute.from_environment(), args.scope)
-            if args.command == "review":
-                expires = datetime.combine(args.expires, time.min, UTC)
-                await record_review(db, model, args.reference, now, expires)
-                return "Provider review recorded."
-            await record_grant(db, model, args.child, args.reference, now)
-            return "Guardian consent recorded."
-    finally:
-        await engine.dispose()
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--scope", choices=(EXERCISE_ASSESSMENT,), default=EXERCISE_ASSESSMENT)
-    commands = parser.add_subparsers(dest="command", required=True)
-    review = commands.add_parser("review")
-    review.add_argument("--reference", required=True)
-    review.add_argument("--expires", type=date.fromisoformat, required=True)
-    grant = commands.add_parser("grant")
-    grant.add_argument("child", type=UUID)
-    grant.add_argument("--reference", required=True)
-    commands.add_parser("revoke").add_argument("child", type=UUID)
-    commands.add_parser("disable")
-    try:
-        print(asyncio.run(configure(parser.parse_args()), loop_factory=asyncio.SelectorEventLoop))
-    except ValueError as error:
-        raise SystemExit(str(error)) from None
-
-
-if __name__ == "__main__":
-    main()

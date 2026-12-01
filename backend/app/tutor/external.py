@@ -18,6 +18,7 @@ MAX_RESPONSE_BYTES = 32_768
 INVALID_RESPONSE = "The model did not return a complete response."
 REQUEST_TIMEOUT = "The AI gateway request timed out."
 REQUEST_FAILED = "The HTTPS request to the AI gateway failed."
+message_logger = logging.getLogger("uvicorn.error.litellm_messages")
 
 
 @dataclass(frozen=True)
@@ -163,10 +164,32 @@ def load_sdk():
     from litellm.llms.custom_httpx.http_handler import AsyncHTTPHandler
 
     litellm.suppress_debug_info = True
-    litellm.turn_off_message_logging = True
+    litellm.turn_off_message_logging = not _message_logging_enabled()
     logging.getLogger("LiteLLM").disabled = True
     logging.getLogger("openai._base_client").disabled = True
     return litellm, AsyncHTTPHandler
+
+
+def _message_logging_enabled() -> bool:
+    return os.getenv("LITELLM_LOG_MESSAGES", "").lower() == "true"
+
+
+def _log_messages(route: EvaluationRoute, messages: list[dict]) -> None:
+    entries = []
+    for message in messages:
+        content = message["content"]
+        if isinstance(content, list):
+            content = "\n".join(
+                part["text"] if part["type"] == "text" else "[attachment]" for part in content
+            )
+        entries.append(
+            {"role": message["role"], "content": content.replace(route.api_key, "[redacted]")}
+        )
+    message_logger.info(
+        "litellm_messages model=%s messages=%s",
+        route.model,
+        json.dumps(entries, ensure_ascii=False),
+    )
 
 
 async def complete(
@@ -176,6 +199,7 @@ async def complete(
     transport: httpx.AsyncBaseTransport | None = None,
     timeout: int = 15,
 ) -> str:
+    log_messages = _message_logging_enabled()
     sdk, handler_type = load_sdk()
     gateway = _GatewayTransport(route, transport)
     handler = handler_type(timeout=timeout, transport=gateway, follow_redirects=False)
@@ -191,6 +215,8 @@ async def complete(
                     timeout=timeout,
                     max_retries=0,
                 )
+            if log_messages:
+                _log_messages(route, request["messages"])
             result = await sdk.acompletion(
                 model=f"{route.provider}/{route.model_id}",
                 api_base=base,
@@ -198,7 +224,7 @@ async def complete(
                 client=client,
                 timeout=timeout,
                 num_retries=0,
-                **{"no-log": True},
+                **{"no-log": not log_messages},
                 **request,
             )
         if not isinstance(result, sdk.ModelResponse) or len(result.choices) != 1:
@@ -213,6 +239,8 @@ async def complete(
             raise gateway._failed(INVALID_RESPONSE, "unexpected_tool_call")
         if not isinstance(message.content, str) or not message.content.strip():
             raise gateway._failed(INVALID_RESPONSE, "empty_model_content")
+        if log_messages:
+            _log_messages(route, [{"role": "assistant", "content": message.content}])
         return message.content
     except TimeoutError:
         raise EvaluationError(

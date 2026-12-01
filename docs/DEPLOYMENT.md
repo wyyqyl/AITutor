@@ -130,7 +130,7 @@ gpg --decrypt "$JOURNAL/deletions.tar.gpg" |
   '
 ```
 
-Use the backend image for the snapshot's schema revision. The replay clears homework provider authorizations that may have been withdrawn since the snapshot. Verify representative records and files and confirm deleted children are absent. Start the isolated API and worker on a separate local API port and record the snapshot age and time to readiness. Re-register the required authorization before resuming external child homework help.
+Use the backend image for the snapshot's schema revision. Verify representative records and files and confirm deleted children are absent. Start the isolated API and worker on a separate local API port and record the snapshot age and time to readiness.
 
 Set `AITUTOR_PRIVACY_MAINTENANCE=true` in `backend/.env` after reviewing the expiry policy for that installation. The worker uses each child’s temporary capture and tutor history limits. Approved library items and learning evidence follow the child’s deletion lifecycle.
 
@@ -168,16 +168,13 @@ Set `AZURE_TTS_REGION` and `AZURE_TTS_KEY` in `backend/.env`, then restart Compo
 
 Parent exercise generation and dictation word recognition use the LiteLLM route above. The gateway and model must accept inline images and PDFs. Upload reference material without personal details. The app sends original images and PDFs and the contents of plain-text references. Dictation combines the returned words with typed words on the server.
 
-### Reviewed written-answer assessment
+### Written-answer assessment
 
-A route review is the approval record for sending child data through a specific gateway, model and use. Written-answer assessment checks this record and the child's guardian authorization before sending an answer. Use the Compose project that owns the database. After verifying eligibility for the exact account, regions, child age band and written-response data class, record the evidence, a UTC expiration date and the guardian's authorization for each child UUID.
+Written answers eligible for an AI suggestion use the configured LiteLLM route. The operator verifies the provider's eligibility and guardian authorization before enabling the route for children's work. In exams, suggestions are generated after the submit response and become visible on reload or in parent Progress once the result is available.
 
-```sh
-docker compose exec api python -m app.tutor.homework --scope exercise-assessment-text review --reference ASSESSMENT_REVIEW --expires YYYY-MM-DD
-docker compose exec api python -m app.tutor.homework --scope exercise-assessment-text grant CHILD_UUID --reference GUARDIAN_CONSENT_RECORD
-```
+### LiteLLM message logs
 
-Use `revoke CHILD_UUID` or `disable` with the relevant `--scope` to withdraw access. Changing the gateway endpoint, model or key requires a new review. For exam questions, recommendations are generated after the submit response and become visible on reload or in parent Progress once the result is available.
+Set `LITELLM_LOG_MESSAGES=true` in `backend/.env` and run `docker compose up -d` from `backend/`. Then run `docker compose logs -f api worker` and look for `litellm_messages`. These entries contain prompt and reply text in local Docker logs, including any personal details typed into messages. Use `LITELLM_LOG_MESSAGES=false` and recreate the services to stop recording new messages. Existing entries follow Docker's log retention.
 
 ### Child Tutor AI
 
