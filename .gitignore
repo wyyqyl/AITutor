@@ -9,3 +9,4 @@ firebase-admin.json
 **/.ruff_cache/
 /artifacts/
 **/private-materials/
+.DS_Store
