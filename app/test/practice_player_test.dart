@@ -25,6 +25,9 @@ class _PracticeRepository implements LearningRepository, ProgressRepository {
   PracticeQuestion? assignedQuestion;
   PracticeResult? assignedResult;
   bool timed = true;
+  bool examFinished = false;
+  int examRound = 1;
+  final examFlags = <int>[];
   final receipts = <String, PracticeResult>{};
   Completer<void>? checking;
   int? dictationRound;
@@ -64,18 +67,23 @@ class _PracticeRepository implements LearningRepository, ProgressRepository {
     }
     final done = sent.isNotEmpty;
     return PracticeExercise(
-      id: done ? null : 'timed',
+      id: examFinished ? null : 'timed',
+      position: examFinished ? null : 1,
       completed: done ? 1 : 0,
       total: 1,
+      submitted: done,
       assisted: false,
       dictationRound: null,
       exam: ExamProgress(
         deadline: DateTime.utc(2026, 11, 24),
-        secondsLeft: done ? 0 : 300,
-        finished: done,
-        marks: done ? 1 : null,
+        secondsLeft: examFinished ? 0 : 300,
+        finished: examFinished,
+        marks: examFinished ? (done ? 1 : 0) : null,
+        round: examRound,
+        flagged: examFlags.toList(),
+        answered: [if (done) 1],
       ),
-      question: done
+      question: examFinished
           ? null
           : assignedQuestion ??
                 const PracticeQuestion(
@@ -86,6 +94,31 @@ class _PracticeRepository implements LearningRepository, ProgressRepository {
                   hasSolution: false,
                 ),
     );
+  }
+
+  @override
+  Future<PracticeExercise> updateExam(
+    String child,
+    AssignedSet assignment,
+    ExamAction action,
+    int round, {
+    int? position,
+  }) async {
+    expect(round, examRound);
+    switch (action) {
+      case ExamAction.submit:
+        examFinished = true;
+      case ExamAction.retake:
+        examFinished = false;
+        examRound++;
+        sent.clear();
+        examFlags.clear();
+      case ExamAction.flag:
+        examFlags.add(position!);
+      case ExamAction.unflag:
+        examFlags.remove(position);
+    }
+    return openAssigned(child, assignment, position: position);
   }
 
   @override
@@ -547,14 +580,27 @@ void main() {
       expect(find.textContaining('Time left '), findsOneWidget);
       expect(find.text('Pause'), findsNothing);
       expect(find.text('Hint'), findsNothing);
-      await tester.enterText(find.byType(TextField), '64');
+      await _tap(tester, 'Submit exam');
+      expect(find.text('Unanswered questions: 1'), findsOneWidget);
+      await _tap(tester, 'Cancel');
+      await tester.tap(find.byTooltip('Flag for review'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Remove flag'), findsOneWidget);
+      await tester.enterText(find.byType(TextField).last, '64');
       await _tap(tester, 'Submit');
       expect(find.text('Answer saved'), findsOneWidget);
       expect(find.text('Correct'), findsNothing);
       expect(find.text('Show answer'), findsNothing);
-      await _tap(tester, 'Finish');
+      await _tap(tester, 'Submit exam');
+      expect(find.textContaining('Unanswered questions:'), findsNothing);
+      await tester.tap(find.widgetWithText(FilledButton, 'Submit exam'));
+      await tester.pumpAndSettle();
       expect(find.text('Score 1 of 1'), findsOneWidget);
       expect(find.textContaining('Time left '), findsNothing);
+      await _tap(tester, 'Retake exam');
+      await tester.tap(find.widgetWithText(FilledButton, 'Retake exam'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Time left '), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

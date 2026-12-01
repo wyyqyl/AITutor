@@ -782,8 +782,28 @@ def test_mixed_exam_uses_typed_questions_private_keys_and_weighted_marks(world):
         json={"version": draft["version"], "children": [child["id"]]},
     )
     assert assigned.status_code == 200, assigned.text
-    play = f"{root}/practice-sets/{assigned.json()[0]['practice_id']}/next"
+    paper = f"{root}/practice-sets/{assigned.json()[0]['practice_id']}"
+    play = paper + "/next"
+    tutor = root + "/tutor/lessons"
+    homework = {"mode": "homework", "subject": "math", "question": "27 + 16 = ?"}
+    chat = client.post(tutor, headers=key(profile), json=homework).json()
+    turn = f"{tutor}/{chat['focus']['session_id']}/turns"
     first = client.post(play, headers=profile, json={"version": 1}).json()
+    for route, body in (
+        (tutor, homework),
+        (turn, {"command": "ask", "text": "Can you help?", "expected_version": chat["version"]}),
+    ):
+        denied = client.post(route, headers=key(profile), json=body)
+        assert denied.status_code == 409 and denied.json()["code"] == "EXAM_TUTOR_UNAVAILABLE"
+    assert (
+        client.post(
+            other_root + "/tutor/lessons", headers=key(other_child), json=homework
+        ).status_code
+        == 200
+    )
+    flag = {"version": 1, "round": 1, "action": "flag", "position": 3}
+    assert client.post(paper + "/exam", headers=profile, json=flag).json()["exam"]["flagged"] == [3]
+    assert client.post(play, headers=profile, json={"version": 1}).json()["exam"]["flagged"] == [3]
     assert first["item"]["answer_format"] == "dictation"
     assert set(first["item"]["voices"]) == {"en", "uk"} and "shelter" not in str(first)
     exercise = first["exercise"]["id"]
@@ -824,11 +844,39 @@ def test_mixed_exam_uses_typed_questions_private_keys_and_weighted_marks(world):
             assert revisit["exercise"]["answer"]["outcome"] == "unassessed"
             assert revisit["completed"] == 1
             assert client.get(current + "/solution", headers=profile).status_code == 404
-    final = client.post(play, headers=profile, json={"version": 1}).json()
+    assert not client.post(play, headers=profile, json={"version": 1}).json()["exam"]["finished"]
+    submit = {"version": 1, "round": 1, "action": "submit"}
+    final = client.post(paper + "/exam", headers=profile, json=submit).json()
     assert final["exam"]["finished"] and final["exam"]["marks"] == 6
     assert final["completed"] == 3
     review = client.post(play, headers=profile, json={"version": 1, "position": 2}).json()
     assert review["exercise"]["answer"]["outcome"] == "correct" and review["item"]["has_solution"]
+    old_exercise = f"{root}/exercises/{review['exercise']['id']}"
+    assert (
+        client.post(
+            turn,
+            headers=key(profile),
+            json={"command": "example", "expected_version": chat["version"]},
+        ).status_code
+        == 200
+    )
+    retake = {**submit, "action": "retake"}
+    restarted = client.post(paper + "/exam", headers=profile, json=retake).json()
+    assert restarted["exam"]["round"] == 2 and not restarted["exam"]["flagged"]
+    assert not restarted["completed"] and restarted["exercise"]["id"] != first["exercise"]["id"]
+    assert client.post(paper + "/exam", headers=profile, json=retake).json() == restarted
+    assert client.get(old_exercise + "/solution", headers=profile).status_code == 404
+    assert client.post(paper + "/exam", headers=profile, json=submit).status_code == 409
+    final = client.post(paper + "/exam", headers=profile, json={**submit, "round": 2}).json()
+    assert final["exam"]["finished"] and final["exam"]["marks"] == 0
+    assert len(client.get(root + "/attempts", headers=profile).json()) == 3
+    assert (
+        client.post(paper + "/exam", headers=profile, json={**retake, "round": 2}).status_code
+        == 200
+    )
+    provider.clock.instant += timedelta(minutes=6)
+    assert client.post(tutor, headers=key(profile), json=homework).status_code == 200
+    assert client.post(play, headers=profile, json={"version": 1}).json()["exam"]["finished"]
 
 
 def reference_pdf():
@@ -1708,7 +1756,11 @@ def test_indexed_exercises_and_written_marking_keep_private_keys(world, monkeypa
         if format == "classification":
             active = client.post(play, headers=profile, json={"version": 1, "position": 4}).json()
             assert "feedback" not in active["exercise"]["answer"]
-    final = client.post(play, headers=profile, json={"version": 1}).json()["exam"]
+    final = client.post(
+        play.removesuffix("/next") + "/exam",
+        headers=profile,
+        json={"version": 1, "round": 1, "action": "submit"},
+    ).json()["exam"]
     assert final["finished"] and final["marks"] == 5 and final["pending_marks"] == 3
     classification = client.post(play, headers=profile, json={"version": 1, "position": 4}).json()
     assert classification["exercise"]["answer"]["feedback"]["correct_response"] == "t0,t1,t0"

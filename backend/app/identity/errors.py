@@ -31,6 +31,10 @@ class Failure(Enum):
     ATTEMPT_CLOSED = (409, "An answer has already been recorded for this exercise.")
     EXAM_TIME_ENDED = (409, "Time for this paper has ended.")
     EXAM_IN_PROGRESS = (409, "Finish the active paper before opening another lesson.")
+    EXAM_TUTOR_UNAVAILABLE = (
+        409,
+        "Tutor is available after you submit the timed paper or time runs out.",
+    )
     DICTATION_AUDIO_REQUIRED = (
         409,
         "Prepare pronunciation for every word before assigning this list.",

@@ -13,7 +13,9 @@ class PracticeSets:
     def __init__(self, identity):
         self.identity = identity
 
-    async def next(self, actor, child, practice, version, position=None) -> dto.AssignedPractice:
+    async def next(
+        self, actor, child, practice, version, position=None, *, action=None
+    ) -> dto.AssignedPractice:
         if actor.role != "child":
             raise Failure.CHILD_REQUIRED.error()
         scope = {"household": actor.household_id, "child": child}
@@ -26,6 +28,7 @@ class PracticeSets:
                 version,
                 self.identity.clock.now(),
                 position,
+                action=action,
             )
 
 

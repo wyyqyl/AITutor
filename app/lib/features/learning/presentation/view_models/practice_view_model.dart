@@ -91,7 +91,11 @@ class PracticeViewModel extends _$PracticeViewModel {
     AssignedSet? assignment,
   }) => const PracticeViewState();
 
-  Future<void> next(String language, {int? position}) async {
+  Future<void> next(
+    String language, {
+    int? position,
+    ExamAction? action,
+  }) async {
     if (state.busy) return;
     final before = state;
     if (before.exercise?.id case final id?
@@ -109,6 +113,13 @@ class PracticeViewModel extends _$PracticeViewModel {
     try {
       final exercise = await _request(
         (repo) => switch (assignment) {
+          final assigned? when action != null => repo.updateExam(
+            child,
+            assigned,
+            action,
+            before.exercise!.exam!.round,
+            position: position,
+          ),
           final assigned? => repo.openAssigned(
             child,
             assigned,
@@ -167,12 +178,18 @@ class PracticeViewModel extends _$PracticeViewModel {
       (result) {
         _drafts.remove(exercise);
         final current = state.exercise!;
+        final exam = current.exam;
         state = state.copyWith(
           result: result,
           pendingAnswer: null,
           exercise: current.copyWith(
             submitted: true,
             completed: (current.completed + 1).clamp(0, current.total),
+            exam: exam == null
+                ? null
+                : exam.copyWith(
+                    answered: {...exam.answered, ?current.position}.toList(),
+                  ),
           ),
         );
       },

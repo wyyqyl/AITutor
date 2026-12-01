@@ -17,7 +17,7 @@ AI Tutor is a self-hosted family learning app. It uses one Flutter client for we
 
 ## Tutor and repository cleanup
 
-- Tutor accepts questions and follow-ups with links, email addresses or wording that previously triggered a fixed support response. The backend still validates model replies and the Tutor session. Timed papers can run alongside Tutor, with their deadlines and private answer keys enforced by the exam endpoints.
+- Tutor accepts questions and follow-ups with links, email addresses or wording that previously triggered a fixed support response. While a child has an active timed paper, the server blocks Tutor requests for that child and suppresses pending replies. Tutor is available after submission or expiry.
 - The old Homework page, standalone Practice tab and retired worksheet screens were removed. Parent Tutor history and the current attachment flow use the active app routes.
 - Release 1 starts at Alembic revision `1` with five subjects, an empty question library, and an empty household skill catalogue. Parents can edit AI-suggested skills in the exercise editor, and Accuracy groups independent answers by primary skill. [Deployment](DEPLOYMENT.md#start-with-a-fresh-database)
 - `backend/data/exercise_draft_prompt.txt` supplies the instructions for practice sets and timed papers. Exercise draft requests require a subject, grade and at least one question type with a count. The shipped JSON catalogues were removed.
@@ -26,6 +26,7 @@ AI Tutor is a self-hosted family learning app. It uses one Flutter client for we
 
 ## Local verification
 
+- Timed papers support explicit submission with an unanswered-question summary, saved review flags, and separate retakes of the same assigned version. Targeted checks covered blocked Tutor requests, sibling access, submission, deadline expiry, retakes and answer-key protection on disposable PostgreSQL.
 - Seven targeted Flutter tests and three backend tests covered automatic dictation language, mixed typed and scanned entries, and retrying the same crop. Backend tests used a disposable database and mock gateway. Dart analysis, Ruff, Chrome hot restart and the local web bundle check passed.
 - Create exercises remembers form settings on the device. Dictation photo import uses a four-corner crop and sends the selected area to the scan endpoint. Four targeted Flutter tests checked restoration, crop cancellation, removal of pixels outside the selection and the existing dictation import flows. Dart analysis and Chrome hot restart passed, and localhost serves the verified web bundle.
 - English dictation photo import asks LiteLLM to join wrapped lines in passages and return one sentence per entry within the existing length limit. Three targeted validation and import tests passed with synthetic references and a mock gateway.

@@ -42,6 +42,8 @@ enum PracticeDeck {
 
 typedef AssignedSet = ({String id, int version});
 
+enum ExamAction { submit, retake, flag, unflag }
+
 enum PracticeVoice { cmn, yue, en, uk }
 
 enum PracticeResponseMode {
@@ -84,6 +86,9 @@ abstract class ExamProgress with _$ExamProgress {
     int? marks,
     int? maxMarks,
     @Default(0) int pendingMarks,
+    @Default(1) int round,
+    @Default([]) List<int> flagged,
+    @Default([]) List<int> answered,
   }) = _ExamProgress;
   factory ExamProgress.fromJson(Map<String, dynamic> json) =>
       _$ExamProgressFromJson(json);

@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/models/practice_contract.dart';
 import '../view_models/practice_view_model.dart';
+import 'exam_controls.dart';
 import 'practice_answers.dart';
 import 'practice_audio.dart';
 import 'practice_layout.dart';
@@ -138,6 +139,12 @@ class PracticePlayer extends HookConsumerWidget {
       );
     }
 
+    Future<void> examAction(ExamAction action) async {
+      if (await confirmExamAction(context, data, action) && context.mounted) {
+        await model.next(language, action: action);
+      }
+    }
+
     final closed =
         data.submitted || result != null || view.attemptClosed || reviewing;
     final primary = question == null
@@ -145,7 +152,9 @@ class PracticePlayer extends HookConsumerWidget {
         : reviewing
         ? c.exerciseViewResults
         : closed
-        ? (finished ? c.finish : c.practiceNext)
+        ? (finished
+              ? (inExam ? c.exerciseReviewAnswers : c.finish)
+              : c.practiceNext)
         : view.busy && view.pendingAnswer != null
         ? c.practiceChecking
         : c.exerciseSubmit;
@@ -154,7 +163,7 @@ class PracticePlayer extends HookConsumerWidget {
         : question == null
         ? onFinish
         : closed
-        ? () => model.next(language)
+        ? () => model.next(language, position: inExam && finished ? 1 : null)
         : canSubmit
         ? submit
         : null;
@@ -195,13 +204,79 @@ class PracticePlayer extends HookConsumerWidget {
               ),
               if (exam.pendingMarks > 0)
                 Text(c.exercisePendingMarks(exam.pendingMarks)),
-            ] else
-              _ExamCountdown(
-                secondsLeft: exam.secondsLeft,
-                busy: view.busy,
-                onExpiry: () => model.next(language),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton.icon(
+                  onPressed: view.busy
+                      ? null
+                      : () => examAction(ExamAction.retake),
+                  icon: const Icon(Icons.replay),
+                  label: Text(c.timedPaperRetake),
+                ),
               ),
-          ?navigation,
+            ] else
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                children: [
+                  _ExamCountdown(
+                    secondsLeft: exam.secondsLeft,
+                    busy: view.busy,
+                    onExpiry: () => model.next(language),
+                  ),
+                  TextButton(
+                    onPressed: view.busy
+                        ? null
+                        : () => examAction(ExamAction.submit),
+                    child: Text(c.timedPaperSubmit),
+                  ),
+                ],
+              ),
+          if (exam == null)
+            ?navigation
+          else
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 4,
+              children: [
+                ?navigation,
+                IconButton(
+                  tooltip: c.timedPaperNavigator,
+                  icon: const Icon(Icons.format_list_numbered),
+                  onPressed: view.busy
+                      ? null
+                      : () async {
+                          final target = await pickExamQuestion(context, data);
+                          if (context.mounted &&
+                              target != null &&
+                              target != number) {
+                            await model.next(language, position: target);
+                          }
+                        },
+                ),
+                if (inExam && number != null)
+                  IconButton(
+                    tooltip: exam.flagged.contains(number)
+                        ? c.timedPaperUnflag
+                        : c.timedPaperFlag,
+                    icon: Icon(
+                      exam.flagged.contains(number)
+                          ? Icons.flag
+                          : Icons.outlined_flag,
+                    ),
+                    onPressed: view.busy
+                        ? null
+                        : () => model.next(
+                            language,
+                            position: number,
+                            action: exam.flagged.contains(number)
+                                ? ExamAction.unflag
+                                : ExamAction.flag,
+                          ),
+                  ),
+              ],
+            ),
           if (question == null) ...[
             if (!reviewing)
               PracticePrompt(
@@ -211,7 +286,7 @@ class PracticePlayer extends HookConsumerWidget {
                     ? c.practiceNoQuestions
                     : c.lessonFinished,
               ),
-            if (data.completed > 0)
+            if (data.completed > 0 || reviewing)
               Align(
                 alignment: AlignmentDirectional.centerStart,
                 child: TextButton(

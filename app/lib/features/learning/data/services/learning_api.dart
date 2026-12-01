@@ -20,6 +20,13 @@ abstract class LearningApi {
     @Body() PracticeVersion version,
   );
 
+  @POST('children/{child}/practice-sets/{practice}/exam')
+  Future<AssignedPracticeDto> exam(
+    @Path() String child,
+    @Path() String practice,
+    @Body() ExamCommand command,
+  );
+
   @POST('children/{child}/reviews/open')
   Future<List<ReviewPracticeDto>> openReviews(
     @Path() String child,

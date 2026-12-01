@@ -37,18 +37,23 @@ async def can_play(db, scope, *, practice=None, item=None, version=None) -> bool
     )
 
 
-async def exam_for_item(db, scope, item):
+async def exam_for_item(db, scope, item, round=None):
     return await row(
         db,
         """
         SELECT s.id,r.deadline,r.finished_at FROM practice_sets s
         JOIN practice_set_items i ON i.set_id=s.id
-        LEFT JOIN practice_exam_runs r ON r.set_id=s.id
+        LEFT JOIN LATERAL (
+          SELECT deadline,finished_at FROM practice_exam_runs
+          WHERE set_id=s.id AND (CAST(:round AS integer) IS NULL OR round=:round)
+          ORDER BY round DESC LIMIT 1
+        ) r ON true
         WHERE i.item_version_id=:item AND s.household_id=:household AND s.child_id=:child
           AND s.exam_minutes IS NOT NULL
     """,
         **scope,
         item=item,
+        round=round,
     )
 
 
@@ -73,66 +78,103 @@ async def active_exam(db, scope, now):
     )
 
 
-async def finish_exam_if_answered(db, scope, exam, now):
-    await execute(
-        db,
-        """
-        UPDATE practice_exam_runs r SET finished_at=least(r.deadline,:now)
-        WHERE r.set_id=:id AND r.finished_at IS NULL AND NOT EXISTS (
-            SELECT 1 FROM practice_set_items i WHERE i.set_id=r.set_id
-              AND NOT EXISTS (
-                  SELECT 1 FROM learning_attempts a WHERE a.item_version_id=i.item_version_id
-                    AND a.household_id=:household AND a.child_id=:child AND a.attempt_kind='exam'
-              )
-        )
-    """,
-        **scope,
-        id=exam["id"],
-        now=now,
-    )
-
-
-async def exam_view(db, scope, practice, minutes, now, completed, total):
+async def exam_run(db, scope, practice, minutes, now, action):
     if (active := await active_exam(db, scope, now)) is not None and active != practice:
         raise Failure.EXAM_IN_PROGRESS.error()
-    await execute(
+    run = await row(
         db,
         """
-        INSERT INTO practice_exam_runs(set_id,started_at,deadline) VALUES (:set,:now,:deadline)
-        ON CONFLICT (set_id) DO NOTHING
-    """,
+        SELECT round,deadline,finished_at,flagged FROM practice_exam_runs
+        WHERE set_id=:set ORDER BY round DESC LIMIT 1
+        """,
         set=practice,
-        now=now,
-        deadline=now + timedelta(minutes=minutes),
     )
-    run = await row(
-        db, "SELECT deadline,finished_at FROM practice_exam_runs WHERE set_id=:set", set=practice
-    )
-    finished = completed == total or not exam_running(run, now)
-    marks, pending = None, 0
-    if finished:
+    if action and (run is None or run["round"] != action.round):
+        if run and action.action == "retake" and run["round"] == action.round + 1:
+            return dict(run)
+        raise Failure.VERSION_CONFLICT.error()
+    if run is None or (action and action.action == "retake"):
+        if exam_running(run, now):
+            raise Failure.EXAM_IN_PROGRESS.error()
+        round = run["round"] + 1 if run else 1
         await execute(
             db,
-            """
-            UPDATE practice_exam_runs SET finished_at=least(deadline,:now)
-            WHERE set_id=:set AND finished_at IS NULL
-        """,
+            """UPDATE practice_exam_runs SET finished_at=deadline
+               WHERE set_id=:set AND finished_at IS NULL AND deadline<=:now""",
             set=practice,
             now=now,
         )
+        run = await row(
+            db,
+            """INSERT INTO practice_exam_runs(set_id,round,started_at,deadline)
+               VALUES (:set,:round,:now,:deadline) RETURNING round,deadline,finished_at,flagged""",
+            set=practice,
+            round=round,
+            now=now,
+            deadline=now + timedelta(minutes=minutes),
+        )
+        if round > 1:
+            await execute(
+                db,
+                "UPDATE task_assignments SET completed_at=NULL WHERE practice_id=:set",
+                set=practice,
+            )
+        await execute(
+            db,
+            """UPDATE tutor_turns SET status='suppressed',owner=NULL,lease_until=NULL
+               WHERE child_id=:child AND status='pending'""",
+            **scope,
+        )
+        return dict(run)
+    run = dict(run)
+    if action and action.action in {"flag", "unflag"} and exam_running(run, now):
+        flags = set(run["flagged"])
+        if action.action == "flag":
+            flags.add(action.position)
+        else:
+            flags.discard(action.position)
+        run["flagged"] = sorted(flags)
+        await execute(
+            db,
+            "UPDATE practice_exam_runs SET flagged=:flags WHERE set_id=:set AND round=:round",
+            set=practice,
+            round=run["round"],
+            flags=run["flagged"],
+        )
+    if run["finished_at"] is None and (
+        now >= run["deadline"] or (action and action.action == "submit")
+    ):
+        run["finished_at"] = min(now, run["deadline"])
+        await execute(
+            db,
+            """UPDATE practice_exam_runs SET finished_at=:finished
+               WHERE set_id=:set AND round=:round""",
+            set=practice,
+            round=run["round"],
+            finished=run["finished_at"],
+        )
+    return run
+
+
+async def exam_view(db, scope, practice, now, run, items):
+    finished = not exam_running(run, now)
+    marks, pending = None, 0
+    if finished:
         scores = await row(
             db,
             f"""
             SELECT coalesce(sum(i.marks) FILTER (WHERE {EFFECTIVE_OUTCOME}='correct'),0) AS earned,
                    coalesce(sum(i.marks) FILTER (WHERE {EFFECTIVE_OUTCOME}='unassessed'),0) AS pending
             FROM learning_attempts a
+            JOIN learning_exercises e ON e.id=a.exercise_id
             JOIN practice_set_items i ON i.item_version_id=a.item_version_id
             {EFFECTIVE_REVISION}
             WHERE i.set_id=:set AND a.household_id=:household AND a.child_id=:child
-              AND a.attempt_kind='exam'
+              AND a.attempt_kind='exam' AND e.exam_round=:round
         """,
             **scope,
             set=practice,
+            round=run["round"],
         )
         marks, pending = scores["earned"], scores["pending"]
     return dto.ExamProgress(
@@ -141,6 +183,9 @@ async def exam_view(db, scope, practice, minutes, now, completed, total):
         finished=finished,
         marks=marks,
         pending_marks=pending,
+        round=run["round"],
+        flagged=run["flagged"],
+        answered=[i for i, item in enumerate(items, 1) if item["done"]],
         max_marks=await db.scalar(
             text("SELECT coalesce(sum(marks),0) FROM practice_set_items WHERE set_id=:set"),
             {"set": practice},
@@ -148,9 +193,18 @@ async def exam_view(db, scope, practice, minutes, now, completed, total):
     )
 
 
-async def next_question(db, scope, practice, version, now, position=None) -> dto.AssignedPractice:
+async def next_question(
+    db, scope, practice, version, now, position=None, *, action=None
+) -> dto.AssignedPractice:
     if not await can_play(db, scope, practice=practice, version=version):
         raise Failure.NOT_FOUND.error()
+    minutes = await db.scalar(
+        text("SELECT exam_minutes FROM practice_sets WHERE id=:id"), {"id": practice}
+    )
+    if action and minutes is None:
+        raise Failure.INVALID_REQUEST.error()
+    run = await exam_run(db, scope, practice, minutes, now, action) if minutes else None
+    round = run["round"] if run else 1
     result = await execute(
         db,
         f"""
@@ -173,7 +227,7 @@ async def next_question(db, scope, practice, version, now, position=None) -> dto
         JOIN item_answer_keys k ON k.item_version_id=v.id
         LEFT JOIN learning_exercises e ON e.item_version_id=i.item_version_id
           AND e.household_id=:household AND e.child_id=:child
-          AND e.review_due_at IS NULL AND e.dictation_round IS NULL
+          AND e.review_due_at IS NULL AND e.dictation_round IS NULL AND e.exam_round=:round
         LEFT JOIN learning_attempts a ON a.exercise_id=e.id
         LEFT JOIN exercise_ai_assessments ai ON ai.attempt_id=a.id
         {EFFECTIVE_REVISION}
@@ -182,21 +236,19 @@ async def next_question(db, scope, practice, version, now, position=None) -> dto
         """,
         **scope,
         practice=practice,
+        round=round,
     )
     items = result.mappings().all()
     progress = dto.AssignedPractice(completed=sum(item["done"] for item in items), total=len(items))
     selected, current = question_at(items, position)
-    minutes = await db.scalar(
-        text("SELECT exam_minutes FROM practice_sets WHERE id=:id"), {"id": practice}
-    )
-    if minutes is not None:
-        progress.exam = await exam_view(
-            db, scope, practice, minutes, now, progress.completed, progress.total
-        )
+    if run:
+        progress.exam = await exam_view(db, scope, practice, now, run, items)
         if progress.exam.finished:
             await complete_assignment(db, scope, practice, now)
             if position is None:
                 return progress
+        elif current is None:
+            selected, current = question_at(items, progress.total)
     if current is None:
         await complete_assignment(db, scope, practice, now)
         return progress
@@ -204,17 +256,19 @@ async def next_question(db, scope, practice, version, now, position=None) -> dto
     finished = progress.exam is not None and progress.exam.finished
     exercise = current["exercise_id"]
     if exercise is None and not finished:
-        exercise = uuid5(scope["child"], f"assigned:{current['id']}")
+        key = f"assigned:{current['id']}"
+        exercise = uuid5(scope["child"], key if round == 1 else f"{key}:{round}")
         await execute(
             db,
             """
-            INSERT INTO learning_exercises (id,household_id,child_id,item_version_id,open_key)
-            VALUES (:id,:household,:child,:item,:key) ON CONFLICT (id) DO NOTHING
+            INSERT INTO learning_exercises (id,household_id,child_id,item_version_id,open_key,exam_round)
+            VALUES (:id,:household,:child,:item,:key,:round) ON CONFLICT (id) DO NOTHING
             """,
             **scope,
             id=exercise,
             item=current["id"],
             key=uuid5(exercise, "open"),
+            round=round,
         )
     if exercise is not None:
         progress.exercise = ExerciseView(

@@ -34,3 +34,10 @@ async def next_question(
     body: dto.PlaySet,
 ) -> dto.AssignedPractice:
     return await service.next(actor, child, practice, body.version, body.position)
+
+
+@router.post("/{practice}/exam", operation_id="updateAssignedExam")
+async def exam_action(
+    child: UUID, practice: UUID, actor: SignedIn, service: Sets, body: dto.ExamAction
+) -> dto.AssignedPractice:
+    return await service.next(actor, child, practice, body.version, body.position, action=body)

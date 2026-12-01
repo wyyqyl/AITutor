@@ -13,7 +13,7 @@ from app.learning import contracts as dto
 from app.learning import memory_store as memory
 from app.learning.grading import INDEXED_CHECKERS, evaluate, response_label, valid_indexed_response
 from app.learning.playback import choice_feedback, question_at, saved_answer
-from app.practice_sets.player import can_play, exam_for_item, exam_running, finish_exam_if_answered
+from app.practice_sets.player import can_play, exam_for_item, exam_running
 from app.tasks.audio import ITEM_VOICES, stored_clip
 
 PUBLIC_ITEM = """
@@ -306,7 +306,7 @@ class LearningService:
             saved = await _first(
                 connection,
                 """
-                SELECT c.audio, c.voice_options, e.item_version_id, e.review_due_at
+                SELECT c.audio, c.voice_options, e.item_version_id, e.review_due_at, e.exam_round
                 FROM learning_exercises e
                 LEFT JOIN subject_practice_items c ON c.item_version_id = e.item_version_id
                 WHERE e.household_id = :household AND e.child_id = :child AND e.id = :exercise
@@ -322,7 +322,7 @@ class LearningService:
             now = self.clock.now()
             if not await can_play(connection, scope, item=item):
                 raise Failure.NOT_FOUND.error()
-            exam = await exam_for_item(connection, scope, item)
+            exam = await exam_for_item(connection, scope, item, saved["exam_round"])
             if exam is not None and (
                 not exam_running(exam, now)
                 or await _first(
@@ -747,7 +747,7 @@ class LearningService:
         row = await _first(
             connection,
             f"""
-            SELECT e.item_version_id, e.hinted_at, e.review_due_at, e.review_day, e.dictation_round,
+            SELECT e.item_version_id, e.hinted_at, e.review_due_at, e.review_day, e.dictation_round, e.exam_round,
                    v.item_id, v.kind, v.source_kind, v.choices, v.prompt,
                    k.accepted_answer, k.hint, k.checker_version, k.details->>'explanation' AS explanation,
                    p.questions->(i.position-1)->>'format' AS question_type,
@@ -894,7 +894,9 @@ class LearningService:
         exercise = await self._exercise(connection, params, tutor=tutor)
         exam = None
         if exercise["source_kind"] == "authored":
-            exam = await exam_for_item(connection, params, exercise["item_version_id"])
+            exam = await exam_for_item(
+                connection, params, exercise["item_version_id"], exercise["exam_round"]
+            )
         if review_only and (exam is not None or exercise["review_due_at"] is None):
             raise Failure.INVALID_REQUEST.error()
         is_assignment = exercise["source_kind"] == "authored" and exercise["review_due_at"] is None
@@ -1028,9 +1030,7 @@ class LearningService:
                 "submitted": self.clock.now(),
             },
         )
-        if exam is not None:
-            await finish_exam_if_answered(connection, params, exam, row["submitted_at"])
-        elif refresh_memory:
+        if exam is None and refresh_memory:
             await memory.refresh_cards(
                 connection, {"household": actor.household_id, "child": child_id}
             )

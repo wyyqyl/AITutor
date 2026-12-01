@@ -61,6 +61,18 @@ abstract class PracticeVersion with _$PracticeVersion {
   Map<String, dynamic> toJson();
 }
 
+@Freezed(toJson: true)
+abstract class ExamCommand with _$ExamCommand {
+  const factory ExamCommand({
+    required int version,
+    required int round,
+    required ExamAction action,
+    int? position,
+  }) = _ExamCommand;
+  @override
+  Map<String, dynamic> toJson();
+}
+
 @Freezed(toStringOverride: false)
 abstract class HintDto with _$HintDto {
   const factory HintDto({required String text}) = _HintDto;

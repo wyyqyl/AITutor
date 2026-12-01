@@ -60,6 +60,7 @@ String identityMessage(BuildContext context, Object error) {
     'FIREBASE_AUTH' => copy.identityBadLogin,
     'NOT_FOUND' => copy.identityRecordUnavailable,
     'EXAM_IN_PROGRESS' => copy.timedPaperInProgress,
+    'EXAM_TUTOR_UNAVAILABLE' => copy.timedPaperTutorUnavailable,
     'PAIRING_UNAVAILABLE' => copy.identityInvalidCode,
     'RATE_LIMIT' => copy.identityRate,
     'CHILD_DISABLED' => copy.childDisabled,

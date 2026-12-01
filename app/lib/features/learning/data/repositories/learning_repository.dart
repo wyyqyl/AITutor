@@ -17,6 +17,13 @@ abstract interface class LearningRepository {
     AssignedSet assignment, {
     int? position,
   });
+  Future<PracticeExercise> updateExam(
+    String child,
+    AssignedSet assignment,
+    ExamAction action,
+    int round, {
+    int? position,
+  });
   Future<PracticeExercise> openPractice(
     String child,
     PracticeDeck deck,
@@ -78,16 +85,41 @@ class ApiLearningRepository implements LearningRepository {
         PracticeVersion(version: assignment.version, position: position),
       ),
     );
-    return _exercise(
-      response.item,
-      response.exercise,
-      response.completed,
-      response.total,
-      null,
-      exam: response.exam,
-      position: response.position,
-    );
+    return _assignedExercise(response);
   }
+
+  @override
+  Future<PracticeExercise> updateExam(
+    String child,
+    AssignedSet assignment,
+    ExamAction action,
+    int round, {
+    int? position,
+  }) async {
+    final response = await _transport.read(
+      () => _learning.exam(
+        child,
+        assignment.id,
+        ExamCommand(
+          version: assignment.version,
+          round: round,
+          action: action,
+          position: position,
+        ),
+      ),
+    );
+    return _assignedExercise(response);
+  }
+
+  PracticeExercise _assignedExercise(AssignedPracticeDto response) => _exercise(
+    response.item,
+    response.exercise,
+    response.completed,
+    response.total,
+    null,
+    exam: response.exam,
+    position: response.position,
+  );
 
   @override
   Future<PracticeExercise> openPractice(

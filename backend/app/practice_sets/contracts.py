@@ -219,6 +219,20 @@ class ExamProgress(BaseModel):
     marks: int | None = None
     max_marks: int | None = None
     pending_marks: int = 0
+    round: int = 1
+    flagged: list[int] = Field(default_factory=list)
+    answered: list[int] = Field(default_factory=list)
+
+
+class ExamAction(PlaySet):
+    round: Annotated[StrictInt, Field(ge=1)]
+    action: Literal["submit", "retake", "flag", "unflag"]
+
+    @model_validator(mode="after")
+    def flag_position(self):
+        if (self.action in {"flag", "unflag"}) != (self.position is not None):
+            raise ValueError("Choose a question to flag or unflag.")
+        return self
 
 
 class AssignedPractice(BaseModel):

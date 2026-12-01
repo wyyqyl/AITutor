@@ -20,6 +20,7 @@ from app.learning.grading import NUMBER, RATIO, evaluate
 from app.learning.memory_store import EFFECTIVE_OUTCOME, EFFECTIVE_REVISION
 from app.learning.service import LearningService
 from app.materials import retrieval
+from app.practice_sets.player import active_exam
 from app.tutor import bank
 from app.tutor import contracts as dto
 from app.tutor.content import SUBJECTS, addends, fraction_parts, homework_topic
@@ -94,9 +95,16 @@ class TutorService:
     def _scope(actor, child):
         return {"child": child, "household": actor.household_id}
 
+    @staticmethod
+    async def _check_exam(db, scope, now):
+        if await active_exam(db, scope, now):
+            raise Failure.EXAM_TUTOR_UNAVAILABLE.error()
+
     async def _access(self, db, actor, child, session):
         profile = await self._child(db, actor, child)
         scope = self._scope(actor, child)
+        now = self.clock.now()
+        await self._check_exam(db, scope, now)
         lesson = await row(
             db,
             """
@@ -108,9 +116,7 @@ class TutorService:
         )
         if not lesson:
             raise Failure.NOT_FOUND.error()
-        focus, config = await sessions.authorize_current(
-            db, profile, actor, session, self.clock.now()
-        )
+        focus, config = await sessions.authorize_current(db, profile, actor, session, now)
         return Access(profile, scope, dict(lesson), focus, config)
 
     async def start(self, actor, child, body, key):
@@ -119,6 +125,7 @@ class TutorService:
             profile = await self._child(db, actor, child)
             scope = self._scope(actor, child)
             now = self.clock.now()
+            await self._check_exam(db, scope, now)
             prior = await row(
                 db,
                 "SELECT * FROM tutor_lessons WHERE child_id=:child AND start_key=:key",

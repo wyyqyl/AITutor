@@ -1978,8 +1978,60 @@
         "title": "EvidenceEntry",
         "type": "object"
       },
+      "ExamAction": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "submit",
+              "retake",
+              "flag",
+              "unflag"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "maximum": 50.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position"
+          },
+          "round": {
+            "minimum": 1.0,
+            "title": "Round",
+            "type": "integer"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "round",
+          "action"
+        ],
+        "title": "ExamAction",
+        "type": "object"
+      },
       "ExamProgress": {
         "properties": {
+          "answered": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Answered",
+            "type": "array"
+          },
           "deadline": {
             "format": "date-time",
             "title": "Deadline",
@@ -1988,6 +2040,13 @@
           "finished": {
             "title": "Finished",
             "type": "boolean"
+          },
+          "flagged": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Flagged",
+            "type": "array"
           },
           "marks": {
             "anyOf": [
@@ -2014,6 +2073,11 @@
           "pending_marks": {
             "default": 0,
             "title": "Pending Marks",
+            "type": "integer"
+          },
+          "round": {
+            "default": 1,
+            "title": "Round",
             "type": "integer"
           },
           "seconds_left": {
@@ -11835,6 +11899,134 @@
         "summary": "Open Child Workspace",
         "tags": [
           "identity"
+        ]
+      }
+    },
+    "/api/v1/children/{child}/practice-sets/{practice}/exam": {
+      "post": {
+        "operationId": "updateAssignedExam",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "child",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Child",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "practice",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Practice",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExamAction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssignedPractice"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityProblem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityProblem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityProblem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityProblem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityProblem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityProblem"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityProblem"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Exam Action",
+        "tags": [
+          "practice sets"
         ]
       }
     },
