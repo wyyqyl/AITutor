@@ -280,6 +280,11 @@
               }
             ]
           },
+          "instructions": {
+            "default": "",
+            "title": "Instructions",
+            "type": "string"
+          },
           "item": {
             "anyOf": [
               {
@@ -289,6 +294,24 @@
                 "type": "null"
               }
             ]
+          },
+          "marks": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Marks"
+          },
+          "paper_questions": {
+            "items": {
+              "$ref": "#/components/schemas/PaperQuestion"
+            },
+            "title": "Paper Questions",
+            "type": "array"
           },
           "position": {
             "anyOf": [
@@ -300,6 +323,16 @@
               }
             ],
             "title": "Position"
+          },
+          "section": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PaperSection"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "total": {
             "title": "Total",
@@ -2001,7 +2034,8 @@
               "submit",
               "retake",
               "flag",
-              "unflag"
+              "unflag",
+              "paper"
             ],
             "title": "Action",
             "type": "string"
@@ -3755,6 +3789,86 @@
         "title": "PairingToken",
         "type": "object"
       },
+      "PaperQuestion": {
+        "properties": {
+          "exercise": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExerciseView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "item": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewItemView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "marks": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Marks"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position"
+          },
+          "section": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PaperSection"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "PaperQuestion",
+        "type": "object"
+      },
+      "PaperSection": {
+        "additionalProperties": false,
+        "properties": {
+          "instructions": {
+            "default": "",
+            "maxLength": 300,
+            "title": "Instructions",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 120,
+            "minLength": 2,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "PaperSection",
+        "type": "object"
+      },
       "ParentAccessRequest": {
         "properties": {
           "email": {
@@ -4309,6 +4423,16 @@
               }
             ],
             "title": "Secondary Skill"
+          },
+          "section": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PaperSection"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "source_quote": {
             "anyOf": [

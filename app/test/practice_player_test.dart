@@ -120,6 +120,14 @@ class _PracticeRepository implements LearningRepository, ProgressRepository {
         examFlags.add(position!);
       case ExamAction.unflag:
         examFlags.remove(position);
+      case ExamAction.paper:
+        final paper = await openAssigned(child, assignment);
+        return paper.copyWith(
+          id: null,
+          position: null,
+          question: null,
+          paperQuestions: [paper],
+        );
     }
     return openAssigned(child, assignment, position: position);
   }
@@ -616,6 +624,13 @@ void main() {
       await tester.tap(find.byTooltip('Flag for review'));
       await tester.pumpAndSettle();
       expect(find.byTooltip('Remove flag'), findsOneWidget);
+      await tester.tap(find.byTooltip('Whole paper'));
+      await tester.pumpAndSettle();
+      final paperAnswer = find.widgetWithText(TextField, 'Your answer');
+      await tester.enterText(paperAnswer, '64');
+      await tester.tap(find.byTooltip('One question at a time'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(paperAnswer).controller?.text, '64');
       await tester.enterText(find.byType(TextField).last, '64');
       await _tap(tester, 'Submit');
       expect(find.text('Answer saved'), findsOneWidget);

@@ -1,4 +1,5 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
+import 'package:ai_tutor/features/practice_sets/data/models/practice_set_models.dart';
 
 part 'practice_contract.freezed.dart';
 part 'practice_contract.g.dart';
@@ -42,7 +43,7 @@ enum PracticeDeck {
 
 typedef AssignedSet = ({String id, int version});
 
-enum ExamAction { submit, retake, flag, unflag }
+enum ExamAction { submit, retake, flag, unflag, paper }
 
 enum PracticeVoice { cmn, yue, en, uk }
 
@@ -75,6 +76,10 @@ abstract class PracticeExercise with _$PracticeExercise {
     ExamProgress? exam,
     PracticeResult? answer,
     String? draftResponse,
+    PaperSection? section,
+    int? marks,
+    @Default('') String instructions,
+    @Default([]) List<PracticeExercise> paperQuestions,
   }) = _PracticeExercise;
 }
 

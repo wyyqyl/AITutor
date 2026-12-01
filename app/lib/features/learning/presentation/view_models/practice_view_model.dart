@@ -73,8 +73,6 @@ abstract class PracticeViewState with _$PracticeViewState {
 }
 
 typedef _AnswerDraft = ({
-  String input,
-  String? selection,
   bool paper,
   String? hint,
   String? pending,
@@ -85,7 +83,7 @@ typedef _AnswerDraft = ({
 class PracticeViewModel extends _$PracticeViewModel {
   final _drafts = <String, _AnswerDraft>{};
   Timer? _draftTimer;
-  ({String exercise, String answer})? _queuedDraft;
+  final _queuedDrafts = <String, String>{};
   Future<void>? _draftWrite;
 
   @override
@@ -109,8 +107,6 @@ class PracticeViewModel extends _$PracticeViewModel {
     if (before.exercise?.id case final id?
         when before.result == null && before.exercise?.submitted != true) {
       _drafts[id] = (
-        input: before.input,
-        selection: before.selection,
         paper: before.paper,
         hint: before.hint,
         pending: before.pendingAnswer,
@@ -150,9 +146,9 @@ class PracticeViewModel extends _$PracticeViewModel {
         result: answer,
         input: answer?.responseMode == 'typed'
             ? (answer?.response ?? '')
-            : draft?.input ?? exercise.draftResponse ?? '',
+            : exercise.draftResponse ?? '',
         selection: (choice == AnswerFormat.choice || choice?.isIndexed == true)
-            ? answer?.response ?? draft?.selection ?? exercise.draftResponse
+            ? answer?.response ?? exercise.draftResponse
             : null,
         paper: answer?.responseMode == 'paper' || (draft?.paper ?? false),
         hint: draft?.hint,
@@ -178,11 +174,16 @@ class PracticeViewModel extends _$PracticeViewModel {
 
   void _queueDraft(String answer) {
     if (state.exercise?.id case final exercise? when state.editable) {
-      _queuedDraft = (exercise: exercise, answer: answer.trim());
-      state = state.copyWith(savingDraft: true, error: null);
-      _draftTimer?.cancel();
-      _draftTimer = Timer(const Duration(milliseconds: 350), flushDraft);
+      queuePaperAnswer(exercise, answer);
     }
+  }
+
+  void queuePaperAnswer(String exercise, String answer) {
+    if (state.busy || state.exercise?.exam?.finished == true) return;
+    _queuedDrafts[exercise] = answer.trim();
+    state = state.copyWith(savingDraft: true, error: null);
+    _draftTimer?.cancel();
+    _draftTimer = Timer(const Duration(milliseconds: 350), flushDraft);
   }
 
   Future<bool> flushDraft() async {
@@ -197,51 +198,69 @@ class PracticeViewModel extends _$PracticeViewModel {
 
   Future<void> _flushDraft() async {
     _draftTimer?.cancel();
-    while (_draftWrite != null) {
-      await _draftWrite;
-    }
-    if (!ref.mounted || _queuedDraft == null) return;
-    final draft = _queuedDraft!;
-    _queuedDraft = null;
-    final request = _request(
-      (repo) => repo.saveAnswerDraft(child, draft.exercise, draft.answer),
-    );
-    _draftWrite = request;
-    try {
-      await request;
-      if (!ref.mounted || _queuedDraft != null) return;
-      final exercise = state.exercise;
-      if (exercise?.id != draft.exercise) return;
-      final exam = exercise!.exam;
-      final position = exercise.position;
-      final countsAsAnswer =
-          exercise.question?.completeAnswer(draft.answer) == true;
-      state = state.copyWith(
-        savingDraft: false,
-        exercise: exercise.copyWith(
-          draftResponse: draft.answer.isEmpty ? null : draft.answer,
-          exam: exam == null || position == null
-              ? exam
-              : exam.copyWith(
-                  answered: [
-                    ...exam.answered.where((number) => number != position),
-                    if (countsAsAnswer) position,
-                  ],
-                ),
-        ),
-      );
-    } on IdentityFailure catch (error) {
-      if (error.code != 'EXAM_TIME_ENDED') {
-        _queuedDraft ??= draft;
-        rethrow;
+    while (ref.mounted && (_draftWrite != null || _queuedDrafts.isNotEmpty)) {
+      if (_draftWrite case final pending?) {
+        await pending;
+        continue;
       }
-      if (ref.mounted) state = state.copyWith(savingDraft: false);
-    } on Object {
-      _queuedDraft ??= draft;
-      rethrow;
-    } finally {
-      _draftWrite = null;
+      final draft = _queuedDrafts.entries.first;
+      _queuedDrafts.remove(draft.key);
+      final request = _request(
+        (repo) => repo.saveAnswerDraft(child, draft.key, draft.value),
+      );
+      _draftWrite = request;
+      try {
+        await request;
+        if (ref.mounted && !_queuedDrafts.containsKey(draft.key)) {
+          _applyDraft(draft.key, draft.value);
+        }
+      } on Object catch (error) {
+        if (error is! IdentityFailure || error.code != 'EXAM_TIME_ENDED') {
+          _queuedDrafts.putIfAbsent(draft.key, () => draft.value);
+          rethrow;
+        }
+      } finally {
+        _draftWrite = null;
+      }
     }
+    if (ref.mounted && state.savingDraft) {
+      state = state.copyWith(savingDraft: false);
+    }
+  }
+
+  void _applyDraft(String id, String answer) {
+    final paper = state.exercise!;
+    final question = paper.id == id
+        ? paper
+        : paper.paperQuestions.where((page) => page.id == id).firstOrNull;
+    if (question == null) return;
+    final saved = question.copyWith(
+      draftResponse: answer.isEmpty ? null : answer,
+    );
+    final exam = paper.exam;
+    final position = question.position;
+    final answered = exam == null || position == null
+        ? null
+        : {
+            ...exam.answered.where((number) => number != position),
+            if (question.question?.completeAnswer(answer) == true) position,
+          };
+    state = state.copyWith(
+      exercise:
+          (paper.id == id
+                  ? saved
+                  : paper.copyWith(
+                      paperQuestions: [
+                        for (final page in paper.paperQuestions)
+                          page.id == id ? saved : page,
+                      ],
+                    ))
+              .copyWith(
+                exam: answered == null
+                    ? exam
+                    : exam!.copyWith(answered: answered.toList()),
+              ),
+    );
   }
 
   void paperOrType() => state = state.copyWith(paper: !state.paper);

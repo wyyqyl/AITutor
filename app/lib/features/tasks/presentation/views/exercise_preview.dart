@@ -7,6 +7,7 @@ import 'package:ai_tutor/features/learning/presentation/views/practice_audio.dar
 import 'package:ai_tutor/features/learning/presentation/views/practice_question_view.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../data/models/paper_question.dart';
 import '../../data/models/task_models.dart';
 
 class ExercisePreview extends StatefulWidget {
@@ -52,7 +53,11 @@ class _ExercisePreviewState extends State<ExercisePreview> {
   Widget build(BuildContext context) {
     final c = context.copy;
     final draft = widget.draft;
-    final question = _question(context, draft, _index);
+    final question = previewQuestion(
+      draft,
+      _index,
+      placeholder: c.exerciseQuestionText,
+    );
     final total = draft.questions.length;
     final last = _index == total - 1;
     final savedIndex =
@@ -95,6 +100,12 @@ class _ExercisePreviewState extends State<ExercisePreview> {
               total: total,
               onJump: (position) => _jump(position - 1),
             ),
+            if (_index == 0 && draft.instructions.isNotEmpty)
+              Text(draft.instructions),
+            if (draft.questions[_index].section case final section?) ...[
+              Text(section.title, style: context.type.titleMedium),
+              if (section.instructions.isNotEmpty) Text(section.instructions),
+            ],
             PracticeQuestionView(
               question: question,
               controller: _input,
@@ -117,63 +128,4 @@ class _ExercisePreviewState extends State<ExercisePreview> {
       ),
     );
   }
-}
-
-PracticeQuestion _question(
-  BuildContext context,
-  HouseholdTask exercise,
-  int index,
-) {
-  final item = exercise.questions[index];
-  final calculation = item.calculation;
-  final code = item.format;
-  final format = switch (code) {
-    'single_choice' || 'true_false' => AnswerFormat.choice,
-    'numeric_answer' =>
-      calculation?.operation == 'add_fractions'
-          ? AnswerFormat.fraction
-          : AnswerFormat.number,
-    'dictation' => AnswerFormat.dictation,
-    'multiple_choice' => AnswerFormat.multipleChoice,
-    'matching' => AnswerFormat.matching,
-    'ordering' => AnswerFormat.ordering,
-    'word_bank' => AnswerFormat.wordBank,
-    'classification' => AnswerFormat.classification,
-    'long_answer' => AnswerFormat.longAnswer,
-    _ => AnswerFormat.text,
-  };
-  final args = calculation?.operands;
-  final operator = switch (calculation?.operation) {
-    'subtract' => '−',
-    'multiply' => '×',
-    'divide' => '÷',
-    _ => '+',
-  };
-  final passage = exercise.passages
-      .where((passage) => passage.id == item.passageId)
-      .firstOrNull;
-  final prompt = format == AnswerFormat.dictation
-      ? exercise.language.startsWith('zh')
-            ? '聆聽並默寫。'
-            : 'Listen and write.'
-      : format == AnswerFormat.fraction && args != null && args.length >= 4
-      ? '${args[0]}/${args[1]} + ${args[2]}/${args[3]} = ?'
-      : args != null && args.length >= 2
-      ? '${args[0]} $operator ${args[1]} = ?'
-      : item.prompt?.trim() ?? '';
-  return PracticeQuestion(
-    id: 'preview-$index',
-    prompt: [
-      if (passage != null) passage.text,
-      prompt.isEmpty ? context.copy.exerciseQuestionText : prompt,
-    ].join('\n\n'),
-    format: format,
-    questionType: code,
-    choices: [
-      for (final (index, value) in item.choices.indexed)
-        AnswerChoice(id: '$index', label: value),
-      for (final (index, value) in item.targets.indexed)
-        AnswerChoice(id: 't$index', label: value, group: 'target'),
-    ],
-  );
 }

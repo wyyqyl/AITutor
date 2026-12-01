@@ -74,8 +74,14 @@ class Passage(Input):
     text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=10, max_length=1200)]
 
 
+class PaperSection(Input):
+    title: Title
+    instructions: Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)] = ""
+
+
 class QuestionDraft(Input):
     format: QuestionType
+    section: PaperSection | None = None
     primary_skill: SkillLabel | None = None
     secondary_skill: SkillLabel | None = None
     prompt: Prompt | None = None
@@ -226,7 +232,7 @@ class ExamProgress(BaseModel):
 
 class ExamAction(PlaySet):
     round: Annotated[StrictInt, Field(ge=1)]
-    action: Literal["submit", "retake", "flag", "unflag"]
+    action: Literal["submit", "retake", "flag", "unflag", "paper"]
 
     @model_validator(mode="after")
     def flag_position(self):
@@ -235,10 +241,17 @@ class ExamAction(PlaySet):
         return self
 
 
-class AssignedPractice(BaseModel):
+class PaperQuestion(BaseModel):
     item: ReviewItemView | None = None
     exercise: ExerciseView | None = None
+    position: int | None = None
+    section: PaperSection | None = None
+    marks: int | None = None
+
+
+class AssignedPractice(PaperQuestion):
     completed: int
     total: int
-    position: int | None = None
     exam: ExamProgress | None = None
+    instructions: str = ""
+    paper_questions: list[PaperQuestion] = Field(default_factory=list)

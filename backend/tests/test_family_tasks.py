@@ -717,6 +717,7 @@ def test_mixed_exam_uses_typed_questions_private_keys_and_weighted_marks(world):
                             "choices": ["Outside", "Inside", "To the roof"],
                             "correct_choice": 1,
                             "passage_id": "weather",
+                            "section": {"title": "Reading", "instructions": "Read the passage."},
                             "marks": 3,
                         },
                     ],
@@ -789,6 +790,22 @@ def test_mixed_exam_uses_typed_questions_private_keys_and_weighted_marks(world):
     chat = client.post(tutor, headers=key(profile), json=homework).json()
     turn = f"{tutor}/{chat['focus']['session_id']}/turns"
     first = client.post(play, headers=profile, json={"version": 1}).json()
+    whole = client.post(
+        paper + "/exam",
+        headers=profile,
+        json={
+            "version": 1,
+            "round": 1,
+            "action": "paper",
+        },
+    ).json()["paper_questions"]
+    assert [question["position"] for question in whole] == [1, 2, 3]
+    assert whole[2]["section"] == {"title": "Reading", "instructions": "Read the passage."}
+    assert (
+        whole[2]["marks"] == 3
+        and "shelter" not in str(whole)
+        and "accepted_answer" not in str(whole)
+    )
     for route, body in (
         (tutor, homework),
         (turn, {"command": "ask", "text": "Can you help?", "expected_version": chat["version"]}),

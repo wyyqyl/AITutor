@@ -6,6 +6,16 @@ part 'practice_set_models.g.dart';
 const maxExerciseQuestions = 50;
 
 @freezed
+abstract class PaperSection with _$PaperSection {
+  const factory PaperSection({
+    required String title,
+    @Default('') String instructions,
+  }) = _PaperSection;
+  factory PaperSection.fromJson(Map<String, dynamic> json) =>
+      _$PaperSectionFromJson(json);
+}
+
+@freezed
 abstract class ExercisePassage with _$ExercisePassage {
   const factory ExercisePassage({required String id, required String text}) =
       _ExercisePassage;
@@ -27,6 +37,7 @@ abstract class PracticeCalculation with _$PracticeCalculation {
 abstract class PracticeQuestionDraft with _$PracticeQuestionDraft {
   const factory PracticeQuestionDraft({
     required String format,
+    PaperSection? section,
     String? primarySkill,
     String? secondarySkill,
     String? prompt,

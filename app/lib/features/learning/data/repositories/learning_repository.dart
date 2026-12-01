@@ -112,15 +112,31 @@ class ApiLearningRepository implements LearningRepository {
     return _assignedExercise(response);
   }
 
-  PracticeExercise _assignedExercise(AssignedPracticeDto response) => _exercise(
-    response.item,
-    response.exercise,
-    response.completed,
-    response.total,
-    null,
-    exam: response.exam,
-    position: response.position,
-  );
+  PracticeExercise _assignedExercise(AssignedPracticeDto response) =>
+      _exercise(
+        response.item,
+        response.exercise,
+        response.completed,
+        response.total,
+        null,
+        exam: response.exam,
+        position: response.position,
+      ).copyWith(
+        section: response.section,
+        marks: response.marks,
+        instructions: response.instructions,
+        paperQuestions: [
+          for (final page in response.paperQuestions)
+            _exercise(
+              page.item,
+              page.exercise,
+              0,
+              0,
+              null,
+              position: page.position,
+            ).copyWith(section: page.section, marks: page.marks),
+        ],
+      );
 
   @override
   Future<PracticeExercise> openPractice(

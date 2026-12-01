@@ -1,4 +1,5 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
+import 'package:ai_tutor/features/practice_sets/data/models/practice_set_models.dart';
 
 import 'practice_contract.dart';
 part 'learning_dto.freezed.dart';
@@ -49,9 +50,26 @@ abstract class AssignedPracticeDto with _$AssignedPracticeDto {
     required int total,
     int? position,
     ExamProgress? exam,
+    PaperSection? section,
+    int? marks,
+    @Default('') String instructions,
+    @Default([]) List<PaperQuestionDto> paperQuestions,
   }) = _AssignedPracticeDto;
   factory AssignedPracticeDto.fromJson(Map<String, dynamic> json) =>
       _$AssignedPracticeDtoFromJson(json);
+}
+
+@Freezed(toStringOverride: false)
+abstract class PaperQuestionDto with _$PaperQuestionDto {
+  const factory PaperQuestionDto({
+    PracticeQuestion? item,
+    ExerciseDto? exercise,
+    int? position,
+    PaperSection? section,
+    int? marks,
+  }) = _PaperQuestionDto;
+  factory PaperQuestionDto.fromJson(Map<String, dynamic> json) =>
+      _$PaperQuestionDtoFromJson(json);
 }
 
 @Freezed(toJson: true)

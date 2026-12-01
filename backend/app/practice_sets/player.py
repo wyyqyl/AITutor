@@ -214,6 +214,8 @@ async def next_question(
                k.details->>'explanation' AS explanation,
                v.subject,
                p.questions->(i.position-1)->>'format' AS question_type,
+               p.questions->(i.position-1)->'section' AS section,i.marks,
+               link.snapshot->>'instructions' AS instructions,
                e.id AS exercise_id, e.hinted_at IS NOT NULL AS assisted,e.draft_response,
                a.id IS NOT NULL AS done, a.id IS NOT NULL AS submitted,
                a.response,a.response_mode,a.attempt_kind,{EFFECTIVE_OUTCOME} AS outcome,
@@ -237,21 +239,38 @@ async def next_question(
         round=round,
     )
     items = result.mappings().all()
-    progress = dto.AssignedPractice(completed=sum(item["done"] for item in items), total=len(items))
+    progress = dto.AssignedPractice(
+        completed=sum(item["done"] for item in items),
+        total=len(items),
+        instructions=items[0]["instructions"] or "" if items else "",
+    )
     selected, current = question_at(items, position)
     if run:
         progress.exam = await exam_view(db, scope, practice, now, run, items)
         if progress.exam.finished:
             await complete_assignment(db, scope, practice, now)
-            if position is None:
+            if position is None and not (action and action.action == "paper"):
                 return progress
         elif current is None:
             selected, current = question_at(items, progress.total)
+    finished = progress.exam is not None and progress.exam.finished
+    if action and action.action == "paper":
+        progress.paper_questions = [
+            await paper_question(db, scope, item, i, minutes, finished, round)
+            for i, item in enumerate(items, 1)
+        ]
+        return progress
     if current is None:
         await complete_assignment(db, scope, practice, now)
         return progress
-    progress.position = selected
-    finished = progress.exam is not None and progress.exam.finished
+    question = await paper_question(db, scope, current, selected, minutes, finished, round)
+    return progress.model_copy(update=dict(question))
+
+
+async def paper_question(db, scope, current, selected, minutes, finished, round):
+    question = dto.PaperQuestion(
+        position=selected, section=current["section"], marks=current["marks"]
+    )
     exercise = current["exercise_id"]
     if exercise is None and not finished:
         key = f"assigned:{current['id']}"
@@ -269,7 +288,7 @@ async def next_question(
             round=round,
         )
     if exercise is not None:
-        progress.exercise = ExerciseView(
+        question.exercise = ExerciseView(
             id=exercise,
             item_version_id=current["id"],
             assisted=current["assisted"],
@@ -278,7 +297,7 @@ async def next_question(
             draft_response=current["draft_response"] if not finished else None,
         )
     checker = current["checker_version"]
-    progress.item = ReviewItemView.model_validate(
+    question.item = ReviewItemView.model_validate(
         {
             **current,
             "source": {"kind": current["source_kind"], "reference": current["source_reference"]},
@@ -298,7 +317,7 @@ async def next_question(
             "has_solution": minutes is None or (finished and current["done"]),
         }
     )
-    return progress
+    return question
 
 
 async def complete_assignment(db, scope, practice, now):

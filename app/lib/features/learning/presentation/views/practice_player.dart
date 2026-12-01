@@ -92,6 +92,7 @@ class PracticePlayer extends HookConsumerWidget {
     final c = context.copy;
     final question = data.question;
     final exam = data.exam;
+    final wholePaper = data.paperQuestions.isNotEmpty;
     final reviewing = exam?.finished == true;
     final finished = data.total > 0 && data.completed >= data.total;
     final label = _subject(context, question?.subject);
@@ -150,7 +151,9 @@ class PracticePlayer extends HookConsumerWidget {
 
     final closed =
         data.submitted || result != null || view.attemptClosed || reviewing;
-    final primary = question == null
+    final primary = wholePaper && inExam
+        ? c.timedPaperPaginated
+        : question == null
         ? c.exerciseDone
         : reviewing
         ? c.exerciseViewResults
@@ -163,6 +166,8 @@ class PracticePlayer extends HookConsumerWidget {
         : c.exerciseSubmit;
     final VoidCallback? primaryAction = view.busy
         ? null
+        : wholePaper && inExam
+        ? () => model.next(language)
         : question == null
         ? onFinish
         : closed
@@ -187,14 +192,17 @@ class PracticePlayer extends HookConsumerWidget {
               timed: exam != null,
               trailing: data.total > 0
                   ? Text(
-                      c.practiceCompleted(data.completed, data.total),
+                      c.practiceCompleted(
+                        exam?.answered.length ?? data.completed,
+                        data.total,
+                      ),
                       style: context.type.labelMedium,
                     )
                   : null,
             ),
             if (data.total > 0)
               LinearProgressIndicator(
-                value: data.completed / data.total,
+                value: (exam?.answered.length ?? data.completed) / data.total,
                 minHeight: 5,
                 borderRadius: BorderRadius.circular(4),
               ),
@@ -243,6 +251,22 @@ class PracticePlayer extends HookConsumerWidget {
               crossAxisAlignment: WrapCrossAlignment.center,
               spacing: 4,
               children: [
+                IconButton(
+                  tooltip: wholePaper
+                      ? c.timedPaperPaginated
+                      : c.timedPaperContinuous,
+                  icon: Icon(
+                    wholePaper
+                        ? Icons.crop_portrait_outlined
+                        : Icons.article_outlined,
+                  ),
+                  onPressed: view.busy
+                      ? null
+                      : () => model.next(
+                          language,
+                          action: wholePaper ? null : ExamAction.paper,
+                        ),
+                ),
                 ?navigation,
                 IconButton(
                   tooltip: c.timedPaperNavigator,
@@ -280,7 +304,28 @@ class PracticePlayer extends HookConsumerWidget {
                   ),
               ],
             ),
-          if (question == null) ...[
+          if (data.instructions.isNotEmpty && (wholePaper || number == 1))
+            Text(data.instructions),
+          if (data.section case final section? when !wholePaper) ...[
+            Text(section.title, style: context.type.titleMedium),
+            if (section.instructions.isNotEmpty) Text(section.instructions),
+          ],
+          if (data.marks case final marks? when !wholePaper && exam != null)
+            Text(
+              c.exerciseQuestionMarks(marks),
+              style: context.type.labelSmall,
+            ),
+          if (wholePaper) ...[
+            if (view.savingDraft) Text(c.answerDraftSaving),
+            for (final item in data.paperQuestions)
+              ExamPaperQuestion(
+                key: ValueKey((item.question?.id, item.id)),
+                exercise: item,
+                editable: inExam && !view.busy,
+                save: model.queuePaperAnswer,
+                audio: model.audio,
+              ),
+          ] else if (question == null) ...[
             if (!reviewing)
               PracticePrompt(
                 deck == PracticeDeck.review

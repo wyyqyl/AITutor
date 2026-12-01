@@ -5,6 +5,7 @@ import 'package:ai_tutor/core/api/api_transport.dart';
 import 'package:ai_tutor/core/ui/design.dart';
 import 'package:ai_tutor/core/ui/question_labels.dart';
 import 'package:ai_tutor/core/ui/question_navigator.dart';
+import 'package:ai_tutor/core/ui/save_download.dart';
 import 'package:ai_tutor/features/learning/presentation/views/practice_audio.dart';
 import 'package:ai_tutor/features/practice_sets/data/models/practice_set_models.dart';
 import 'package:ai_tutor/features/practice_sets/presentation/views/practice_set_error.dart';
@@ -12,8 +13,10 @@ import 'package:ai_tutor/features/practice_sets/presentation/views/question_fiel
 import 'package:image_picker/image_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../data/models/task_models.dart';
+import '../../data/services/exercise_paper_pdf.dart';
 import '../view_models/task_view_models.dart';
 import 'dictation_word_editor.dart';
 import 'exercise_browser_exit.dart';
@@ -247,6 +250,114 @@ class _TaskEditorState extends State<TaskEditor> {
     }, saving: true);
   }
 
+  Future<void> _paperLayout() async {
+    final c = context.copy;
+    final index = _index;
+    final question = _questions[index];
+    var paper = _draft.instructions;
+    var title = question.section?.title ?? '';
+    var instructions = question.section?.instructions ?? '';
+    final form = GlobalKey<FormState>();
+    final saved = await showSelectableSheet<bool>(
+      context: context,
+      builder: (sheet) => SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        child: Form(
+          key: form,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 14,
+            children: [
+              Text(c.exercisePaperLayout, style: sheet.type.titleLarge),
+              TextFormField(
+                initialValue: paper,
+                maxLength: 1200,
+                maxLines: 3,
+                decoration: InputDecoration(
+                  labelText: c.exercisePaperInstructions,
+                  counterText: '',
+                ),
+                onChanged: (value) => paper = value,
+              ),
+              Text(
+                c.practiceSetQuestion(index + 1),
+                style: sheet.type.titleMedium,
+              ),
+              TextFormField(
+                initialValue: title,
+                maxLength: 120,
+                decoration: InputDecoration(
+                  labelText: c.exerciseSectionStart,
+                  counterText: '',
+                ),
+                validator: (value) =>
+                    value?.trim().length == 1 ? c.planRequired : null,
+                onChanged: (value) => title = value,
+              ),
+              TextFormField(
+                initialValue: instructions,
+                maxLength: 300,
+                maxLines: 2,
+                decoration: InputDecoration(
+                  labelText: c.exerciseSectionInstructions,
+                  counterText: '',
+                ),
+                onChanged: (value) => instructions = value,
+              ),
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: FilledButton(
+                  onPressed: () {
+                    if (form.currentState!.validate()) {
+                      Navigator.pop(sheet, true);
+                    }
+                  },
+                  child: Text(c.done),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted || saved != true) return;
+    setState(() {
+      _draft = _draft.copyWith(instructions: paper.trim());
+      _questions[index] = question.copyWith(
+        section: title.trim().isEmpty
+            ? null
+            : PaperSection(
+                title: title.trim(),
+                instructions: instructions.trim(),
+              ),
+      );
+    });
+  }
+
+  Future<void> _exportPaper(bool answerKey) {
+    final box = context.findRenderObject();
+    final origin = box is RenderBox
+        ? box.localToGlobal(Offset.zero) & box.size
+        : null;
+    return _apply(() async {
+      final bytes = await exportExercisePdf(_initial, answerKey: answerKey);
+      if (!mounted) return;
+      final name = answerKey ? 'answer-key.pdf' : 'exercise-paper.pdf';
+      const mime = 'application/pdf';
+      if (canSaveDownload) {
+        await saveDownload(name, bytes, mime);
+      } else {
+        await SharePlus.instance.share(
+          ShareParams(
+            files: [XFile.fromData(bytes, mimeType: mime)],
+            fileNameOverrides: [name],
+            sharePositionOrigin: origin,
+          ),
+        );
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.copy;
@@ -285,6 +396,35 @@ class _TaskEditorState extends State<TaskEditor> {
                         extra: _wordValues,
                       );
                     },
+            ),
+          if (!dictation)
+            PopupMenuButton<String>(
+              tooltip: c.exercisePaperLayout,
+              enabled: !_busy && _questions.isNotEmpty,
+              icon: const Icon(Icons.description_outlined),
+              onSelected: (action) {
+                if (action == 'layout') {
+                  _paperLayout();
+                } else {
+                  _exportPaper(action == 'answers');
+                }
+              },
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                  value: 'layout',
+                  child: Text(c.exercisePaperLayout),
+                ),
+                PopupMenuItem(
+                  value: 'paper',
+                  enabled: !_hasChanges,
+                  child: Text(c.exerciseExportPaper),
+                ),
+                PopupMenuItem(
+                  value: 'answers',
+                  enabled: !_hasChanges,
+                  child: Text(c.exerciseExportAnswers),
+                ),
+              ],
             ),
           if (!dictation)
             IconButton(
