@@ -53,6 +53,7 @@ abstract class PracticeViewState with _$PracticeViewState {
     PracticeResult? result,
     List<String>? steps,
     Object? error,
+    @Default(false) bool savingDraft,
     @Default(0) int revision,
   }) = _PracticeViewState;
 
@@ -83,13 +84,20 @@ typedef _AnswerDraft = ({
 @riverpod
 class PracticeViewModel extends _$PracticeViewModel {
   final _drafts = <String, _AnswerDraft>{};
+  Timer? _draftTimer;
+  ({String exercise, String answer})? _queuedDraft;
+  Future<void>? _draftWrite;
+
   @override
   PracticeViewState build(
     IdentitySession session,
     String child,
     PracticeDeck deck, {
     AssignedSet? assignment,
-  }) => const PracticeViewState();
+  }) {
+    ref.onDispose(() => _draftTimer?.cancel());
+    return const PracticeViewState();
+  }
 
   Future<void> next(
     String language, {
@@ -111,6 +119,8 @@ class PracticeViewModel extends _$PracticeViewModel {
     }
     state = before.copyWith(busy: true, error: null);
     try {
+      await _flushDraft();
+      if (!ref.mounted) return;
       final exercise = await _request(
         (repo) => switch (assignment) {
           final assigned? when action != null => repo.updateExam(
@@ -140,9 +150,9 @@ class PracticeViewModel extends _$PracticeViewModel {
         result: answer,
         input: answer?.responseMode == 'typed'
             ? (answer?.response ?? '')
-            : draft?.input ?? '',
+            : draft?.input ?? exercise.draftResponse ?? '',
         selection: (choice == AnswerFormat.choice || choice?.isIndexed == true)
-            ? answer?.response ?? draft?.selection
+            ? answer?.response ?? draft?.selection ?? exercise.draftResponse
             : null,
         paper: answer?.responseMode == 'paper' || (draft?.paper ?? false),
         hint: draft?.hint,
@@ -150,12 +160,90 @@ class PracticeViewModel extends _$PracticeViewModel {
         pendingMode: draft?.mode ?? PracticeResponseMode.typed,
       );
     } on Object catch (error) {
-      if (ref.mounted) state = before.copyWith(error: error, busy: false);
+      if (ref.mounted) {
+        state = state.copyWith(error: error, busy: false, savingDraft: false);
+      }
     }
   }
 
-  void select(String? choice) => state = state.copyWith(selection: choice);
-  void type(String value) => state = state.copyWith(input: value);
+  void select(String? choice) {
+    state = state.copyWith(selection: choice);
+    _queueDraft(choice ?? '');
+  }
+
+  void type(String value) {
+    state = state.copyWith(input: value);
+    _queueDraft(value);
+  }
+
+  void _queueDraft(String answer) {
+    if (state.exercise?.id case final exercise? when state.editable) {
+      _queuedDraft = (exercise: exercise, answer: answer.trim());
+      state = state.copyWith(savingDraft: true, error: null);
+      _draftTimer?.cancel();
+      _draftTimer = Timer(const Duration(milliseconds: 350), flushDraft);
+    }
+  }
+
+  Future<bool> flushDraft() async {
+    try {
+      await _flushDraft();
+      return true;
+    } on Object catch (error) {
+      if (ref.mounted) state = state.copyWith(error: error, savingDraft: false);
+      return false;
+    }
+  }
+
+  Future<void> _flushDraft() async {
+    _draftTimer?.cancel();
+    while (_draftWrite != null) {
+      await _draftWrite;
+    }
+    if (!ref.mounted || _queuedDraft == null) return;
+    final draft = _queuedDraft!;
+    _queuedDraft = null;
+    final request = _request(
+      (repo) => repo.saveAnswerDraft(child, draft.exercise, draft.answer),
+    );
+    _draftWrite = request;
+    try {
+      await request;
+      if (!ref.mounted || _queuedDraft != null) return;
+      final exercise = state.exercise;
+      if (exercise?.id != draft.exercise) return;
+      final exam = exercise!.exam;
+      final position = exercise.position;
+      final countsAsAnswer =
+          exercise.question?.completeAnswer(draft.answer) == true;
+      state = state.copyWith(
+        savingDraft: false,
+        exercise: exercise.copyWith(
+          draftResponse: draft.answer.isEmpty ? null : draft.answer,
+          exam: exam == null || position == null
+              ? exam
+              : exam.copyWith(
+                  answered: [
+                    ...exam.answered.where((number) => number != position),
+                    if (countsAsAnswer) position,
+                  ],
+                ),
+        ),
+      );
+    } on IdentityFailure catch (error) {
+      if (error.code != 'EXAM_TIME_ENDED') {
+        _queuedDraft ??= draft;
+        rethrow;
+      }
+      if (ref.mounted) state = state.copyWith(savingDraft: false);
+    } on Object {
+      _queuedDraft ??= draft;
+      rethrow;
+    } finally {
+      _draftWrite = null;
+    }
+  }
+
   void paperOrType() => state = state.copyWith(paper: !state.paper);
   void setVoice(PracticeVoice voice) => state = state.copyWith(voice: voice);
 
@@ -174,7 +262,10 @@ class PracticeViewModel extends _$PracticeViewModel {
     }
     state = state.copyWith(pendingAnswer: answer, pendingMode: mode);
     await _action(
-      (repo) => repo.submitPractice(child, exercise, answer, mode: mode),
+      (repo) async {
+        await _flushDraft();
+        return repo.submitPractice(child, exercise, answer, mode: mode);
+      },
       (result) {
         _drafts.remove(exercise);
         final current = state.exercise!;
@@ -184,6 +275,7 @@ class PracticeViewModel extends _$PracticeViewModel {
           pendingAnswer: null,
           exercise: current.copyWith(
             submitted: true,
+            draftResponse: null,
             completed: (current.completed + 1).clamp(0, current.total),
             exam: exam == null
                 ? null

@@ -140,7 +140,10 @@ class PracticePlayer extends HookConsumerWidget {
     }
 
     Future<void> examAction(ExamAction action) async {
-      if (await confirmExamAction(context, data, action) && context.mounted) {
+      if (!await model.flushDraft() || !context.mounted) return;
+      final current = ref.read(provider).exercise!;
+      if (await confirmExamAction(context, current, action) &&
+          context.mounted) {
         await model.next(language, action: action);
       }
     }
@@ -445,6 +448,13 @@ class PracticePlayer extends HookConsumerWidget {
         onText: editable ? model.type : null,
         onSubmitted: editable ? onSubmitted : null,
       ),
+      if (editable &&
+          !view.paper &&
+          (view.savingDraft || data.draftResponse != null))
+        Text(
+          view.savingDraft ? c.answerDraftSaving : c.timedAnswerSaved,
+          style: context.type.bodySmall,
+        ),
       if (result != null || data.submitted)
         PracticeFeedback(
           key: feedback,

@@ -1,10 +1,11 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, BackgroundTasks, Depends, Request
 
 from app.identity.contracts import IdentityProblem
 from app.identity.routes import Service, SignedIn, no_store
+from app.learning.assessment import assess
 from app.practice_sets import contracts as dto
 from app.practice_sets.service import PracticeSets
 
@@ -32,12 +33,31 @@ async def next_question(
     actor: SignedIn,
     service: Sets,
     body: dto.PlaySet,
+    request: Request,
+    background: BackgroundTasks,
 ) -> dto.AssignedPractice:
-    return await service.next(actor, child, practice, body.version, body.position)
+    return await _play(child, practice, actor, service, body, request, background)
 
 
 @router.post("/{practice}/exam", operation_id="updateAssignedExam")
 async def exam_action(
-    child: UUID, practice: UUID, actor: SignedIn, service: Sets, body: dto.ExamAction
+    child: UUID,
+    practice: UUID,
+    actor: SignedIn,
+    service: Sets,
+    body: dto.ExamAction,
+    request: Request,
+    background: BackgroundTasks,
 ) -> dto.AssignedPractice:
-    return await service.next(actor, child, practice, body.version, body.position, action=body)
+    return await _play(child, practice, actor, service, body, request, background, action=body)
+
+
+async def _play(child, practice, actor, service, body, request, background, *, action=None):
+    attempts = []
+    result = await service.next(
+        actor, child, practice, body.version, body.position, action=action, assessments=attempts
+    )
+    if model := request.app.state.exercise_assessment_model:
+        for attempt in attempts:
+            background.add_task(assess, service.identity, model, actor, child, attempt)
+    return result

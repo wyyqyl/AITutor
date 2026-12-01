@@ -29,6 +29,7 @@ class _PracticeRepository implements LearningRepository, ProgressRepository {
   int examRound = 1;
   final examFlags = <int>[];
   final receipts = <String, PracticeResult>{};
+  final drafts = <String, String>{};
   Completer<void>? checking;
   int? dictationRound;
   final reviewStatuses = <ReviewQueueStatus>[];
@@ -53,6 +54,7 @@ class _PracticeRepository implements LearningRepository, ProgressRepository {
         total: 2,
         submitted: receipts.containsKey(id),
         answer: receipts[id],
+        draftResponse: drafts[id],
         question: number == null
             ? null
             : number == 2
@@ -72,6 +74,7 @@ class _PracticeRepository implements LearningRepository, ProgressRepository {
       completed: done ? 1 : 0,
       total: 1,
       submitted: done,
+      draftResponse: drafts['timed'],
       assisted: false,
       dictationRound: null,
       exam: ExamProgress(
@@ -122,6 +125,15 @@ class _PracticeRepository implements LearningRepository, ProgressRepository {
   }
 
   @override
+  Future<void> saveAnswerDraft(
+    String child,
+    String exercise,
+    String answer,
+  ) async {
+    drafts[exercise] = answer;
+  }
+
+  @override
   Future<ReviewQueueStatus> reviewQueueStatus(String child) async {
     expect(child, 'synthetic');
     return reviewStatuses.removeAt(0);
@@ -149,6 +161,7 @@ class _PracticeRepository implements LearningRepository, ProgressRepository {
         completed: submitted ? 1 : 0,
         position: number,
         submitted: saved,
+        draftResponse: drafts['question-$number'],
         question: PracticeQuestion(
           id: 'item-$number',
           prompt: 'Prompt $number',
@@ -283,6 +296,7 @@ class _PracticeSession extends IdentitySession {
 
 Future<_PracticeSession> _open(
   WidgetTester tester, {
+  _PracticeSession? existing,
   bool failFirst = false,
   double textScale = 1,
   PracticeDeck deck = PracticeDeck.maths,
@@ -295,7 +309,7 @@ Future<_PracticeSession> _open(
   double width = 320,
   Brightness brightness = Brightness.dark,
 }) async {
-  final session = _PracticeSession()
+  final session = (existing ?? _PracticeSession())
     ..practice.failFirst = failFirst
     ..practice.dictationFinished = dictationFinished
     ..practice.navigable = navigable
@@ -303,7 +317,7 @@ Future<_PracticeSession> _open(
     ..practice.assignedResult = assignedResult
     ..practice.checking = checking
     ..practice.timed = timed;
-  addTearDown(session.dispose);
+  if (existing == null) addTearDown(session.dispose);
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = Size(width, 960);
   tester.platformDispatcher.textScaleFactorTestValue = textScale;
@@ -347,6 +361,22 @@ Future<void> _tap(WidgetTester tester, String label) async {
 }
 
 void main() {
+  testWidgets('autosaved unsubmitted answers restore when the player reopens', (
+    tester,
+  ) async {
+    final session = await _open(tester, navigable: true);
+    final field = find.byType(TextField).last;
+    await tester.enterText(field, 'My draft');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    expect(session.practice.sent, isEmpty);
+    expect(session.practice.drafts['question-2'], 'My draft');
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    await _open(tester, existing: session, navigable: true);
+    expect(tester.widget<TextField>(field).controller?.text, 'My draft');
+  });
+
   testWidgets(
     'desktop submit and next follow the question and feedback in the scrollable column',
     (tester) async {

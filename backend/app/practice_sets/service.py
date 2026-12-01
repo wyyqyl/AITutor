@@ -4,6 +4,7 @@ from uuid import uuid5
 
 from app.focus.ledger import execute
 from app.identity.errors import Failure
+from app.learning.service import LearningService
 from app.practice_sets import contracts as dto
 from app.practice_sets import player, rules
 from app.practice_sets.skills import skill_id
@@ -14,11 +15,19 @@ class PracticeSets:
         self.identity = identity
 
     async def next(
-        self, actor, child, practice, version, position=None, *, action=None
+        self, actor, child, practice, version, position=None, *, action=None, assessments
     ) -> dto.AssignedPractice:
         if actor.role != "child":
             raise Failure.CHILD_REQUIRED.error()
         scope = {"household": actor.household_id, "child": child}
+
+        async def finalize(db, scope, practice, run, now):
+            assessments.extend(
+                await LearningService(self.identity).finalize_exam_answers(
+                    db, scope, actor, practice, run, now
+                )
+            )
+
         async with self.identity.engine.begin() as db:
             await self.identity.scoped_child(db, actor, child, lock=True)
             return await player.next_question(
@@ -29,6 +38,7 @@ class PracticeSets:
                 self.identity.clock.now(),
                 position,
                 action=action,
+                finalize=finalize,
             )
 
 

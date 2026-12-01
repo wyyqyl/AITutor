@@ -11,7 +11,13 @@ from app.identity.errors import Failure
 from app.identity.service import Actor, IdentityService
 from app.learning import contracts as dto
 from app.learning import memory_store as memory
-from app.learning.grading import INDEXED_CHECKERS, evaluate, response_label, valid_indexed_response
+from app.learning.grading import (
+    INDEXED_CHECKERS,
+    complete_draft,
+    evaluate,
+    response_label,
+    valid_indexed_response,
+)
 from app.learning.playback import choice_feedback, question_at, saved_answer
 from app.practice_sets.player import can_play, exam_for_item, exam_running
 from app.tasks.audio import ITEM_VOICES, stored_clip
@@ -421,6 +427,7 @@ class LearningService:
                 connection,
                 f"""
                 SELECT e.id, e.item_version_id, e.hinted_at IS NOT NULL AS assisted, a.id IS NOT NULL AS submitted,
+                       e.draft_response,
                        a.response,a.response_mode,a.attempt_kind,{EFFECTIVE_OUTCOME} AS outcome
                 FROM learning_exercises e JOIN item_versions v ON v.id=e.item_version_id
                 LEFT JOIN learning_attempts a ON a.exercise_id = e.id
@@ -711,7 +718,8 @@ class LearningService:
             connection,
             f"""
             SELECT {PUBLIC_ITEM}, e.id AS exercise_id, e.hinted_at IS NOT NULL AS assisted,
-                   a.id IS NOT NULL AS submitted, COALESCE(m.prompt_zh, s.prompt_zh, b.prompt_zh) AS prompt_zh,
+                   a.id IS NOT NULL AS submitted, e.draft_response,
+                   COALESCE(m.prompt_zh, s.prompt_zh, b.prompt_zh) AS prompt_zh,
                    COALESCE(s.choices_zh, b.choices_zh) AS choices_zh, {PRACTICE_FORMAT},
                    ak.hint <> '' AS has_hint,
                    ak.details ? 'explanation' AS has_explanation,
@@ -738,6 +746,7 @@ class LearningService:
                 item_version_id=row["id"],
                 assisted=row["assisted"],
                 submitted=row["submitted"],
+                draft_response=row.get("draft_response"),
             ),
         )
 
@@ -877,6 +886,67 @@ class LearningService:
                 connection, actor, child_id, params, answer, response_mode
             )
 
+    async def save_answer_draft(self, actor, child_id, exercise_id, answer):
+        async with self.engine.begin() as db:
+            scope = await self._write_scope(db, actor, child_id)
+            params = {**scope, "exercise": exercise_id}
+            exercise = await self._exercise(db, params)
+            item = exercise["item_version_id"]
+            if exercise["source_kind"] == "authored" and not await can_play(db, scope, item=item):
+                raise Failure.NOT_FOUND.error()
+            exam = await exam_for_item(db, scope, item, exercise["exam_round"])
+            if exam is not None and not exam_running(exam, self.clock.now()):
+                raise Failure.EXAM_TIME_ENDED.error()
+            await ledger.execute(
+                db,
+                """UPDATE learning_exercises SET draft_response=:answer
+                   WHERE id=:exercise AND NOT EXISTS (
+                     SELECT 1 FROM learning_attempts WHERE exercise_id=:exercise
+                   )""",
+                **params,
+                answer=answer or None,
+            )
+
+    async def finalize_exam_answers(self, db, scope, actor, practice, run, now):
+        drafts = await ledger.execute(
+            db,
+            """SELECT e.id,e.draft_response,k.checker_version,v.prompt,v.choices FROM learning_exercises e
+               JOIN practice_set_items i ON i.item_version_id=e.item_version_id
+               JOIN item_versions v ON v.id=i.item_version_id
+               JOIN item_answer_keys k ON k.item_version_id=v.id
+               WHERE i.set_id=:practice AND e.household_id=:household AND e.child_id=:child
+                 AND e.exam_round=:round AND e.draft_response IS NOT NULL
+                 AND NOT EXISTS (SELECT 1 FROM learning_attempts a WHERE a.exercise_id=e.id)""",
+            **scope,
+            practice=practice,
+            round=run["round"],
+        )
+        recorded = []
+        for draft in drafts.mappings():
+            if not complete_draft(draft):
+                continue
+            exercise = draft["id"]
+            result = await self.record_attempt(
+                db,
+                actor,
+                scope["child"],
+                {**scope, "exercise": exercise, "key": uuid5(exercise, "exam-draft")},
+                draft["draft_response"],
+                exam_finalize_at=min(now, run["deadline"]),
+            )
+            recorded.append(result.id)
+        await ledger.execute(
+            db,
+            """UPDATE learning_exercises e SET draft_response=NULL FROM practice_set_items i
+               WHERE i.item_version_id=e.item_version_id AND i.set_id=:practice
+                 AND e.household_id=:household AND e.child_id=:child AND e.exam_round=:round
+                 AND e.draft_response IS NOT NULL""",
+            **scope,
+            practice=practice,
+            round=run["round"],
+        )
+        return recorded
+
     async def record_attempt(
         self,
         connection: AsyncConnection,
@@ -889,6 +959,7 @@ class LearningService:
         tutor: bool = False,
         refresh_memory: bool = True,
         review_only: bool = False,
+        exam_finalize_at: datetime | None = None,
     ) -> dto.AttemptView:
         """Record an answer in the caller's transaction, after the child is locked."""
         exercise = await self._exercise(connection, params, tutor=tutor)
@@ -934,7 +1005,11 @@ class LearningService:
             connection, params, item=exercise["item_version_id"]
         ):
             raise Failure.NOT_FOUND.error()
-        if exam is not None and not exam_running(exam, self.clock.now()):
+        if (
+            exam is not None
+            and exam_finalize_at is None
+            and not exam_running(exam, self.clock.now())
+        ):
             raise Failure.EXAM_TIME_ENDED.error()
         is_repeat = exercise["dictation_round"] is not None
         if is_recall and not await connection.scalar(
@@ -1027,8 +1102,13 @@ class LearningService:
                 "outcome": outcome,
                 "review": review,
                 "checker": exercise["checker_version"],
-                "submitted": self.clock.now(),
+                "submitted": exam_finalize_at or self.clock.now(),
             },
+        )
+        await ledger.execute(
+            connection,
+            "UPDATE learning_exercises SET draft_response=NULL WHERE id=:exercise",
+            **params,
         )
         if exam is None and refresh_memory:
             await memory.refresh_cards(

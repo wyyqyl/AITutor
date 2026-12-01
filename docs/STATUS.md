@@ -26,6 +26,7 @@ AI Tutor is a self-hosted family learning app. It uses one Flutter client for we
 
 ## Local verification
 
+- The question player saves edits to the child's exercise and restores them on reopening. Timed papers grade the latest complete saved drafts on submission or expiry. Targeted Flutter and disposable PostgreSQL checks covered restoration, cross-child isolation, expired writes and idempotent scoring.
 - Timed papers support explicit submission with an unanswered-question summary, saved review flags, and separate retakes of the same assigned version. Targeted checks covered blocked Tutor requests, sibling access, submission, deadline expiry, retakes and answer-key protection on disposable PostgreSQL.
 - Seven targeted Flutter tests and three backend tests covered automatic dictation language, mixed typed and scanned entries, and retrying the same crop. Backend tests used a disposable database and mock gateway. Dart analysis, Ruff, Chrome hot restart and the local web bundle check passed.
 - Create exercises remembers form settings on the device. Dictation photo import uses a four-corner crop and sends the selected area to the scan endpoint. Four targeted Flutter tests checked restoration, crop cancellation, removal of pixels outside the selection and the existing dictation import flows. Dart analysis and Chrome hot restart passed, and localhost serves the verified web bundle.

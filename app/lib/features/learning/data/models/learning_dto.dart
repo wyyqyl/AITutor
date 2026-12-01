@@ -34,6 +34,7 @@ abstract class ExerciseDto with _$ExerciseDto {
     required bool assisted,
     required bool submitted,
     PracticeResult? answer,
+    String? draftResponse,
   }) = _ExerciseDto;
   factory ExerciseDto.fromJson(Map<String, dynamic> json) =>
       _$ExerciseDtoFromJson(json);
@@ -103,6 +104,13 @@ abstract class SubmitAnswer with _$SubmitAnswer {
     required String response,
     required String responseMode,
   }) = _SubmitAnswer;
+  @override
+  Map<String, dynamic> toJson();
+}
+
+@Freezed(toJson: true, toStringOverride: false)
+abstract class AnswerDraft with _$AnswerDraft {
+  const factory AnswerDraft({required String response}) = _AnswerDraft;
   @override
   Map<String, dynamic> toJson();
 }

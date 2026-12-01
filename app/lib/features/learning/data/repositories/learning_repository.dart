@@ -36,6 +36,7 @@ abstract interface class LearningRepository {
     List<ReviewAnswer> answers,
   );
   Future<void> startDictationRound(String child, int round);
+  Future<void> saveAnswerDraft(String child, String exercise, String answer);
   Future<PracticeResult> submitPractice(
     String child,
     String exercise,
@@ -178,6 +179,7 @@ class ApiLearningRepository implements LearningRepository {
       assisted: exercise?.assisted ?? false,
       submitted: exercise?.submitted ?? false,
       answer: exercise?.answer,
+      draftResponse: exercise?.draftResponse,
       completed: completed,
       total: total,
       dictationRound: round,
@@ -185,6 +187,13 @@ class ApiLearningRepository implements LearningRepository {
       position: position,
     );
   }
+
+  @override
+  Future<void> saveAnswerDraft(String child, String exercise, String answer) =>
+      _transport.read(
+        () =>
+            _learning.saveDraft(child, exercise, AnswerDraft(response: answer)),
+      );
 
   @override
   Future<List<PracticeExercise>> openReviews(

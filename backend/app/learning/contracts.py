@@ -119,6 +119,7 @@ class ExerciseView(BaseModel):
     assisted: bool
     submitted: bool
     answer: PlaybackAnswer | None = Field(default=None, exclude_if=lambda value: value is None)
+    draft_response: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class HintView(BaseModel):
@@ -129,6 +130,11 @@ class AttemptSubmit(BaseModel):
     model_config = ConfigDict(extra="forbid")
     response: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
     response_mode: ResponseMode = "typed"
+
+
+class AnswerDraft(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    response: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
 
 
 class ReviewAnswer(AttemptSubmit):

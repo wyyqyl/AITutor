@@ -874,9 +874,23 @@ def test_mixed_exam_uses_typed_questions_private_keys_and_weighted_marks(world):
         client.post(paper + "/exam", headers=profile, json={**retake, "round": 2}).status_code
         == 200
     )
+    current = client.post(play, headers=profile, json={"version": 1, "position": 2}).json()
+    draft = f"{root}/exercises/{current['exercise']['id']}/answer-draft"
+    assert client.put(draft, headers=profile, json={"response": "HOT"}).status_code == 204
+    assert client.put(draft, headers=other_child, json={"response": "cold"}).status_code in (
+        403,
+        404,
+    )
+    assert len(client.get(root + "/attempts", headers=profile).json()) == 3
+    reopened = client.post(play, headers=profile, json={"version": 1, "position": 2}).json()
+    assert reopened["exercise"]["draft_response"] == "HOT"
+    assert reopened["exam"]["answered"] == [2] and reopened["exam"]["marks"] is None
     provider.clock.instant += timedelta(minutes=6)
+    assert client.put(draft, headers=profile, json={"response": "cold"}).status_code == 409
     assert client.post(tutor, headers=key(profile), json=homework).status_code == 200
-    assert client.post(play, headers=profile, json={"version": 1}).json()["exam"]["finished"]
+    expired = client.post(play, headers=profile, json={"version": 1}).json()["exam"]
+    assert expired["finished"] and expired["marks"] == 2 and expired["answered"] == [2]
+    assert client.post(play, headers=profile, json={"version": 1}).json()["exam"] == expired
 
 
 def reference_pdf():

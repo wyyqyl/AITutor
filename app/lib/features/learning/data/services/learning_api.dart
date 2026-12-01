@@ -80,6 +80,13 @@ abstract class LearningApi {
     @Body() SubmitAnswer body,
   );
 
+  @PUT('children/{child}/exercises/{exercise}/answer-draft')
+  Future<void> saveDraft(
+    @Path() String child,
+    @Path() String exercise,
+    @Body() AnswerDraft body,
+  );
+
   @GET('children/{child}/exercises/{exercise}/audio/{voice}')
   @DioResponseType(ResponseType.bytes)
   Future<Uint8List> audio(

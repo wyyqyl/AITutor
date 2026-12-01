@@ -74,6 +74,7 @@ abstract class PracticeExercise with _$PracticeExercise {
     int? dictationRound,
     ExamProgress? exam,
     PracticeResult? answer,
+    String? draftResponse,
   }) = _PracticeExercise;
 }
 

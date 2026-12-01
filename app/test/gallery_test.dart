@@ -449,6 +449,13 @@ class _FamilyAccess implements FamilyAccessRepository {
 }
 
 class _Tasks implements TaskRepository, LearningRepository {
+  @override
+  Future<void> saveAnswerDraft(
+    String child,
+    String exercise,
+    String answer,
+  ) async {}
+
   List<PracticeExercise> reviewCards = [];
   List<ReviewAnswer>? submittedReviews;
   Future<void>? reviewDelay;

@@ -332,6 +332,7 @@
   "timedPaperQuestionStatus": "{question}，{status}",
   "@timedPaperQuestionStatus": {"placeholders":{"question":{"type":"String"},"status":{"type":"String"}}},
   "timedPaperAnswered": "已儲存",
+  "answerDraftSaving": "正在儲存答案…",
   "timedPaperFlagged": "已標記",
   "taskSetDate": "選擇日期",
   "taskClearDate": "清除日期",

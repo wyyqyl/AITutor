@@ -7,6 +7,7 @@ from sqlalchemy import text
 from app.focus.ledger import execute, row
 from app.identity.errors import Failure
 from app.learning.contracts import ExerciseView, ReviewItemView
+from app.learning.grading import complete_draft
 from app.learning.memory_store import EFFECTIVE_OUTCOME, EFFECTIVE_REVISION
 from app.learning.playback import question_at, saved_answer
 from app.practice_sets import contracts as dto
@@ -78,7 +79,7 @@ async def active_exam(db, scope, now):
     )
 
 
-async def exam_run(db, scope, practice, minutes, now, action):
+async def exam_run(db, scope, practice, minutes, now, action, finalize):
     if (active := await active_exam(db, scope, now)) is not None and active != practice:
         raise Failure.EXAM_IN_PROGRESS.error()
     run = await row(
@@ -93,17 +94,26 @@ async def exam_run(db, scope, practice, minutes, now, action):
         if run and action.action == "retake" and run["round"] == action.round + 1:
             return dict(run)
         raise Failure.VERSION_CONFLICT.error()
+    if (
+        run
+        and run["finished_at"] is None
+        and (now >= run["deadline"] or (action and action.action == "submit"))
+    ):
+        await finalize(db, scope, practice, run, now)
+        finished_at = min(now, run["deadline"])
+        await execute(
+            db,
+            """UPDATE practice_exam_runs SET finished_at=:finished
+               WHERE set_id=:set AND round=:round""",
+            set=practice,
+            round=run["round"],
+            finished=finished_at,
+        )
+        run = {**run, "finished_at": finished_at}
     if run is None or (action and action.action == "retake"):
         if exam_running(run, now):
             raise Failure.EXAM_IN_PROGRESS.error()
         round = run["round"] + 1 if run else 1
-        await execute(
-            db,
-            """UPDATE practice_exam_runs SET finished_at=deadline
-               WHERE set_id=:set AND finished_at IS NULL AND deadline<=:now""",
-            set=practice,
-            now=now,
-        )
         run = await row(
             db,
             """INSERT INTO practice_exam_runs(set_id,round,started_at,deadline)
@@ -141,18 +151,6 @@ async def exam_run(db, scope, practice, minutes, now, action):
             round=run["round"],
             flags=run["flagged"],
         )
-    if run["finished_at"] is None and (
-        now >= run["deadline"] or (action and action.action == "submit")
-    ):
-        run["finished_at"] = min(now, run["deadline"])
-        await execute(
-            db,
-            """UPDATE practice_exam_runs SET finished_at=:finished
-               WHERE set_id=:set AND round=:round""",
-            set=practice,
-            round=run["round"],
-            finished=run["finished_at"],
-        )
     return run
 
 
@@ -185,7 +183,7 @@ async def exam_view(db, scope, practice, now, run, items):
         pending_marks=pending,
         round=run["round"],
         flagged=run["flagged"],
-        answered=[i for i, item in enumerate(items, 1) if item["done"]],
+        answered=[i for i, item in enumerate(items, 1) if item["done"] or complete_draft(item)],
         max_marks=await db.scalar(
             text("SELECT coalesce(sum(marks),0) FROM practice_set_items WHERE set_id=:set"),
             {"set": practice},
@@ -194,7 +192,7 @@ async def exam_view(db, scope, practice, now, run, items):
 
 
 async def next_question(
-    db, scope, practice, version, now, position=None, *, action=None
+    db, scope, practice, version, now, position=None, *, action=None, finalize
 ) -> dto.AssignedPractice:
     if not await can_play(db, scope, practice=practice, version=version):
         raise Failure.NOT_FOUND.error()
@@ -203,7 +201,7 @@ async def next_question(
     )
     if action and minutes is None:
         raise Failure.INVALID_REQUEST.error()
-    run = await exam_run(db, scope, practice, minutes, now, action) if minutes else None
+    run = await exam_run(db, scope, practice, minutes, now, action, finalize) if minutes else None
     round = run["round"] if run else 1
     result = await execute(
         db,
@@ -216,7 +214,7 @@ async def next_question(
                k.details->>'explanation' AS explanation,
                v.subject,
                p.questions->(i.position-1)->>'format' AS question_type,
-               e.id AS exercise_id, e.hinted_at IS NOT NULL AS assisted,
+               e.id AS exercise_id, e.hinted_at IS NOT NULL AS assisted,e.draft_response,
                a.id IS NOT NULL AS done, a.id IS NOT NULL AS submitted,
                a.response,a.response_mode,a.attempt_kind,{EFFECTIVE_OUTCOME} AS outcome,
                CASE WHEN revision.revision IS NULL THEN ai.outcome END AS ai_suggestion,
@@ -277,6 +275,7 @@ async def next_question(
             assisted=current["assisted"],
             submitted=current["done"],
             answer=saved_answer(current, reveal=minutes is None or finished, include_feedback=True),
+            draft_response=current["draft_response"] if not finished else None,
         )
     checker = current["checker_version"]
     progress.item = ReviewItemView.model_validate(

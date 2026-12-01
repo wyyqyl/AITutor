@@ -97,6 +97,15 @@ def valid_indexed_response(checker: str, response: str, prompt: str, choices: li
     return len(indices) == len(options)
 
 
+def complete_draft(item):
+    response = item["draft_response"]
+    checker = item["checker_version"]
+    return bool(response) and (
+        checker not in INDEXED_CHECKERS
+        or valid_indexed_response(checker, response, item["prompt"], item["choices"])
+    )
+
+
 def response_label(checker: str, response: str, choices: list[dict]) -> str:
     labels = {choice["id"]: choice["label"] for choice in choices}
     if checker not in INDEXED_CHECKERS:

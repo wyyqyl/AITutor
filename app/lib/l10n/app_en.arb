@@ -345,6 +345,7 @@
   "timedPaperQuestionStatus": "{question}, {status}",
   "@timedPaperQuestionStatus": {"placeholders":{"question":{"type":"String"},"status":{"type":"String"}}},
   "timedPaperAnswered": "Saved",
+  "answerDraftSaving": "Saving answer…",
   "timedPaperFlagged": "Flagged",
   "taskSetDate": "Set date",
   "taskClearDate": "Clear date",

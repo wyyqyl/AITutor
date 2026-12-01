@@ -169,6 +169,18 @@ async def submit(
     return receipt
 
 
+@router.put(
+    "/children/{child_id}/exercises/{exercise_id}/answer-draft",
+    operation_id="saveLearningAnswerDraft",
+    status_code=204,
+)
+async def save_answer_draft(
+    child_id: UUID, exercise_id: UUID, answer: dto.AnswerDraft, actor: SignedIn, service: Learning
+) -> Response:
+    await service.save_answer_draft(actor, child_id, exercise_id, answer.response)
+    return Response(status_code=204)
+
+
 @router.get(
     "/children/{child_id}/attempts",
     operation_id="listLearningAttempts",
