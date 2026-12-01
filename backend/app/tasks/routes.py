@@ -466,6 +466,24 @@ async def previous(
     return await move_word(child, assignment, run, body, actor, service, previous=True)
 
 
+@router.put(
+    "/children/{child}/tasks/{assignment}/dictation/{run}/position",
+    operation_id="selectDictationWord",
+)
+async def select_word(
+    child: UUID,
+    assignment: UUID,
+    run: UUID,
+    body: dto.DictationPosition,
+    actor: SignedIn,
+    service: Service,
+) -> dto.DictationView:
+    async with service.engine.begin() as db:
+        saved = await child_assignment(db, service, actor, child, assignment)
+        current, spec = await dictation.current(db, saved, run)
+        return await dictation.select_word(db, current, spec, body.position, service.clock.now())
+
+
 async def move_word(child, assignment, run, body, actor, service, *, previous=False, manual=False):
     async with service.engine.begin() as db:
         saved = await child_assignment(db, service, actor, child, assignment)
@@ -558,5 +576,7 @@ async def play_audio(
             or current["paused_seconds"] is not None
         ):
             raise Failure.NOT_FOUND.error()
-        clip = await dictation.clip(db, saved, dictation.audio_position(current), current["voice"])
+        clip = await dictation.clip(
+            db, saved, dictation.audio_position(current, position), current["voice"]
+        )
         return Response(clip["wav"], media_type="audio/wav", headers={"Cache-Control": "no-store"})

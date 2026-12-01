@@ -44,11 +44,13 @@ class DictationSetupView extends ConsumerWidget {
                 ? options.voice
                 : task.voices.firstOrNull;
             final repetitions = options.repetitions.clamp(1, 5);
-            final pace = options.secondsPerCharacter.clamp(1, 10);
+            const maxPace = 30;
+            final pace = options.secondsPerCharacter.clamp(1, maxPace);
             final setup = ref.read(provider.notifier);
             final exam = mode == 'exam';
             final learn = mode == 'learn';
             final count = state.list.total;
+            final examActive = state.list.examActive;
             final selected = selectedWords(state);
             final all = selected.length == count;
             final wordStyle = task.subject == 'chinese'
@@ -84,7 +86,29 @@ class DictationSetupView extends ConsumerWidget {
                         ],
                       ),
                     ),
-                  if (exam) ...[
+                  if (!exam)
+                    _setting(
+                      context,
+                      learn ? c.dictationAutoPlay : c.dictationAutoNext,
+                      Semantics(
+                        label: learn
+                            ? c.dictationAutoPlay
+                            : c.dictationAutoNext,
+                        child: Switch(
+                          value: learn
+                              ? options.autoplay
+                              : options.automaticNext,
+                          onChanged: busy
+                              ? null
+                              : (value) => setup.setOptions(
+                                  learn
+                                      ? options.copyWith(autoplay: value)
+                                      : options.copyWith(automaticNext: value),
+                                ),
+                        ),
+                      ),
+                    ),
+                  if (exam || (!learn && options.automaticNext)) ...[
                     _setting(
                       context,
                       c.dictationRepetitions,
@@ -107,9 +131,9 @@ class DictationSetupView extends ConsumerWidget {
                       _stepper(
                         context,
                         c.dictationPace,
-                        c.dictationTimePerCharacter(pace),
+                        c.dictationTimeLeft(pace),
                         pace,
-                        10,
+                        maxPace,
                         busy
                             ? null
                             : (value) => setup.setOptions(
@@ -117,28 +141,7 @@ class DictationSetupView extends ConsumerWidget {
                               ),
                       ),
                     ),
-                  ] else
-                    _setting(
-                      context,
-                      learn ? c.dictationAutoPlay : c.dictationAutoNext,
-                      Semantics(
-                        label: learn
-                            ? c.dictationAutoPlay
-                            : c.dictationAutoNext,
-                        child: Switch(
-                          value: learn
-                              ? options.autoplay
-                              : options.automaticNext,
-                          onChanged: busy
-                              ? null
-                              : (value) => setup.setOptions(
-                                  learn
-                                      ? options.copyWith(autoplay: value)
-                                      : options.copyWith(automaticNext: value),
-                                ),
-                        ),
-                      ),
-                    ),
+                  ],
                 ],
               ),
             );
@@ -146,7 +149,7 @@ class DictationSetupView extends ConsumerWidget {
               actions: [
                 IconButton.filledTonal(
                   tooltip: c.dictationStart,
-                  onPressed: busy || selected.isEmpty
+                  onPressed: busy || (!examActive && selected.isEmpty)
                       ? null
                       : () => run.start(
                           StartDictation(
@@ -154,10 +157,16 @@ class DictationSetupView extends ConsumerWidget {
                             voice: voice,
                             repetitions: repetitions,
                             secondsPerCharacter: pace,
-                            positions: exam || all ? null : selected,
+                            positions: examActive || all ? null : selected,
                           ),
                           autoplay: options.autoplay,
                           automaticNext: options.automaticNext,
+                          learnWords: learn
+                              ? [
+                                  for (final index in selected)
+                                    state.list.words[index],
+                                ]
+                              : const [],
                         ),
                   icon: busy
                       ? const ActionSpinner(size: 20)
@@ -169,34 +178,9 @@ class DictationSetupView extends ConsumerWidget {
                 spacing: 10,
                 children: [
                   SectionTitle(task.title),
-                  DefaultTabController(
-                    key: ValueKey(mode),
-                    length: 3,
-                    initialIndex: const [
-                      'learn',
-                      'practice',
-                      'exam',
-                    ].indexOf(mode),
-                    child: ExcludeFocus(
-                      excluding: busy || state.list.examActive,
-                      child: IgnorePointer(
-                        ignoring: busy || state.list.examActive,
-                        child: TabBar(
-                          tabs: [
-                            Tab(text: c.dictationLearn),
-                            Tab(text: c.practice),
-                            Tab(text: c.dictationExam),
-                          ],
-                          onTap: (index) => setup.chooseMode(
-                            const ['learn', 'practice', 'exam'][index],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  if (exam)
+                  if (examActive)
                     StatusLabel(
-                      c.dictationAllExamWords(count),
+                      c.dictationExamWordCount(count),
                       Icons.list_alt_outlined,
                     )
                   else
@@ -247,6 +231,31 @@ class DictationSetupView extends ConsumerWidget {
                         ],
                       ),
                     ),
+                  DefaultTabController(
+                    key: ValueKey(mode),
+                    length: 3,
+                    initialIndex: const [
+                      'learn',
+                      'practice',
+                      'exam',
+                    ].indexOf(mode),
+                    child: ExcludeFocus(
+                      excluding: busy || examActive,
+                      child: IgnorePointer(
+                        ignoring: busy || examActive,
+                        child: TabBar(
+                          tabs: [
+                            Tab(text: c.dictationLearn),
+                            Tab(text: c.practice),
+                            Tab(text: c.dictationExam),
+                          ],
+                          onTap: (index) => setup.chooseMode(
+                            const ['learn', 'practice', 'exam'][index],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                   settings,
                 ],
               ),
@@ -287,7 +296,8 @@ class DictationSetupView extends ConsumerWidget {
         onPressed: change != null && value > 1 ? () => change(value - 1) : null,
         icon: const Icon(Icons.remove),
       ),
-      Flexible(
+      SizedBox(
+        width: 48,
         child: Text(
           display,
           textAlign: TextAlign.center,

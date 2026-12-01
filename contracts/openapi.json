@@ -1377,7 +1377,7 @@
           },
           "seconds_per_character": {
             "default": 2,
-            "maximum": 10.0,
+            "maximum": 30.0,
             "minimum": 1.0,
             "title": "Seconds Per Character",
             "type": "integer"
@@ -13071,6 +13071,84 @@
           }
         ],
         "summary": "Pause Exam",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
+    "/api/v1/children/{child}/tasks/{assignment}/dictation/{run}/position": {
+      "put": {
+        "operationId": "selectDictationWord",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "child",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Child",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "assignment",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Assignment",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "run",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DictationPosition"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DictationView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Select Word",
         "tags": [
           "tasks"
         ]

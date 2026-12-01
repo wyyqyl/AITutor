@@ -452,7 +452,7 @@ def test_dictation_modes_keep_exam_words_private(world, monkeypatch, subject, vo
     assert setup.json() == {"words": words, "total": 2, "exam_active": False}
     assert setup.headers["cache-control"] == "no-store"
     assert client.get(base, headers=parent).status_code == 403
-    for mode, positions in (("exam", [1]), ("learn", [2]), ("practice", [0, 0])):
+    for mode, positions in (("exam", []), ("learn", [2]), ("practice", [0, 0])):
         response = client.post(
             base, headers=key(profile), json={"mode": mode, "positions": positions}
         )
@@ -463,6 +463,10 @@ def test_dictation_modes_keep_exam_words_private(world, monkeypatch, subject, vo
     ).json()
     assert (subset["position"], subset["total"], subset["word"]) == (0, 1, None)
     subset_path = f"{base}/{subset['id']}"
+    assert (
+        client.put(subset_path + "/position", headers=profile, json={"position": 0}).status_code
+        == 404
+    )
     assert client.get(subset_path + "/reveal/0", headers=profile).json()["word"] == words[1]
     assert client.get(subset_path + "/audio/0", headers=profile).content == second_clip
     assert client.get(subset_path + "/audio/1", headers=profile).status_code == 404
@@ -476,19 +480,69 @@ def test_dictation_modes_keep_exam_words_private(world, monkeypatch, subject, vo
         "finished"
     ]
     assert client.get(root + "/tasks", headers=profile).json()[0]["completed_at"] is None
+    subset_exam = client.post(
+        base, headers=key(profile), json={"mode": "exam", "positions": [1]}
+    ).json()
+    assert (subset_exam["total"], subset_exam["word"]) == (1, None)
+    assert subset_exam["seconds_left"] == pytest.approx(
+        2 * sum(character.isalnum() for character in words[1]) + 2 * clip_seconds / 0.8
+    )
+    assert client.get(base, headers=profile).json() == {
+        "words": [],
+        "total": 1,
+        "exam_active": True,
+    }
+    assert (
+        client.post(base, headers=key(profile), json={"mode": "exam", "positions": [0]}).status_code
+        == 409
+    )
+    restarted_subset = client.post(base, headers=key(profile), json={"mode": "exam"}).json()
+    assert (restarted_subset["position"], restarted_subset["total"], restarted_subset["word"]) == (
+        0,
+        1,
+        None,
+    )
+    subset_exam_path = f"{base}/{restarted_subset['id']}"
+    assert client.get(subset_exam_path + "/audio/0", headers=profile).content == second_clip
+    assert client.get(subset_exam_path + "/reveal/0", headers=profile).status_code == 404
+    provider.clock.instant += timedelta(seconds=restarted_subset["seconds_left"] + 1)
+    done = client.post(subset_exam_path + "/next", headers=profile, json={"position": 0}).json()
+    assert done["finished"] and done["word"] is None
+    assert client.get(root + "/tasks", headers=profile).json()[0]["completed_at"] is None
+
+    subset_learn = client.post(
+        base, headers=key(profile), json={"mode": "learn", "positions": [1]}
+    ).json()
+    subset_position = f"{base}/{subset_learn['id']}/position"
+    assert (
+        client.put(subset_position, headers=profile, json={"position": 0}).json()["word"]
+        == words[1]
+    )
+    assert client.put(subset_position, headers=profile, json={"position": 1}).status_code == 404
 
     learn_key, practice_key = key(profile), key(profile)
     learn_body = {"mode": "learn", "voice": other_voice}
     learn = client.post(base, headers=learn_key, json=learn_body).json()
     assert learn["word"] == words[0] and learn["voice"] == other_voice
-    practice = client.post(base, headers=practice_key, json={"mode": "practice"}).json()
+    position = f"{base}/{learn['id']}/position"
+    assert client.put(position, headers=parent, json={"position": 1}).status_code == 403
+    for _ in range(2):
+        jumped = client.put(position, headers=profile, json={"position": 1}).json()
+        assert (jumped["position"], jumped["word"]) == (1, words[1])
+    assert client.put(position, headers=profile, json={"position": 0}).json()["word"] == words[0]
+    practice_body = {"mode": "practice", "repetitions": 3, "seconds_per_character": 30}
+    started_practice = client.post(base, headers=practice_key, json=practice_body)
+    assert started_practice.status_code == 200, started_practice.text
+    practice = started_practice.json()
     assert practice["word"] is None
+    assert practice["repetitions"] == 3
+    assert practice["pause_seconds"] == 30 * sum(character.isalnum() for character in words[0])
     assert (
         client.get(f"{base}/{practice['id']}/reveal/0", headers=profile).json()["word"] == words[0]
     )
     for run in (learn, practice):
         is_learn = run["mode"] == "learn"
-        start_body = learn_body if is_learn else {"mode": "practice"}
+        start_body = learn_body if is_learn else practice_body
         start_key = learn_key if is_learn else practice_key
         path = f"{base}/{run['id']}"
         first_word = words[0] if is_learn else None
@@ -520,19 +574,25 @@ def test_dictation_modes_keep_exam_words_private(world, monkeypatch, subject, vo
         else:
             practice = fresh
     assert client.get(root + "/tasks", headers=profile).json()[0]["completed_at"] is None
+    assert (
+        client.post(
+            base, headers=key(profile), json={"mode": "exam", "seconds_per_character": 31}
+        ).status_code
+        == 422
+    )
     exam = client.post(
         base,
         headers=key(profile),
-        json={"mode": "exam", "repetitions": 3, "seconds_per_character": 2},
+        json={"mode": "exam", "repetitions": 3, "seconds_per_character": 30},
     ).json()
     exam_path = f"{base}/{exam['id']}"
     assert (
         exam["word"] is None
-        and exam["pause_seconds"] == 2 * sum(character.isalnum() for character in words[0])
+        and exam["pause_seconds"] == 30 * sum(character.isalnum() for character in words[0])
         and exam["repetitions"] == 3
     )
     assert exam["seconds_left"] == pytest.approx(
-        2 * sum(character.isalnum() for character in words[0]) + 3 * clip_seconds / 0.8
+        30 * sum(character.isalnum() for character in words[0]) + 3 * clip_seconds / 0.8
     )
     assert client.get(base, headers=profile).json() == {
         "words": [],
@@ -540,6 +600,16 @@ def test_dictation_modes_keep_exam_words_private(world, monkeypatch, subject, vo
         "exam_active": True,
     }
     assert client.post(base, headers=key(profile), json={"mode": "learn"}).status_code == 409
+    assert (
+        client.put(
+            f"{base}/{learn['id']}/position", headers=profile, json={"position": 0}
+        ).status_code
+        == 409
+    )
+    assert (
+        client.put(exam_path + "/position", headers=profile, json={"position": 1}).status_code
+        == 404
+    )
     assert client.get(f"{base}/{practice['id']}/reveal/0", headers=profile).status_code == 409
     assert (
         client.post(

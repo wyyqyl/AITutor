@@ -12,7 +12,7 @@ part 'dictation_setup_view_model.g.dart';
 typedef DictationSetupState = ({
   DictationSetup list,
   DictationPreferences preferences,
-  Map<String, List<int>?> selections,
+  List<int>? selection,
 });
 
 @riverpod
@@ -23,14 +23,13 @@ class DictationSetupViewModel extends _$DictationSetupViewModel {
     AssignedTask task,
   ) async {
     final store = ref.watch(dictationPreferencesRepositoryProvider);
-    final (list, saved, learn, practice) = await (
+    final (list, saved, selection) = await (
       session.request(
         ref.watch(taskRepositoryProvider.future),
         (repo) => repo.dictationSetup(task.childId, task.id),
       ),
       store.read(task.childId, task.subject),
-      store.readSelection(task, 'learn'),
-      store.readSelection(task, 'practice'),
+      store.readSelection(task),
     ).wait;
     final mode = list.examActive
         ? 'exam'
@@ -40,10 +39,7 @@ class DictationSetupViewModel extends _$DictationSetupViewModel {
     return (
       list: list,
       preferences: saved.copyWith(mode: mode),
-      selections: Map<String, List<int>?>.unmodifiable({
-        'learn': learn,
-        'practice': practice,
-      }),
+      selection: selection == null ? null : List<int>.unmodifiable(selection),
     );
   }
 
@@ -67,7 +63,7 @@ class DictationSetupViewModel extends _$DictationSetupViewModel {
     state = AsyncData((
       list: current.list,
       preferences: preferences,
-      selections: current.selections,
+      selection: current.selection,
     ));
     ref
         .read(dictationPreferencesRepositoryProvider)
@@ -92,26 +88,22 @@ class DictationSetupViewModel extends _$DictationSetupViewModel {
 
   void _select(List<int> selection) {
     final current = state.value!;
-    final mode = current.preferences.mode;
-    if (mode == 'exam' || current.list.examActive) return;
+    if (current.list.examActive) return;
     state = AsyncData((
       list: current.list,
       preferences: current.preferences,
-      selections: Map<String, List<int>?>.unmodifiable({
-        ...current.selections,
-        mode: List<int>.unmodifiable(selection),
-      }),
+      selection: List<int>.unmodifiable(selection),
     ));
     ref
         .read(dictationPreferencesRepositoryProvider)
-        .writeSelection(task, mode, selection)
+        .writeSelection(task, selection)
         .ignore();
   }
 }
 
 List<int> selectedWords(DictationSetupState state) {
   final count = state.list.total;
-  final saved = state.selections[state.preferences.mode];
+  final saved = state.selection;
   return saved == null
         ? List.generate(count, (i) => i)
         : saved.where((i) => i >= 0 && i < count).toSet().toList()

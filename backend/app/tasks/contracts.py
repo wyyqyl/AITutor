@@ -263,7 +263,7 @@ class DictationStart(practice.Input):
     mode: Mode
     voice: Voice | None = None
     repetitions: Annotated[int, Field(strict=True, ge=1, le=5)] = 2
-    seconds_per_character: Annotated[int, Field(strict=True, ge=1, le=10)] = 2
+    seconds_per_character: Annotated[int, Field(strict=True, ge=1, le=30)] = 2
     positions: (
         Annotated[list[DictationIndex], Field(min_length=1, max_length=practice.MAX_QUESTIONS)]
         | None

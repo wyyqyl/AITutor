@@ -10,12 +10,8 @@ part 'dictation_preferences.g.dart';
 abstract interface class DictationPreferencesRepository {
   Future<DictationPreferences> read(String child, String subject);
   Future<void> write(String child, String subject, DictationPreferences value);
-  Future<List<int>?> readSelection(AssignedTask task, String mode);
-  Future<void> writeSelection(
-    AssignedTask task,
-    String mode,
-    List<int> indices,
-  );
+  Future<List<int>?> readSelection(AssignedTask task);
+  Future<void> writeSelection(AssignedTask task, List<int> indices);
 }
 
 @Riverpod(keepAlive: true)
@@ -30,8 +26,8 @@ class LocalDictationPreferences implements DictationPreferencesRepository {
 
   String _key(String child, String subject) => 'dictation.v1.$child.$subject';
 
-  String _selectionKey(AssignedTask task, String mode) =>
-      'dictation.selection.v1.${task.childId}.${task.id}.${task.taskVersion}.$mode';
+  String _selectionKey(AssignedTask task) =>
+      'dictation.selection.v1.${task.childId}.${task.id}.${task.taskVersion}';
 
   @override
   Future<DictationPreferences> read(String child, String subject) async {
@@ -50,10 +46,10 @@ class LocalDictationPreferences implements DictationPreferencesRepository {
   }
 
   @override
-  Future<List<int>?> readSelection(AssignedTask task, String mode) async {
+  Future<List<int>?> readSelection(AssignedTask task) async {
     try {
       await _pending;
-      final value = await preferences.getStringList(_selectionKey(task, mode));
+      final value = await preferences.getStringList(_selectionKey(task));
       return value?.map(int.tryParse).whereType<int>().toList();
     } on Object {
       return null;
@@ -76,12 +72,8 @@ class LocalDictationPreferences implements DictationPreferencesRepository {
   );
 
   @override
-  Future<void> writeSelection(
-    AssignedTask task,
-    String mode,
-    List<int> indices,
-  ) => _write(
-    () => preferences.setStringList(_selectionKey(task, mode), [
+  Future<void> writeSelection(AssignedTask task, List<int> indices) => _write(
+    () => preferences.setStringList(_selectionKey(task), [
       for (final index in indices) '$index',
     ]),
   );

@@ -96,8 +96,7 @@ def run_words(run, spec):
     return spec.words if positions is None else [spec.words[index] for index in positions]
 
 
-def audio_position(run):
-    position = run["position"]
+def audio_position(run, position):
     positions = run["word_positions"]
     return position if positions is None else positions[position]
 
@@ -121,12 +120,15 @@ async def clip(db, assigned, position, voice):
 
 
 async def cutoff(db, assigned, spec, position, run, now):
-    if run["mode"] != "exam" or position == len(spec.words):
+    if run["mode"] != "exam":
         return None
-    seconds = (await clip(db, assigned, position, run["voice"]))["seconds"]
+    words = run_words(run, spec)
+    if position == len(words):
+        return None
+    seconds = (await clip(db, assigned, audio_position(run, position), run["voice"]))["seconds"]
     return now + timedelta(
         seconds=seconds * run["repetitions"] / PLAYBACK_RATE
-        + writing_seconds(spec.words[position], run["seconds_per_character"])
+        + writing_seconds(words[position], run["seconds_per_character"])
     )
 
 
@@ -144,9 +146,11 @@ async def setup(db, assigned):
     spec = dto.TaskInput.model_validate(assigned["snapshot"])
     if spec.kind != "dictation":
         raise Failure.NOT_FOUND.error()
-    active = await exam_in_progress(db, assigned["id"]) is not None
+    exam = await exam_in_progress(db, assigned["id"])
     return dto.DictationSetup(
-        words=[] if active else spec.words, total=len(spec.words), exam_active=active
+        words=[] if exam else spec.words,
+        total=len(run_words(exam, spec)) if exam else len(spec.words),
+        exam_active=exam is not None,
     )
 
 
@@ -163,8 +167,6 @@ async def start(db, assigned, body, key, now):
         if len(selected) != len(body.positions) or selected[-1] >= len(spec.words):
             raise Failure.INVALID_REQUEST.error()
         if len(selected) != len(spec.words):
-            if body.mode == "exam":
-                raise Failure.INVALID_REQUEST.error()
             positions = selected
     run_id = uuid5(assigned["id"], f"dictation:{key}")
     prior = await row(
@@ -173,6 +175,8 @@ async def start(db, assigned, body, key, now):
         run=run_id,
         id=assigned["id"],
     )
+    if exam and body.positions is None:
+        positions = (prior or exam)["word_positions"]
     if prior:
         if prior["mode"] != body.mode or prior["word_positions"] != positions:
             raise Failure.REQUEST_CONFLICT.error()
@@ -191,11 +195,20 @@ async def start(db, assigned, body, key, now):
                 voice=body.voice,
             )
         return show(prior, spec, now)
+    if exam and positions != exam["word_positions"]:
+        raise Failure.EXAM_IN_PROGRESS.error()
     available = await audio.voices_for(db, assigned)
     voice = body.voice or (spec.voice if spec.voice in available else next(iter(available), None))
     if voice not in available:
         raise Failure.DICTATION_AUDIO_REQUIRED.error()
-    timing = await cutoff(db, assigned, spec, 0, {**body.model_dump(), "voice": voice}, now)
+    timing = await cutoff(
+        db,
+        assigned,
+        spec,
+        0,
+        {**body.model_dump(), "voice": voice, "word_positions": positions},
+        now,
+    )
     await execute(
         db,
         "DELETE FROM dictation_runs WHERE assignment_id=:id AND mode=:mode AND finished_at IS NULL",
@@ -235,6 +248,19 @@ async def current(db, assigned, run_id):
     if run["mode"] != "exam" and await exam_in_progress(db, assigned["id"]):
         raise Failure.EXAM_IN_PROGRESS.error()
     return run, dto.TaskInput.model_validate(assigned["snapshot"])
+
+
+async def select_word(db, run, spec, position, now):
+    if run["mode"] != "learn" or run["finished_at"] or position >= len(run_words(run, spec)):
+        raise Failure.NOT_FOUND.error()
+    if run["position"] != position:
+        run = await row(
+            db,
+            "UPDATE dictation_runs SET position=:position WHERE id=:run RETURNING *",
+            run=run["id"],
+            position=position,
+        )
+    return show(run, spec, now)
 
 
 async def discard_exam(db, assigned, run_id):

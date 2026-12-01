@@ -50,6 +50,7 @@ class WorkspaceShell extends ConsumerStatefulWidget {
 class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
   final _actions = ValueNotifier<List<Widget>>(const []);
   final _floatingAction = ValueNotifier<Widget?>(null);
+  bool _drawerOpen = true;
 
   WorkspaceScreen? get screen => widget.screen;
   IdentitySession get identity => widget.identity;
@@ -74,6 +75,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
   Widget _buildShell(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
     final phone = width < compactWidth;
+    final showDrawer = !phone && _drawerOpen;
     final tutorChild =
         screen == WorkspaceScreen.tutor && identity.workspaceIsParent == false
         ? identity.actor?.childId
@@ -81,7 +83,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
     final expandedRail = width >= (tutorChild == null ? desktopWidth : 1200);
     final tutorInline =
         width -
-            (phone
+            (!showDrawer
                 ? 0
                 : expandedRail
                 ? 218
@@ -111,6 +113,37 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
     final routes = WorkspaceScreen.workspaces
         .where((route) => route.isParent == isParent)
         .toList();
+    final leading = [
+      if (!phone)
+        IconButton(
+          tooltip: showDrawer ? c.hideNavigation : c.showNavigation,
+          icon: Icon(showDrawer ? Icons.menu_open : Icons.menu),
+          onPressed: () => setState(() => _drawerOpen = !_drawerOpen),
+        ),
+      if (tutor != null)
+        Builder(
+          builder: (context) => IconButton(
+            tooltip: tutorInline && tutorHeader!.$2
+                ? c.tutorChatHideHistory
+                : c.tutorChatShowHistory,
+            icon: const Icon(Icons.view_sidebar_outlined),
+            onPressed: () => tutorInline
+                ? ref.read(tutor.notifier).showHistory(!tutorHeader!.$2)
+                : Scaffold.of(context).openDrawer(),
+          ),
+        )
+      else if (backPath != null)
+        BackButton(
+          onPressed: () {
+            if (screen == WorkspaceScreen.dictation &&
+                dictationGuard?.confirm != null) {
+              dictationGuard!.mayExit();
+            } else {
+              _backToWorkspace(context, backPath);
+            }
+          },
+        ),
+    ];
     return Scaffold(
       drawerEnableOpenDragGesture: false,
       drawer: tutorChild != null && !tutorInline
@@ -118,32 +151,16 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
           : null,
       appBar: AppBar(
         automaticallyImplyLeading: false,
-        leading: tutor != null
-            ? Builder(
-                builder: (context) => IconButton(
-                  tooltip: tutorInline && tutorHeader!.$2
-                      ? c.tutorChatHideHistory
-                      : c.tutorChatShowHistory,
-                  icon: Icon(
-                    tutorInline ? Icons.view_sidebar_outlined : Icons.menu,
-                  ),
-                  onPressed: () => tutorInline
-                      ? ref.read(tutor.notifier).showHistory(!tutorHeader!.$2)
-                      : Scaffold.of(context).openDrawer(),
-                ),
-              )
-            : backPath == null
-            ? null
-            : BackButton(
-                onPressed: () {
-                  if (screen == WorkspaceScreen.dictation &&
-                      dictationGuard?.confirm != null) {
-                    dictationGuard!.mayExit();
-                  } else {
-                    _backToWorkspace(context, backPath);
-                  }
-                },
-              ),
+        leadingWidth: leading.length > 1 ? 96 : null,
+        leading: switch (leading) {
+          [] => null,
+          [final button] => button,
+          _ => Row(
+            children: [
+              for (final button in leading) SizedBox(width: 48, child: button),
+            ],
+          ),
+        },
         title: SelectionArea(
           child: Text(
             GoRouterState.of(context).uri.path == familyAccessPath
@@ -234,13 +251,18 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (!phone)
+            if (showDrawer)
               SelectionArea(
-                child: _Navigation(
-                  routes: routes,
-                  active: screen?.workspace ?? screen,
-                  includeSettings: true,
-                  expanded: expandedRail,
+                child: Drawer(
+                  width: expandedRail ? 218 : 88,
+                  shape: const RoundedRectangleBorder(),
+                  elevation: 0,
+                  child: _Navigation(
+                    routes: routes,
+                    active: screen?.workspace ?? screen,
+                    includeSettings: true,
+                    expanded: expandedRail,
+                  ),
                 ),
               ),
             Expanded(

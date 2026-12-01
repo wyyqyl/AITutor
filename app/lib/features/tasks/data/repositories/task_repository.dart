@@ -52,6 +52,12 @@ abstract interface class TaskRepository {
     String assignment,
     DictationTurn current,
   );
+  Future<DictationTurn> selectWord(
+    String child,
+    String assignment,
+    String run,
+    int position,
+  );
   Future<DictationTurn> reveal(
     String child,
     String assignment,
@@ -198,6 +204,20 @@ class ApiTaskRepository implements TaskRepository {
       assignment,
       current.id,
       WordPosition(position: current.position),
+    ),
+  );
+  @override
+  Future<DictationTurn> selectWord(
+    String child,
+    String assignment,
+    String run,
+    int position,
+  ) => transport.read(
+    () => api.selectWord(
+      child,
+      assignment,
+      run,
+      WordPosition(position: position),
     ),
   );
   @override

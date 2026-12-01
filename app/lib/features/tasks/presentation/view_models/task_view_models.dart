@@ -248,8 +248,10 @@ class DictationViewModel extends _$DictationViewModel {
   bool _retryingNext = false;
   bool _repeatOnResume = false;
   int _playGeneration = 0;
+  List<String> _learnWords = const [];
 
   bool get retryingNext => _retryingNext;
+  List<String> get learnWords => _learnWords;
 
   @override
   DictationState build(
@@ -279,10 +281,12 @@ class DictationViewModel extends _$DictationViewModel {
     StartDictation body, {
     required bool autoplay,
     required bool automaticNext,
+    List<String> learnWords = const [],
   }) async {
     if (state.busy) return;
     _autoplay = autoplay || body.mode != 'learn';
     _automaticNext = body.mode == 'practice' && automaticNext;
+    _learnWords = List.unmodifiable(learnWords);
     await _change(
       (repo) => repo.start(child, assignment, body),
       playOnArrival: true,
@@ -293,6 +297,24 @@ class DictationViewModel extends _$DictationViewModel {
       _move(forward: true, manual: manual);
 
   Future<void> previous() => _move(forward: false);
+
+  Future<void> selectWord(int position) async {
+    final turn = state.turn;
+    if (turn == null ||
+        turn.mode != 'learn' ||
+        turn.finished ||
+        state.busy ||
+        position == turn.position ||
+        position < 0 ||
+        position >= turn.total) {
+      return;
+    }
+    stop();
+    await _change(
+      (repo) => repo.selectWord(child, assignment, turn.id, position),
+      playOnArrival: true,
+    );
+  }
 
   Future<void> _move({required bool forward, bool manual = false}) async {
     final current = state.turn;
@@ -381,8 +403,6 @@ class DictationViewModel extends _$DictationViewModel {
         _writeFor(seconds);
       } else if (before.playing) {
         unawaited(play());
-      } else if (_automaticNext && before.turn != null) {
-        _advanceAfter(Duration(seconds: before.turn!.pauseSeconds));
       }
     };
   }
@@ -398,7 +418,7 @@ class DictationViewModel extends _$DictationViewModel {
         !(turn.word?.contains(character) ?? false)) {
       return false;
     }
-    stop();
+    if (!_automaticNext || state.writing == null) stop();
     final generation = _playGeneration;
     try {
       final clips = await ref.read(pronunciationClipsProvider(language).future);
@@ -419,7 +439,22 @@ class DictationViewModel extends _$DictationViewModel {
   Future<void> reveal() async {
     final current = state.turn;
     if (current == null || current.mode != 'practice') return;
-    await _change((repo) => repo.reveal(child, assignment, current));
+    await _change(
+      (repo) => repo.reveal(child, assignment, current),
+      preserveWriting: true,
+    );
+  }
+
+  void hideAnswer() {
+    final turn = state.turn;
+    if (turn == null || turn.mode != 'practice' || state.busy) return;
+    state = (
+      turn: turn.copyWith(word: null),
+      busy: state.busy,
+      playing: state.playing,
+      writing: state.writing,
+      error: state.error,
+    );
   }
 
   Future<void> _change(
@@ -443,7 +478,7 @@ class DictationViewModel extends _$DictationViewModel {
         turn: turn,
         busy: false,
         playing: state.playing,
-        writing: preserveWriting ? before.writing : null,
+        writing: preserveWriting ? state.writing : null,
         error: null,
       );
       if (turn.finished) {
@@ -489,7 +524,7 @@ class DictationViewModel extends _$DictationViewModel {
     _writingTimer?.cancel();
     state = (
       turn: state.turn,
-      busy: false,
+      busy: state.busy,
       playing: false,
       writing: seconds,
       error: null,
@@ -538,6 +573,7 @@ class DictationViewModel extends _$DictationViewModel {
     _writingTimer?.cancel();
     _audio.stop();
     final exam = turn.mode == 'exam';
+    final timed = exam || _automaticNext;
     if (exam && turn.secondsLeft == 0) {
       _advanceAfter(Duration.zero);
       return;
@@ -562,16 +598,12 @@ class DictationViewModel extends _$DictationViewModel {
           ),
         );
       }
-      for (var i = 0; i < (exam ? turn.repetitions : 1); i++) {
+      for (var i = 0; i < (timed ? turn.repetitions : 1); i++) {
         if (!ref.mounted || generation != _playGeneration) return;
         await _audio.play(wav, rate: _playbackRate);
       }
-      if (ref.mounted && generation == _playGeneration) {
-        if (exam) {
-          _writeFor(turn.pauseSeconds);
-        } else if (_automaticNext) {
-          _advanceAfter(Duration(seconds: turn.pauseSeconds));
-        }
+      if (ref.mounted && generation == _playGeneration && timed) {
+        _writeFor(turn.pauseSeconds);
       }
     } on Object catch (error) {
       if (ref.mounted && generation == _playGeneration) {

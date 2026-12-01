@@ -69,11 +69,12 @@ class DictationPlayer extends ConsumerStatefulWidget {
   ConsumerState<DictationPlayer> createState() => _DictationPlayerState();
 }
 
-enum _DictationAction { previous, next, pause, reveal }
+enum _DictationAction { previous, next, select, pause, reveal }
 
 class _DictationPlayerState extends ConsumerState<DictationPlayer> {
   bool _confirming = false;
-  bool _inMode = false;
+  bool _examInProgress = false;
+  ({int position, String letter})? _characterSelection;
   _DictationAction? _pending;
   late final void Function() _removeBrowserWarning;
   late final Future<bool> Function() _back = _returnToModes;
@@ -82,7 +83,10 @@ class _DictationPlayerState extends ConsumerState<DictationPlayer> {
     _DictationAction action,
     Future<void> Function() work,
   ) async {
-    setState(() => _pending = action);
+    setState(() {
+      _pending = action;
+      if (action != _DictationAction.reveal) _characterSelection = null;
+    });
     try {
       await work();
     } finally {
@@ -99,7 +103,7 @@ class _DictationPlayerState extends ConsumerState<DictationPlayer> {
   @override
   void initState() {
     super.initState();
-    _removeBrowserWarning = warnBeforeBrowserExit(() => _inMode);
+    _removeBrowserWarning = warnBeforeBrowserExit(() => _examInProgress);
   }
 
   @override
@@ -113,18 +117,20 @@ class _DictationPlayerState extends ConsumerState<DictationPlayer> {
     final state = ref.read(_provider);
     final actions = ref.read(_provider.notifier);
     if (_confirming || state.busy) return false;
-    if (state.turn?.finished ?? true) return actions.leave();
+    if (state.turn?.mode != 'exam' || state.turn!.finished) {
+      _characterSelection = null;
+      return actions.leave();
+    }
     final c = context.copy;
     _confirming = true;
     final restore = actions.holdForExit();
     try {
-      final exam = state.turn?.mode == 'exam';
       final leave = await showConfirmationDialog(
         context: context,
         builder: (ctx) => AlertDialog(
           scrollable: true,
-          title: Text(exam ? c.dictationEndExam : c.dictationLeaveTitle),
-          content: Text(exam ? c.dictationExamDiscard : c.dictationLeaveBody),
+          title: Text(c.dictationEndExam),
+          content: Text(c.dictationExamDiscard),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx, false),
@@ -132,7 +138,7 @@ class _DictationPlayerState extends ConsumerState<DictationPlayer> {
             ),
             FilledButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: Text(exam ? c.dictationEndExamAction : c.dictationLeave),
+              child: Text(c.dictationEndExamAction),
             ),
           ],
         ),
@@ -154,12 +160,20 @@ class _DictationPlayerState extends ConsumerState<DictationPlayer> {
     final actions = ref.read(provider.notifier);
     final turn = state.turn;
     final chinese = widget.task.subject == 'chinese';
-    _inMode = turn != null && !turn.finished;
+    _examInProgress = turn?.mode == 'exam' && !turn!.finished;
     widget.exitGuard?.confirm = turn != null || state.busy ? _back : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 16,
       children: [
+        if (state.error case final error?)
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              identityMessage(context, error),
+              style: TextStyle(color: context.color.error),
+            ),
+          ),
         if (turn == null)
           DictationSetupView(
             session: widget.session,
@@ -200,24 +214,126 @@ class _DictationPlayerState extends ConsumerState<DictationPlayer> {
               ),
             ],
           ),
-          _wordPanel(context, turn, state, actions, chinese: chinese),
-          if (turn.word case final word? when chinese && turn.mode != 'exam')
-            StrokeOrderPanel(
-              key: ValueKey(word),
-              word: word,
-              showLoading: !state.busy,
-              pronounce: actions.pronounce,
-            ),
+          _lesson(context, turn, state, actions, chinese),
         ],
-        if (state.error case final error?)
-          Semantics(
-            liveRegion: true,
-            child: Text(
-              identityMessage(context, error),
-              style: TextStyle(color: context.color.error),
-            ),
+      ],
+    );
+  }
+
+  Widget _lesson(
+    BuildContext context,
+    DictationTurn turn,
+    DictationState state,
+    DictationViewModel actions,
+    bool chinese,
+  ) {
+    final word = turn.word;
+    final letters = chinese && turn.mode != 'exam' && word != null
+        ? chineseDictationCharacters(word)
+        : const <String>{};
+    final selected = _characterSelection;
+    final character =
+        selected?.position == turn.position &&
+            letters.contains(selected?.letter)
+        ? selected!.letter
+        : letters.firstOrNull;
+    final wordCard = _wordPanel(
+      context,
+      turn,
+      state,
+      actions,
+      chinese: chinese,
+      character: character,
+    );
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 12,
+      children: [
+        wordCard,
+        if (word != null && character != null)
+          StrokeOrderPanel(
+            key: ValueKey(word),
+            word: word,
+            character: character,
+            showLoading: !state.busy,
+            pronounce: actions.pronounce,
           ),
       ],
+    );
+    if (turn.mode != 'learn' ||
+        MediaQuery.sizeOf(context).width < compactWidth ||
+        actions.learnWords.isEmpty) {
+      return content;
+    }
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        const gap = 12.0;
+        final listWidth = chinese
+            ? (bounds.maxWidth * .26).clamp(144.0, 280.0)
+            : (bounds.maxWidth - gap) / 2;
+        final listHeight = chinese
+            ? null
+            : MediaQuery.sizeOf(context).height * .7;
+        return Stack(
+          key: const ValueKey('dictation-learn-layout'),
+          children: [
+            PositionedDirectional(
+              start: 0,
+              top: 0,
+              bottom: chinese ? 0 : null,
+              height: listHeight,
+              width: listWidth,
+              child: Panel(
+                key: const ValueKey('dictation-learn-word-list'),
+                padding: const EdgeInsets.all(8),
+                child: Semantics(
+                  label: context.copy.dictationWords,
+                  container: true,
+                  child: ListView.builder(
+                    key: PageStorageKey(('dictation-learn-words', turn.id)),
+                    primary: false,
+                    itemCount: actions.learnWords.length,
+                    itemBuilder: (context, index) => ListTile(
+                      minTileHeight: 44,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      selected: index == turn.position,
+                      selectedTileColor: context.color.primaryContainer,
+                      selectedColor: context.color.onPrimaryContainer,
+                      title: Text(
+                        actions.learnWords[index],
+                        style: chinese
+                            ? chineseDictationStyle(context.type.titleMedium)
+                            : null,
+                      ),
+                      onTap: state.busy || index == turn.position
+                          ? null
+                          : () => _run(
+                              _DictationAction.select,
+                              () => actions.selectWord(index),
+                            ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: EdgeInsetsDirectional.only(start: listWidth + gap),
+              child: listHeight == null
+                  ? content
+                  : ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minWidth: listWidth,
+                        minHeight: listHeight,
+                      ),
+                      child: wordCard,
+                    ),
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -227,6 +343,7 @@ class _DictationPlayerState extends ConsumerState<DictationPlayer> {
     DictationState state,
     DictationViewModel actions, {
     required bool chinese,
+    required String? character,
   }) {
     final c = context.copy;
     final word = turn.word;
@@ -308,23 +425,32 @@ class _DictationPlayerState extends ConsumerState<DictationPlayer> {
     return Panel(
       tinted: word != null,
       child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
         spacing: 8,
         children: [
           ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 92),
             child: Center(
-              child: Semantics(
-                liveRegion: true,
-                child: Text(
-                  word ?? c.dictationWrite,
-                  textAlign: TextAlign.center,
-                  style: word == null
-                      ? context.type.titleMedium
-                      : (chinese
-                            ? chineseDictationStyle(wordStyle)
-                            : wordStyle),
-                ),
-              ),
+              child: character != null && word != null
+                  ? _wordCharacters(
+                      context,
+                      turn.position,
+                      word,
+                      character,
+                      state.busy,
+                    )
+                  : Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        word ?? c.dictationWrite,
+                        textAlign: TextAlign.center,
+                        style: word == null
+                            ? context.type.titleMedium
+                            : (chinese
+                                  ? chineseDictationStyle(wordStyle)
+                                  : wordStyle),
+                      ),
+                    ),
             ),
           ),
           Wrap(
@@ -368,17 +494,83 @@ class _DictationPlayerState extends ConsumerState<DictationPlayer> {
               ),
             ],
           ),
-          if (turn.mode == 'practice' && word == null)
+          if (state.writing case final seconds?)
+            Text(c.dictationTimeLeft(seconds), style: context.type.titleLarge),
+          if (turn.mode == 'practice')
             TextButton.icon(
               style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
               icon: _pending == _DictationAction.reveal
                   ? const ActionSpinner()
-                  : const Icon(Icons.visibility_outlined),
+                  : Icon(
+                      word == null
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                    ),
               onPressed: state.busy
                   ? null
-                  : () => _run(_DictationAction.reveal, actions.reveal),
-              label: Text(c.practiceShowAnswer),
+                  : word == null
+                  ? () => _run(_DictationAction.reveal, actions.reveal)
+                  : () {
+                      _characterSelection = null;
+                      actions.hideAnswer();
+                    },
+              label: Text(
+                word == null ? c.practiceShowAnswer : c.practiceHideAnswer,
+              ),
             ),
+        ],
+      ),
+    );
+  }
+
+  Widget _wordCharacters(
+    BuildContext context,
+    int position,
+    String word,
+    String selected,
+    bool busy,
+  ) {
+    final letters = chineseDictationCharacters(word);
+    final style = chineseDictationStyle(context.type.displaySmall);
+    return Semantics(
+      label: context.copy.dictationCharacters,
+      container: true,
+      child: Wrap(
+        alignment: WrapAlignment.center,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          for (final letter in word.runes.map(String.fromCharCode))
+            if (letters.contains(letter))
+              Semantics(
+                selected: letter == selected,
+                child: TextButton(
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size.square(44),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 4,
+                      vertical: 4,
+                    ),
+                    foregroundColor: context.color.onPrimaryContainer,
+                    backgroundColor: letter == selected
+                        ? context.color.surface.withValues(alpha: 0.65)
+                        : null,
+                  ),
+                  onPressed: busy
+                      ? null
+                      : () => setState(
+                          () => _characterSelection = (
+                            position: position,
+                            letter: letter,
+                          ),
+                        ),
+                  child: Text(letter, style: style),
+                ),
+              )
+            else
+              Text(
+                letter,
+                style: style?.copyWith(color: context.color.onPrimaryContainer),
+              ),
         ],
       ),
     );

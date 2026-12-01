@@ -518,9 +518,24 @@ class _Tasks implements TaskRepository, LearningRepository {
     total: 2,
     repetitions: body.repetitions,
     pauseSeconds: 6,
-    word: 'rain',
+    word: body.mode == 'learn' ? 'rain' : null,
     finished: false,
   );
+
+  @override
+  Future<DictationTurn> selectWord(
+    String child,
+    String assignment,
+    String run,
+    int position,
+  ) async {
+    final turn = await start(
+      child,
+      assignment,
+      const StartDictation(mode: 'learn'),
+    );
+    return turn.copyWith(position: position, word: ['rain', 'wind'][position]);
+  }
 
   @override
   Future<ExerciseDraftJobs> draftJobs() async =>
@@ -2791,7 +2806,7 @@ void main() {
     expect(find.byType(BackButton), findsOneWidget);
     expect(find.text('Today'), findsNothing);
 
-    for (final width in [768.0, 1440.0]) {
+    for (final width in [768.0, 1440.0, 1024.0]) {
       tester.view.physicalSize = Size(width, 944);
       await tester.pumpAndSettle();
       expect(find.text('Today'), findsOneWidget);
@@ -2802,19 +2817,47 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Start dictation'));
     await tester.pumpAndSettle();
-    expect(find.text('rain'), findsOneWidget);
+    final list = find.byKey(const ValueKey('dictation-learn-word-list'));
+    final layout = find.byKey(const ValueKey('dictation-learn-layout'));
+    final wordCard = find.widgetWithIcon(Panel, Icons.volume_up_outlined);
+    final openWidth = tester.getSize(list).width;
+    final tallHeight = tester.getSize(list).height;
+    expect(tester.getSize(list), tester.getSize(wordCard));
+    expect(tester.getSize(list).height, tester.getSize(layout).height);
+    expect(find.text('Word list'), findsNothing);
+    expect(find.widgetWithText(ListTile, 'rain'), findsOneWidget);
+    tester.view.physicalSize = const Size(1024, 600);
+    await tester.pumpAndSettle();
+    expect(tester.getSize(list).height, lessThan(tallHeight));
+    expect(tester.getSize(list), tester.getSize(wordCard));
+    await tester.tap(find.byTooltip('Hide navigation'));
+    await tester.pumpAndSettle();
+    expect(find.text('Today'), findsNothing);
+    expect(tester.getSize(list).width, greaterThan(openWidth));
+    expect(tester.getSize(list), tester.getSize(wordCard));
+    expect(tester.getSize(list).height, tester.getSize(layout).height);
+    expect(find.widgetWithText(ListTile, 'rain'), findsOneWidget);
+    final wind = find.widgetWithText(ListTile, 'wind');
+    await tester.tap(wind);
+    await tester.pumpAndSettle();
+    expect(find.text('Word 2 of 2'), findsOneWidget);
+    expect(tester.widget<ListTile>(wind).selected, isTrue);
+    expect(find.byType(BackButton), findsOneWidget);
+    await tester.tap(find.byTooltip('Show navigation'));
+    await tester.pumpAndSettle();
+    expect(find.text('Today'), findsOneWidget);
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
-    expect(find.byType(AlertDialog), findsOneWidget);
-    expect(find.text('Leave this mode?'), findsOneWidget);
-    await tester.tap(find.text('Keep going'));
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byTooltip('Start dictation'), findsOneWidget);
+    await tester.tap(find.widgetWithText(Tab, 'Practice'));
     await tester.pumpAndSettle();
-    expect(find.text('rain'), findsOneWidget);
+    await tester.tap(find.byTooltip('Start dictation'));
+    await tester.pumpAndSettle();
+    expect(find.text('Show answer'), findsOneWidget);
     router.go(WorkspaceScreen.today.path);
     await tester.pumpAndSettle();
-    expect(find.text('Leave this mode?'), findsOneWidget);
-    await tester.tap(find.text('Leave'));
-    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
     expect(find.byTooltip('Start dictation'), findsOneWidget);
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();

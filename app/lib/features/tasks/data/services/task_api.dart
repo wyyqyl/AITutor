@@ -140,6 +140,14 @@ abstract class TaskApi {
     @Body() WordPosition position,
   );
 
+  @PUT('children/{child}/tasks/{assignment}/dictation/{run}/position')
+  Future<DictationTurn> selectWord(
+    @Path() String child,
+    @Path() String assignment,
+    @Path() String run,
+    @Body() WordPosition position,
+  );
+
   @GET('children/{child}/tasks/{assignment}/dictation/{run}/reveal/{position}')
   Future<DictationTurn> reveal(
     @Path() String child,

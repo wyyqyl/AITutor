@@ -10,78 +10,44 @@ import 'package:path_parsing/path_parsing.dart';
 
 import '../../data/repositories/stroke_repository.dart';
 
-class StrokeOrderPanel extends ConsumerStatefulWidget {
+Set<String> chineseDictationCharacters(String word) => word.runes
+    .where((code) => code >= 0x3400 && code <= 0x9fff)
+    .map(String.fromCharCode)
+    .toSet();
+
+class StrokeOrderPanel extends ConsumerWidget {
   const StrokeOrderPanel({
     super.key,
     required this.word,
+    required this.character,
     required this.showLoading,
     required this.pronounce,
   });
   final String word;
+  final String character;
   final bool showLoading;
   final Future<bool> Function(String, String, String) pronounce;
 
   @override
-  ConsumerState<StrokeOrderPanel> createState() => _StrokeOrderPanelState();
-}
-
-class _StrokeOrderPanelState extends ConsumerState<StrokeOrderPanel> {
-  String? _selected;
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final c = context.copy;
-    final characters = widget.word.runes
-        .where((code) => code >= 0x3400 && code <= 0x9fff)
-        .map(String.fromCharCode)
-        .toSet();
-    if (characters.isEmpty) return const SizedBox.shrink();
-    final character = _selected ?? characters.first;
     final data = ref.watch(characterStrokesProvider(character));
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 12,
-      children: [
-        Panel(
-          child: Semantics(
-            label: c.dictationCharacters,
-            container: true,
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final letter in characters)
-                  ChoiceChip(
-                    label: Text(
-                      letter,
-                      style: chineseDictationStyle(context.type.titleMedium),
-                    ),
-                    showCheckmark: false,
-                    selected: letter == character,
-                    onSelected: (_) => setState(() => _selected = letter),
-                  ),
-              ],
-            ),
-          ),
-        ),
-        Panel(
-          child: data.when(
-            loading: () => widget.showLoading
-                ? const LoadingSkeleton.media()
-                : const SizedBox.shrink(),
-            error: (_, _) => Text(c.dictationStrokeUnavailable(character)),
-            data: (order) => order == null
-                ? Text(c.dictationStrokeUnavailable(character))
-                : _StrokePreview(
-                    key: ValueKey(character),
-                    order: order,
-                    character: character,
-                    word: widget.word,
-                    pronounce: widget.pronounce,
-                  ),
-          ),
-        ),
-      ],
+    return Panel(
+      child: data.when(
+        loading: () => showLoading
+            ? const LoadingSkeleton.media()
+            : const SizedBox.shrink(),
+        error: (_, _) => Text(c.dictationStrokeUnavailable(character)),
+        data: (order) => order == null
+            ? Text(c.dictationStrokeUnavailable(character))
+            : _StrokePreview(
+                key: ValueKey(character),
+                order: order,
+                character: character,
+                word: word,
+                pronounce: pronounce,
+              ),
+      ),
     );
   }
 }

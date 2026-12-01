@@ -112,6 +112,17 @@ class _Tasks implements TaskRepository {
   );
 
   @override
+  Future<DictationTurn> selectWord(
+    String child,
+    String assignment,
+    String run,
+    int position,
+  ) async => (await start(child, assignment, started!)).copyWith(
+    position: position,
+    word: [firstWord, '雨'][started!.positions?[position] ?? position],
+  );
+
+  @override
   Future<DictationTurn> reveal(
     String child,
     String assignment,
@@ -124,7 +135,7 @@ class _Tasks implements TaskRepository {
 
 class _Preferences implements DictationPreferencesRepository {
   DictationPreferences saved = const DictationPreferences();
-  final selections = <String, List<int>>{};
+  List<int>? selection;
 
   @override
   Future<DictationPreferences> read(String child, String subject) async =>
@@ -140,16 +151,11 @@ class _Preferences implements DictationPreferencesRepository {
   }
 
   @override
-  Future<List<int>?> readSelection(AssignedTask task, String mode) async =>
-      selections[mode];
+  Future<List<int>?> readSelection(AssignedTask task) async => selection;
 
   @override
-  Future<void> writeSelection(
-    AssignedTask task,
-    String mode,
-    List<int> indices,
-  ) async {
-    selections[mode] = indices;
+  Future<void> writeSelection(AssignedTask task, List<int> indices) async {
+    selection = indices;
   }
 }
 
@@ -203,7 +209,7 @@ Future<void> _open(
 
 void main() {
   testWidgets(
-    'Dictation setup restores independent mode settings and selections',
+    'Dictation setup shares the word selection and restores each mode’s settings',
     (tester) async {
       final preferences = _Preferences();
       final tasks = _Tasks();
@@ -250,7 +256,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(
           tester.getTopLeft(word).dy,
-          greaterThan(tester.getBottomLeft(find.text('Learn')).dy),
+          lessThan(tester.getTopLeft(find.text('Learn')).dy),
         );
         expect(
           tester.getTopLeft(word).dy,
@@ -270,13 +276,13 @@ void main() {
       expect(paper, findsNothing);
       tester.view.physicalSize = const Size(320, 840);
       await tester.pumpAndSettle();
-      final advance = find.text('Auto-advance');
-      expect(tester.getSize(advance).height, lessThan(32));
+      final advance = find.text('Go to the next word automatically');
+      expect(find.text('Plays per word'), findsNothing);
       expect(
         tester.getCenter(advance).dy,
         closeTo(tester.getCenter(find.byType(Switch)).dy, 1),
       );
-      expect(tester.widget<FilterChip>(word).selected, isTrue);
+      expect(tester.widget<FilterChip>(word).selected, isFalse);
       expect(
         tester
             .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Cantonese'))
@@ -284,10 +290,11 @@ void main() {
         isTrue,
       );
       await tap(find.byType(Switch));
+      expect(find.text('Plays per word'), findsOneWidget);
+      expect(find.text('Writing time per character'), findsOneWidget);
       await tap(find.text('Exam'));
-      expect(word, findsNothing);
+      expect(tester.widget<FilterChip>(word).selected, isFalse);
       expect(paper, findsNothing);
-      expect(find.text('All 2 words'), findsOneWidget);
       await tap(find.byTooltip('Increase Plays per word'));
       await tester.pumpWidget(const SizedBox.shrink());
       await _open(
@@ -303,9 +310,14 @@ void main() {
       await tap(find.text('Learn'));
       expect(tester.widget<FilterChip>(word).selected, isFalse);
       expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+      await tap(find.text('Exam'));
       await tap(start);
       expect(tasks.started?.positions, [1]);
-      expect(tasks.started?.voice, 'cmn');
+      expect(tasks.started?.mode, 'exam');
+      expect(tasks.started?.repetitions, 3);
+      expect(find.text('Word 1 of 1'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
     },
   );
 
@@ -466,9 +478,9 @@ void main() {
           tester.view.physicalSize = const Size(320, 780);
           tester.platformDispatcher.textScaleFactorTestValue = 2;
           await tester.pumpAndSettle();
-          expect(find.text('Writing time'), findsOneWidget);
+          expect(find.text('Writing time per character'), findsOneWidget);
           expect(find.byType(DropdownButtonFormField<int>), findsNothing);
-          final pace = find.byTooltip('Increase Writing time');
+          final pace = find.byTooltip('Increase Writing time per character');
           await tester.ensureVisible(pace);
           await tester.tap(pace);
           await tester.pumpAndSettle();
@@ -590,12 +602,10 @@ void main() {
           tester.widget<CustomPaint>(demo).painter!.paint(canvas, size),
       complete,
     );
-    expect(
-      tester.widget<Text>(find.text(wordList)).style?.fontFamily,
-      'FreeHKKai',
-    );
-    expect(find.widgetWithText(ChoiceChip, '，'), findsNothing);
-    expect(find.widgetWithText(ChoiceChip, '！'), findsNothing);
+    expect(tester.widget<Text>(find.text('必')).style?.fontFamily, 'FreeHKKai');
+    expect(find.widgetWithText(TextButton, '，'), findsNothing);
+    expect(find.widgetWithText(TextButton, '！'), findsNothing);
+    expect(find.widgetWithText(ChoiceChip, '必'), findsNothing);
     expect(values['必']!.radical, '心');
     expect(values['雨']!.cantonese, 'jyu5');
     expect(values['必']!.relatedWords, contains('必須'));
@@ -623,11 +633,15 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    for (final width in [320.0, 768.0, 1440.0]) {
+    for (final width in [320.0, 600.0, 768.0, 1440.0]) {
       tester.view.physicalSize = Size(width, 880);
       tester.platformDispatcher.textScaleFactorTestValue = width == 320 ? 2 : 1;
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
+      expect(
+        find.byKey(const ValueKey('dictation-learn-word-list')),
+        width == 320 ? findsNothing : findsOneWidget,
+      );
       final mandarin = tester.getCenter(find.byTooltip('Play Mandarin')).dx;
       final cantonese = tester.getCenter(find.byTooltip('Play Cantonese')).dx;
       expect(
@@ -740,8 +754,8 @@ void main() {
 
     tester.view.physicalSize = const Size(1440, 880);
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.widgetWithText(ChoiceChip, '雨'));
-    await tester.tap(find.widgetWithText(ChoiceChip, '雨'));
+    await tester.ensureVisible(find.widgetWithText(TextButton, '雨'));
+    await tester.tap(find.widgetWithText(TextButton, '雨'));
     await tester.pumpAndSettle();
     expect(find.text('下雨'), findsOneWidget);
     expect(find.text('必須'), findsNothing);
@@ -752,7 +766,7 @@ void main() {
     expect(counter, findsNothing);
 
     for (final (letter, count) in [('望', 11), ('亮', 9)]) {
-      final character = find.widgetWithText(ChoiceChip, letter);
+      final character = find.widgetWithText(TextButton, letter);
       await tester.ensureVisible(character);
       await tester.tap(character);
       await tester.pumpAndSettle();
@@ -772,12 +786,12 @@ void main() {
           .onPressed,
       isNull,
     );
-    await tester.tap(find.byTooltip('Next word'));
+    await tester.tap(find.widgetWithText(ListTile, '雨'));
     await tester.pumpAndSettle();
     expect(find.text('Word 2 of 2'), findsOneWidget);
     await tester.tap(previous);
     await tester.pumpAndSettle();
-    expect(find.text(wordList), findsOneWidget);
+    expect(find.widgetWithText(TextButton, '必'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -818,14 +832,98 @@ void main() {
     );
     await tester.tap(find.text('Show answer'));
     await tester.pumpAndSettle();
-    expect(find.text('必雨'), findsOneWidget);
-    expect(find.widgetWithText(ChoiceChip, '必'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, '必'), findsNothing);
+    expect(find.widgetWithText(TextButton, '必'), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, '雨'));
+    await tester.pumpAndSettle();
+    expect(find.text('Stroke data is unavailable for 雨.'), findsOneWidget);
+    await tester.tap(find.text('Hide answer'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextButton, '必'), findsNothing);
+    expect(find.text('Stroke data is unavailable for 雨.'), findsNothing);
+    await tester.tap(find.text('Show answer'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextButton, '必'), findsOneWidget);
     await tester.tap(find.byTooltip('Next word'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Previous word'));
     await tester.pumpAndSettle();
     expect(find.text('Word 1 of 2'), findsOneWidget);
-    expect(find.text('必雨'), findsNothing);
+    expect(find.widgetWithText(TextButton, '必'), findsNothing);
+  });
+
+  testWidgets('Timed Practice repeats each word and waits before advancing', (
+    tester,
+  ) async {
+    final session = IdentitySession(() async => throw StateError('unused'))
+      ..signedIn((isParent: false, childId: 'child'));
+    addTearDown(session.dispose);
+    final tasks = _Tasks();
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(deviceAudio, (call) async {
+      if (call.method == 'playWave') tasks.played++;
+      return true;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(deviceAudio, null));
+    await _open(
+      tester,
+      tasks,
+      DictationPlayer(
+        session: session,
+        task: const AssignedTask(
+          id: 'assignment',
+          taskId: 'list',
+          taskVersion: 1,
+          childId: 'child',
+          kind: 'dictation',
+          subject: 'english',
+          title: 'Spelling',
+        ),
+      ),
+      preferences: _Preferences()
+        ..saved = const DictationPreferences(
+          mode: 'practice',
+          modes: {
+            'practice': DictationModeOptions(
+              automaticNext: true,
+              repetitions: 3,
+              secondsPerCharacter: 30,
+            ),
+          },
+        ),
+    );
+    expect(find.text('30 s'), findsOneWidget);
+    expect(
+      tester
+          .widget<IconButton>(
+            find.byWidgetPredicate(
+              (widget) =>
+                  widget is IconButton &&
+                  widget.tooltip == 'Increase Writing time per character',
+            ),
+          )
+          .onPressed,
+      isNull,
+    );
+    await tester.tap(find.byTooltip('Start dictation'));
+    await tester.pumpAndSettle();
+    expect(tasks.started?.secondsPerCharacter, 30);
+    expect(tasks.played, 3);
+    expect(find.text('4 s'), findsOneWidget);
+    await tester.tap(find.text('Show answer'));
+    await tester.pump();
+    await tester.tap(find.text('Hide answer'));
+    await tester.pump();
+    expect(find.text('Show answer'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
+    expect(find.text('Word 1 of 2'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(tasks.played, 6);
+    expect(find.text('Word 2 of 2'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
   });
 
   testWidgets(
