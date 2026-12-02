@@ -27,7 +27,7 @@ from test_identity import key
 from app.learning.assessment import AssessmentModel
 from app.main import create_app
 from app.practice_sets.contracts import GeneratedSet
-from app.practice_sets.provider import LiteLLMDraftProvider
+from app.practice_sets.provider import GatewayDraftProvider
 from app.runtime import default_runtime
 from app.settings import Settings
 from app.speech import VOICES, AzureSpeech
@@ -949,10 +949,11 @@ def test_original_parent_references_reach_the_configured_gateway_with_the_prompt
         "https://provider.example.invalid/v1beta"
         if provider_name == "gemini"
         else "https://provider.example.invalid/v1",
-        "gemini/gemini-2.5-flash" if provider_name == "gemini" else "openai/test-model",
+        "gemini-2.5-flash" if provider_name == "gemini" else "test-model",
         "fake-key",
+        provider=provider_name,
     )
-    client.app.state.practice_draft_provider = LiteLLMDraftProvider(route)
+    client.app.state.practice_draft_provider = GatewayDraftProvider(route)
     path = "/api/v1/tasks/draft/with-attachments"
     image = BytesIO()
     Image.new("RGB", (4, 4), "white").save(image, "PNG")
@@ -1003,6 +1004,12 @@ def test_original_parent_references_reach_the_configured_gateway_with_the_prompt
         )
         if provider_name == "gemini":
             assert wire["contents"][0]["role"] == "user"
+            assert wire["generationConfig"]["responseMimeType"] == "application/json"
+            assert wire["systemInstruction"]["parts"][0]["text"]
+            assert wire["contents"][0]["parts"][1:3] == [
+                {"inlineData": {"mimeType": "image/png", "data": png}},
+                {"inlineData": {"mimeType": "application/pdf", "data": pdf}},
+            ]
             return httpx.Response(
                 200,
                 json={
@@ -1069,8 +1076,8 @@ def test_attachment_draft_logs_why_successful_gateway_responses_cannot_make_a_dr
 ):
     client, identity, (uid, _) = world
     parent = identity.credential(uid)
-    route = EvaluationRoute("https://provider.example.invalid/v1", "openai/test-model", "fake-key")
-    client.app.state.practice_draft_provider = LiteLLMDraftProvider(route)
+    route = EvaluationRoute("https://provider.example.invalid/v1", "test-model", "fake-key")
+    client.app.state.practice_draft_provider = GatewayDraftProvider(route)
     title = "Measuring lengths with ribbons"
     question = {
         "format": "single_choice",
@@ -1162,8 +1169,8 @@ def test_attachment_draft_logs_why_successful_gateway_responses_cannot_make_a_dr
 def test_attachment_repairs_cover_all_missing_formats_after_two_batch_timeouts(world, monkeypatch):
     client, identity, (uid, _) = world
     parent = identity.credential(uid)
-    route = EvaluationRoute("https://provider.example.invalid/v1", "openai/test-model", "fake-key")
-    client.app.state.practice_draft_provider = LiteLLMDraftProvider(route)
+    route = EvaluationRoute("https://provider.example.invalid/v1", "test-model", "fake-key")
+    client.app.state.practice_draft_provider = GatewayDraftProvider(route)
     image = BytesIO()
     Image.new("RGB", (4, 4), "white").save(image, "PNG")
     encoded = b64encode(image.getvalue()).decode()
@@ -1251,8 +1258,8 @@ def test_dictation_reads_original_files_and_merges_only_valid_words(world, monke
     parent = identity.credential(uid)
     alias = "Synthetic dictation pupil"
     _, _, child, *_ = enrolled_child(client, identity, parent, alias)
-    route = EvaluationRoute("https://provider.example.invalid/v1", "openai/test-model", "fake-key")
-    client.app.state.practice_draft_provider = LiteLLMDraftProvider(route)
+    route = EvaluationRoute("https://provider.example.invalid/v1", "test-model", "fake-key")
+    client.app.state.practice_draft_provider = GatewayDraftProvider(route)
     sentences = [
         "On Monday, Mia planted beans in the garden.",
         "She couldn't wait to see them grow!",
@@ -1357,7 +1364,7 @@ def test_open_answer_ai_suggestion_uses_configured_model_and_leaves_marks_to_the
     parent = identity.credential(uid)
     child, root, profile, *_ = enrolled_child(client, identity, parent, "Synthetic written child")
     model = AssessmentModel(
-        EvaluationRoute("https://provider.example.invalid/v1", "openai/test-model", "fake-key")
+        EvaluationRoute("https://provider.example.invalid/v1", "test-model", "fake-key")
     )
     client.app.state.exercise_assessment_model = model
     seen = []
@@ -1762,8 +1769,8 @@ def test_exercise_draft_requires_format_counts(world, monkeypatch, counts):
         pytest.fail("Invalid requests must stop before calling the model.")
 
     monkeypatch.setattr("app.practice_sets.provider.complete", complete)
-    client.app.state.practice_draft_provider = LiteLLMDraftProvider(
-        EvaluationRoute("https://models.example.test/v1", "openai/example", "synthetic-key")
+    client.app.state.practice_draft_provider = GatewayDraftProvider(
+        EvaluationRoute("https://models.example.test/v1", "example", "synthetic-key")
     )
     body = {"prompt": "Practise following directions.", "subject": "other", "grade": 4}
     if counts is not None:
@@ -1813,8 +1820,8 @@ def test_exercise_prompt_and_repair_keep_requested_questions(world, monkeypatch)
         )
 
     monkeypatch.setattr("app.practice_sets.provider.complete", complete)
-    client.app.state.practice_draft_provider = LiteLLMDraftProvider(
-        EvaluationRoute("https://models.example.test/v1", "openai/example", "synthetic-key")
+    client.app.state.practice_draft_provider = GatewayDraftProvider(
+        EvaluationRoute("https://models.example.test/v1", "example", "synthetic-key")
     )
     body = {
         "prompt": "用句子練習常見字詞。",
@@ -2066,7 +2073,7 @@ def test_indexed_exercises_and_written_marking_keep_private_keys(world, monkeypa
     assert assignment.status_code == 200, assignment.text
     play = f"{root}/practice-sets/{assignment.json()[0]['practice_id']}/next"
     model = AssessmentModel(
-        EvaluationRoute("https://provider.example.invalid/v1", "openai/test-model", "fake-key")
+        EvaluationRoute("https://provider.example.invalid/v1", "test-model", "fake-key")
     )
     client.app.state.exercise_assessment_model = model
 

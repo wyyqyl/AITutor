@@ -201,7 +201,7 @@
   "tutorAiGuidance": "AI-guided step",
   "tutorAllowSolutions": "Allow homework solutions after a saved attempt",
   "practiceDraftPrivateError": "Remove children’s names, contact details and copied schoolwork from the brief.",
-  "practiceAiUnavailable": "Set the LiteLLM URL, model and key in backend/.env to draft with AI.",
+  "practiceAiUnavailable": "Configure the AI provider in backend/.env to draft with AI.",
   "practiceTopicUnavailable": "Choose a curriculum topic listed for this subject.",
   "practiceSetTitle": "Title",
   "practicePreviousQuestion": "Previous question",

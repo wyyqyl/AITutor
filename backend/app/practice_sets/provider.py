@@ -10,7 +10,7 @@ from pydantic import ValidationError
 from app.content import DATA_DIR
 from app.practice_sets import contracts as dto
 from app.practice_sets.skills import model_labels
-from app.tutor.external import EvaluationError, EvaluationRoute, complete, load_sdk
+from app.tutor.external import EvaluationError, EvaluationRoute, complete
 
 draft_logger = logging.getLogger("uvicorn.error.exercise_draft")
 INVALID_DRAFT = "AI did not return a usable practice draft."
@@ -79,12 +79,8 @@ def schema_issues(error: ValidationError, fields):
 
 
 @dataclass(frozen=True)
-class LiteLLMDraftProvider:
+class GatewayDraftProvider:
     route: EvaluationRoute
-
-    def __post_init__(self):
-        # Keep the SDK's cold import outside the draft request deadline.
-        load_sdk()
 
     async def plan_counts(self, context: DraftContext, minima: dict, total: int) -> dict:
         response = await complete(

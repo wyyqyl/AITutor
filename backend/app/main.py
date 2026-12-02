@@ -25,7 +25,7 @@ from app.learning.assessment import AssessmentModel
 from app.learning.routes import router as learning_router
 from app.materials.routes import homework_router
 from app.materials.routes import router as material_router
-from app.practice_sets.provider import LiteLLMDraftProvider, configured_route
+from app.practice_sets.provider import GatewayDraftProvider, configured_route
 from app.practice_sets.routes import router as practice_sets_router
 from app.privacy.routes import router as privacy_router
 from app.runtime import IdentityUnavailable, Runtime, default_runtime
@@ -92,7 +92,7 @@ def create_app(
         application.state.privacy_maintenance = configuration.privacy_maintenance
         application.state.exercise_push = configuration.exercise_push
         route = configured_route() if runtime is None else None
-        application.state.practice_draft_provider = LiteLLMDraftProvider(route) if route else None
+        application.state.practice_draft_provider = GatewayDraftProvider(route) if route else None
         application.state.exercise_assessment_model = AssessmentModel(route) if route else None
         application.state.practice_draft_slots = asyncio.Semaphore(2)
         application.state.ink_recognition_slots = asyncio.Semaphore(1)

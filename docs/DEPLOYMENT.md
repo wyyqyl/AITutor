@@ -50,7 +50,7 @@ Open [AI Tutor](http://localhost:8780/). Compose initializes the database and se
 
 For VS Code Chrome debugging, start the local backend, select **Chrome** as the Flutter device, and start a new debug session. Flutter 3.38 or later reads `app/web_dev_config.yaml` and forwards `/api/v1/` to port `8781`. If `AITUTOR_API_PORT` in `backend/.env` uses a different port, set the proxy target to that port and restart the debug session. Keep `localhost` in the Firebase authorized domains for Google sign-in. [Flutter development proxy](https://docs.flutter.dev/platform-integration/web/web-dev-config-file)
 
-When AI drafting is configured, the API and worker load LiteLLM. Keep the worker running to process queued exercise drafts. Use `docker compose ps` to check startup or add `--wait` to the startup command.
+The worker processes queued exercise drafts through the configured AI provider. Use `docker compose ps` to check startup or add `--wait` to the startup command.
 
 The default backend image build fetches the two pinned OCR models, verifies their SHA-256 checksums and caches them in the Docker image. The worker processes uploads locally. Set `AITUTOR_ENABLE_OCR=false` in `backend/.env` to build without printed OCR. Text-layer PDF extraction and manual transcription remain available. [RapidOCR model attribution](https://rapidai.github.io/RapidOCRDocs/latest/en/model_licenses/)
 
@@ -141,16 +141,16 @@ For a production native app, run the Firebase exporter with `--api-origin https:
 - **Android** · Add the relevant signing certificate SHA-1 to Firebase, including the Play app-signing certificate if applicable. Re-run the exporter afterward. Store the release keystore settings in the ignored `app/android/key.properties`. From `app/`, run `flutter build appbundle` or `flutter build apk`. Use `flutter build apk --debug` for a debug-signed APK. [Flutter Android release](https://docs.flutter.dev/deployment/android)
 - **iOS** · Use macOS with Xcode and signing for `bid.stephen.aitutor`. The build reads the Google return URL scheme from the same public Firebase file. From `app/`, run `flutter build ipa`. [Flutter iOS release](https://docs.flutter.dev/deployment/ios) · [Google sign-in for iOS](https://pub.dev/packages/google_sign_in_ios)
 
-## LiteLLM and Azure Speech
+## AI providers and Azure Speech
 
-The backend uses the LiteLLM Python SDK for Tutor, parent exercise drafting and the synthetic evaluator. Set one route in `backend/.env` and use its gateway key for `LITELLM_API_KEY`. Choose the protocol exposed by your Sub2API group. [LiteLLM SDK](https://docs.litellm.ai/docs/) · [Sub2API routes](https://github.com/Wei-Shaw/sub2api/blob/main/backend/internal/server/routes/gateway.go)
+The backend calls OpenAI Chat Completions through the OpenAI Python SDK and calls native Gemini GenerateContent over HTTPS. Set one provider in `backend/.env`. The base URL, model and `AI_API_KEY` must come from the same Sub2API group. [OpenAI Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create) · [Gemini GenerateContent](https://ai.google.dev/api/generate-content) · [Sub2API routes](https://github.com/Wei-Shaw/sub2api/blob/main/backend/internal/server/routes/gateway.go)
 
-| Sub2API route | `LITELLM_BASE_URL` | `LITELLM_MODEL` |
+| `AI_PROVIDER` | `AI_BASE_URL` | `AI_MODEL` |
 | --- | --- | --- |
-| OpenAI-compatible | `https://api.stephen.bid/v1` | `openai/gpt-6-luna` |
-| Native Gemini | `https://api.stephen.bid/v1beta` | `gemini/<model-id-from-your-group>` |
+| `openai` | `https://api.stephen.bid/v1` | `gpt-6-luna` |
+| `gemini` | `https://api.stephen.bid/antigravity/v1beta` | `gemini-3.8-flash` |
 
-Use the Gemini base path configured for your group, which can differ from the example. An OpenAI-compatible group can expose a Gemini alias too. Use `openai/<alias>` with that group's base. An existing bare OpenAI-compatible model ID such as `gpt-6-luna` still works. Apply configuration changes with `docker compose up -d` from `backend/`. [LiteLLM OpenAI-compatible routes](https://docs.litellm.ai/docs/providers/openai_compatible) · [LiteLLM Gemini](https://docs.litellm.ai/docs/providers/gemini)
+Use the base path exposed by your group. Enter the model ID exactly as the gateway expects it. For native Gemini, use the ID after `models/`. For an existing installation, update its `.env` to the `AI_*` settings before rebuilding. Run `docker compose up -d --build --wait` from `backend/` to apply the update.
 
 Run a single approved synthetic evaluation from `backend/` to check the teaching response and follow-up exercise.
 
@@ -160,24 +160,24 @@ uv run --locked --env-file .env python -m app.tutor.evaluate --case addition --s
 
 ### Enable parent practice drafting
 
-Set `LITELLM_BASE_URL`, `LITELLM_MODEL` and `LITELLM_API_KEY` as shown above and run `docker compose up -d` from `backend/`. Open **Library → Create exercises** and enter a teaching brief. The worker generates the draft in the background. Review and save the questions, then choose **Assign** from the saved activity.
+After configuring an AI provider, open **Library → Create exercises** and enter a teaching brief. The worker generates the draft in the background. Review and save the questions, then choose **Assign** from the saved activity.
 
 Set `AZURE_TTS_REGION` and `AZURE_TTS_KEY` in `backend/.env`, then restart Compose. Save a word list from **Library → Create exercises → Dictation**. The worker submits saved vocabulary to the matching regional Azure Speech endpoint and caches the clips by task version. Child voice tutoring uses device speech where available and offers typed input. [Azure Speech TTS](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/rest-text-to-speech)
 
 ### Parent reference attachments
 
-Parent exercise generation and dictation word recognition use the LiteLLM route above. The gateway and model must accept inline images and PDFs. Upload reference material without personal details. For dictation photos, drag the four corners around the text and confirm the crop. The app sends the cropped image. Exercise images and PDFs are sent as uploaded, and plain-text references are sent as text. Dictation detects the language from the combined scanned and typed entries and requires a single language per list.
+The selected gateway and model must accept inline images and PDFs for exercise generation and dictation scanning. Upload reference material without personal details. For dictation photos, drag the four corners around the text and confirm the crop. The app sends the cropped image. Exercise images and PDFs are sent as uploaded, and plain-text references are sent as text. Dictation detects the language from the combined scanned and typed entries and requires a single language per list.
 
 ### Written-answer assessment
 
-Written answers eligible for an AI suggestion use the configured LiteLLM route. The operator verifies the provider's eligibility and guardian authorization before enabling the route for children's work. In exams, suggestions are generated after the submit response and become visible on reload or in parent Progress once the result is available.
+Written answers eligible for an AI suggestion use the configured provider. The operator verifies the provider's eligibility and guardian authorization before enabling the route for children's work. In exams, suggestions are generated after the submit response and become visible on reload or in parent Progress once the result is available.
 
-### LiteLLM message logs
+### AI message logs
 
-Set `LITELLM_LOG_MESSAGES=true` in `backend/.env` and run `docker compose up -d` from `backend/`. Then run `docker compose logs -f api worker` and look for `litellm_messages`. These entries contain prompt and reply text in local Docker logs, including any personal details typed into messages. Use `LITELLM_LOG_MESSAGES=false` and recreate the services to stop recording new messages. Existing entries follow Docker's log retention.
+Set `AI_LOG_MESSAGES=true` in `backend/.env` and run `docker compose up -d` from `backend/`. Then run `docker compose logs -f api worker` and look for `ai_messages`. These entries contain prompt and reply text in local Docker logs, including any personal details typed into messages. Use `AI_LOG_MESSAGES=false` and recreate the services to stop recording new messages. Existing entries follow Docker's log retention.
 
 ### Child Tutor AI
 
-Tutor uses `LITELLM_BASE_URL`, `LITELLM_MODEL` and `LITELLM_API_KEY` from `backend/.env`. It uses local guidance when those settings are absent or when the model response cannot be used. Deploy a build with these settings to a child-facing installation only after verifying the configured provider's eligibility for the homework text it will receive.
+Tutor uses the configured AI provider and uses local guidance when the settings are absent or the model response cannot be used. Deploy a build with these settings to a child-facing installation only after verifying the configured provider's eligibility for the homework text it will receive.
 
 Tutor sends questions and follow-ups as entered, including links and email addresses if someone includes them. Use synthetic questions for development. The provider can signal that a request is off topic, and the server returns a fixed redirect. Photos, PDFs and private answer keys stay local.

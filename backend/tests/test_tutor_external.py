@@ -24,11 +24,11 @@ def teaching_content(*, hint="Trade ten ones for one ten.", addends=(17, 28)):
 
 
 @pytest.mark.parametrize("enabled", [False, True])
-def test_litellm_message_logs_include_text_only_when_enabled(monkeypatch, caplog, enabled):
-    monkeypatch.delenv("LITELLM_LOG_MESSAGES", raising=False)
+def test_ai_gateway_message_logs_include_text_only_when_enabled(monkeypatch, caplog, enabled):
+    monkeypatch.delenv("AI_LOG_MESSAGES", raising=False)
     if enabled:
-        monkeypatch.setenv("LITELLM_LOG_MESSAGES", "true")
-    caplog.set_level("INFO", logger="uvicorn.error.litellm_messages")
+        monkeypatch.setenv("AI_LOG_MESSAGES", "true")
+    caplog.set_level("INFO", logger="uvicorn.error.ai_messages")
     route = EvaluationRoute("https://gateway.example/v1", "route", "synthetic-gateway-key")
     request = {
         "messages": [
@@ -67,17 +67,17 @@ def test_litellm_message_logs_include_text_only_when_enabled(monkeypatch, caplog
 
 
 @pytest.mark.parametrize(
-    "model, wire_model",
+    "model",
     [
-        ("reviewed-example", "reviewed-example"),
-        ("openai/gpt-6-luna", "gpt-6-luna"),
-        ("openai/gemini/reviewed-alias", "gemini/reviewed-alias"),
+        "gpt-6-luna",
+        "gemini/reviewed-alias",
     ],
 )
-def test_evaluation_uses_litellm_from_environment(monkeypatch, model, wire_model):
-    monkeypatch.setenv("LITELLM_BASE_URL", "https://gateway.example/v1/")
-    monkeypatch.setenv("LITELLM_MODEL", model)
-    monkeypatch.setenv("LITELLM_API_KEY", "synthetic-key")
+def test_evaluation_uses_openai_config_from_environment(monkeypatch, model):
+    monkeypatch.setenv("AI_PROVIDER", "openai")
+    monkeypatch.setenv("AI_BASE_URL", "https://gateway.example/v1/")
+    monkeypatch.setenv("AI_MODEL", model)
+    monkeypatch.setenv("AI_API_KEY", "synthetic-key")
     calls = []
 
     def reply(request):
@@ -85,7 +85,7 @@ def test_evaluation_uses_litellm_from_environment(monkeypatch, model, wire_model
         assert str(request.url) == "https://gateway.example/v1/chat/completions"
         assert request.headers["Authorization"] == "Bearer synthetic-key"
         body = json.loads(request.content)
-        assert body["model"] == wire_model
+        assert body["model"] == model
         assert body["response_format"]["type"] == "json_schema"
         assert body["max_completion_tokens"] == 600
         assert "tools" not in body
@@ -107,31 +107,46 @@ def test_evaluation_uses_litellm_from_environment(monkeypatch, model, wire_model
 
 
 @pytest.mark.parametrize("finish", ["STOP", "SAFETY", None])
-def test_litellm_gemini_uses_native_gateway_format(finish):
-    route = EvaluationRoute(
-        "https://gateway.example/v1beta/", "gemini/gemini-2.5-flash", "test-key"
-    )
+def test_gemini_uses_native_gateway_format(finish, monkeypatch, caplog):
+    monkeypatch.setenv("AI_PROVIDER", "gemini")
+    monkeypatch.setenv("AI_BASE_URL", "https://gateway.example/antigravity/v1beta/")
+    monkeypatch.setenv("AI_MODEL", "gemini-3.8-flash")
+    monkeypatch.setenv("AI_API_KEY", "test-key")
+    monkeypatch.setenv("AI_LOG_MESSAGES", "true")
+    caplog.set_level("INFO", logger="uvicorn.error.ai_messages")
+    route = EvaluationRoute.from_environment()
     calls = []
 
     def reply(request):
         calls.append(request)
         assert (
             str(request.url)
-            == "https://gateway.example/v1beta/models/gemini-2.5-flash:generateContent"
+            == "https://gateway.example/antigravity/v1beta/models/gemini-3.8-flash:generateContent"
         )
         assert request.headers["x-goog-api-key"] == "test-key"
+        assert int(request.headers["Content-Length"]) == len(request.content)
         body = json.loads(request.content)
         assert body["contents"][0]["parts"][0]["text"] == "Teach me how to find 26 + 38."
-        assert body["system_instruction"]["parts"][0]["text"].startswith(
+        assert "system_instruction" not in body
+        assert body["systemInstruction"]["parts"][0]["text"].startswith(
             "You tutor primary-school maths."
         )
         generation = body["generationConfig"]
-        assert generation["max_output_tokens"] == 600
-        assert generation["response_mime_type"] == "application/json"
-        schema = generation["response_json_schema"]
+        assert generation["maxOutputTokens"] == 600
+        assert generation["responseMimeType"] == "application/json"
+        schema = generation["responseJsonSchema"]
         assert set(schema["required"]) == {"steps", "hint", "addends"}
         assert "tools" not in body
-        candidate = {"content": {"role": "model", "parts": [{"text": teaching_content()}]}}
+        candidate = {
+            "content": {
+                "role": "model",
+                "parts": [
+                    {"thought": True, "text": "Synthetic private reasoning"},
+                    {"text": teaching_content()[:80]},
+                    {"text": teaching_content()[80:]},
+                ],
+            }
+        }
         if finish is not None:
             candidate["finishReason"] = finish
         return httpx.Response(
@@ -153,6 +168,12 @@ def test_litellm_gemini_uses_native_gateway_format(finish):
         with pytest.raises(EvaluationError, match="complete response"):
             asyncio.run(evaluation)
     assert len(calls) == 1
+    assert "Synthetic private reasoning" not in caplog.text
+
+
+def test_unknown_ai_provider_is_rejected():
+    with pytest.raises(ValueError, match="AI_PROVIDER"):
+        EvaluationRoute("https://gateway.example/v1", "test", "test-key", provider="other")
 
 
 @pytest.mark.parametrize(

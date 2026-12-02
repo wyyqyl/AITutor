@@ -7,7 +7,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.database import migration_head, open_engine, schema_ready
 from app.materials.jobs import run_one
-from app.practice_sets.provider import LiteLLMDraftProvider, configured_route
+from app.practice_sets.provider import GatewayDraftProvider, configured_route
 from app.privacy.removal import cleanup_next
 from app.privacy.retention import expire_next, unlink_expired
 from app.runtime import UtcClock
@@ -35,7 +35,7 @@ async def serve() -> None:
         clock = UtcClock()
         speech = AzureSpeech.configured()
         route = configured_route()
-        drafts = LiteLLMDraftProvider(route) if route else None
+        drafts = GatewayDraftProvider(route) if route else None
         notifier = FirebaseDraftNotifications() if settings.exercise_push else None
         queue = asyncio.create_task(run_exercise_queue(engine, clock, stop, drafts, notifier))
         next_privacy_check = 0.0

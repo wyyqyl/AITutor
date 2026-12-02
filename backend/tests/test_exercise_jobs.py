@@ -8,7 +8,7 @@ from test_identity import key
 
 from app.focus.ledger import row
 from app.practice_sets.contracts import GeneratedSet
-from app.practice_sets.provider import LiteLLMDraftProvider
+from app.practice_sets.provider import GatewayDraftProvider
 from app.tasks import contracts as dto
 from app.tasks import draft_jobs
 from app.tasks.draft_notifications import FirebaseDraftNotifications
@@ -50,8 +50,8 @@ def test_similar_question_generation_replaces_the_source_question():
 
 
 def test_draft_repair_gets_schema_feedback_without_logging_invalid_field_names(monkeypatch, caplog):
-    model = LiteLLMDraftProvider(
-        EvaluationRoute("https://gateway.example.invalid/v1", "openai/test", "synthetic-key")
+    model = GatewayDraftProvider(
+        EvaluationRoute("https://gateway.example.invalid/v1", "test", "synthetic-key")
     )
     private_key = "unexpected model field with synthetic private text"
     question = {
@@ -151,8 +151,8 @@ def test_saved_skills_are_reused_and_progress_counts_primary_skills(world, monke
     )
     assert response.status_code == 201, response.text
     seed = response.json()
-    model = LiteLLMDraftProvider(
-        EvaluationRoute("https://gateway.example.invalid/v1", "openai/test", "synthetic-key")
+    model = GatewayDraftProvider(
+        EvaluationRoute("https://gateway.example.invalid/v1", "test", "synthetic-key")
     )
     client.app.state.practice_draft_provider = model
     calls = []

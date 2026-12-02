@@ -193,7 +193,7 @@
   "tutorAiGuidance": "AI 選擇的提示",
   "tutorAllowSolutions": "儲存作答後可查看功課解答",
   "practiceDraftPrivateError": "請刪除提示中的孩子姓名、聯絡資料和功課內容。",
-  "practiceAiUnavailable": "請在 backend/.env 設定 LiteLLM 網址、模型和金鑰，即可使用 AI 擬題。",
+  "practiceAiUnavailable": "請在 backend/.env 設定 AI 服務，即可使用 AI 擬題。",
   "practiceTopicUnavailable": "請選擇此科目中的課程主題。",
   "practiceSetTitle": "標題",
   "practicePreviousQuestion": "上一題",

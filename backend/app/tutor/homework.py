@@ -76,7 +76,7 @@ class HomeworkModel:
             [
                 "tutor-chat-text-v2",
                 self.route.completion_endpoint,
-                self.route.model_id,
+                self.route.model,
                 str(child),
             ]
         )

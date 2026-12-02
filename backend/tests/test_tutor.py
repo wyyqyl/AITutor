@@ -483,13 +483,14 @@ def test_tutor_guides_questions_without_keywords(world, monkeypatch, subject, pr
     assert lesson["feedback"]["text"] == "Let's return to this question."
 
 
-def test_tutor_ai_uses_the_litellm_config_directly(monkeypatch):
-    monkeypatch.setenv("LITELLM_BASE_URL", "https://gateway.example.invalid/v1")
-    monkeypatch.setenv("LITELLM_MODEL", "openai/test")
-    monkeypatch.setenv("LITELLM_API_KEY", "synthetic-key")
+def test_tutor_ai_uses_the_ai_gateway_config_directly(monkeypatch):
+    monkeypatch.setenv("AI_PROVIDER", "openai")
+    monkeypatch.setenv("AI_BASE_URL", "https://gateway.example.invalid/v1")
+    monkeypatch.setenv("AI_MODEL", "test")
+    monkeypatch.setenv("AI_API_KEY", "synthetic-key")
     model = configured_homework()
     assert model is not None and model.route.completion_endpoint.endswith("/chat/completions")
-    monkeypatch.delenv("LITELLM_API_KEY")
+    monkeypatch.delenv("AI_API_KEY")
     assert configured_homework() is None
 
 

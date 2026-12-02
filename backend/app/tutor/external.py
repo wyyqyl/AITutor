@@ -1,4 +1,4 @@
-"""LiteLLM gateway calls and the operator's fixed synthetic evaluation."""
+"""OpenAI and Gemini gateway calls and the operator's fixed synthetic evaluation."""
 
 import asyncio
 import json
@@ -6,19 +6,21 @@ import logging
 import os
 import re
 from dataclasses import dataclass, field
-from functools import cache
 from typing import Annotated, Self
 from urllib.parse import urlsplit
 
 import httpx
 from openai import APIError, AsyncOpenAI
+from openai.types.chat import ChatCompletion
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 MAX_RESPONSE_BYTES = 32_768
 INVALID_RESPONSE = "The model did not return a complete response."
 REQUEST_TIMEOUT = "The AI gateway request timed out."
 REQUEST_FAILED = "The HTTPS request to the AI gateway failed."
-message_logger = logging.getLogger("uvicorn.error.litellm_messages")
+message_logger = logging.getLogger("uvicorn.error.ai_messages")
+# Keep SDK debug logging from bypassing the message log opt-in.
+logging.getLogger("openai._base_client").disabled = True
 
 
 @dataclass(frozen=True)
@@ -26,20 +28,13 @@ class EvaluationRoute:
     base_url: str
     model: str
     api_key: str = field(repr=False)
-
-    @property
-    def provider(self) -> str:
-        return "gemini" if self.model.startswith("gemini/") else "openai"
-
-    @property
-    def model_id(self) -> str:
-        return self.model.removeprefix(f"{self.provider}/")
+    provider: str = "openai"
 
     @property
     def completion_endpoint(self) -> str:
         base = self.base_url.rstrip("/")
         if self.provider == "gemini":
-            return f"{base}/models/{self.model_id}:generateContent"
+            return f"{base}/models/{self.model}:generateContent"
         return f"{base}/chat/completions"
 
     def __post_init__(self) -> None:
@@ -51,22 +46,25 @@ class EvaluationRoute:
             or url.password is not None
             or url.query
             or url.fragment
-            or not self.model_id.strip()
+            or not self.model.strip()
             or len(self.model) > 160
             or not self.api_key.strip()
         ):
-            raise ValueError("Configure a LiteLLM HTTPS base URL, model and API key.")
+            raise ValueError("Configure an AI HTTPS base URL, model and API key.")
+        if self.provider not in {"openai", "gemini"}:
+            raise ValueError("Set AI_PROVIDER to openai or gemini.")
         if self.provider == "gemini" and not re.fullmatch(
-            r"[A-Za-z0-9][A-Za-z0-9._-]*", self.model_id
+            r"[A-Za-z0-9][A-Za-z0-9._-]*", self.model
         ):
-            raise ValueError("Configure one Gemini model ID after the gemini/ prefix.")
+            raise ValueError("Set AI_MODEL to the Gemini model ID.")
 
     @classmethod
     def from_environment(cls) -> Self:
         return cls(
-            base_url=os.getenv("LITELLM_BASE_URL", ""),
-            model=os.getenv("LITELLM_MODEL", ""),
-            api_key=os.getenv("LITELLM_API_KEY", ""),
+            base_url=os.getenv("AI_BASE_URL", ""),
+            model=os.getenv("AI_MODEL", ""),
+            api_key=os.getenv("AI_API_KEY", ""),
+            provider=os.getenv("AI_PROVIDER", "openai"),
         )
 
 
@@ -155,25 +153,6 @@ async def evaluate_addition(
         ) from None
 
 
-@cache
-def load_sdk():
-    # Use bundled model metadata and keep application configuration explicit.
-    os.environ["LITELLM_OFFLINE_MODE"] = "true"
-    os.environ["LITELLM_MODE"] = "PRODUCTION"
-    import litellm
-    from litellm.llms.custom_httpx.http_handler import AsyncHTTPHandler
-
-    litellm.suppress_debug_info = True
-    litellm.turn_off_message_logging = not _message_logging_enabled()
-    logging.getLogger("LiteLLM").disabled = True
-    logging.getLogger("openai._base_client").disabled = True
-    return litellm, AsyncHTTPHandler
-
-
-def _message_logging_enabled() -> bool:
-    return os.getenv("LITELLM_LOG_MESSAGES", "").lower() == "true"
-
-
 def _log_messages(route: EvaluationRoute, messages: list[dict]) -> None:
     entries = []
     for message in messages:
@@ -186,7 +165,8 @@ def _log_messages(route: EvaluationRoute, messages: list[dict]) -> None:
             {"role": message["role"], "content": content.replace(route.api_key, "[redacted]")}
         )
     message_logger.info(
-        "litellm_messages model=%s messages=%s",
+        "ai_messages provider=%s model=%s messages=%s",
+        route.provider,
         route.model,
         json.dumps(entries, ensure_ascii=False),
     )
@@ -199,55 +179,117 @@ async def complete(
     transport: httpx.AsyncBaseTransport | None = None,
     timeout: int = 15,
 ) -> str:
-    log_messages = _message_logging_enabled()
-    sdk, handler_type = load_sdk()
+    log_messages = os.getenv("AI_LOG_MESSAGES", "").lower() == "true"
     gateway = _GatewayTransport(route, transport)
-    handler = handler_type(timeout=timeout, transport=gateway, follow_redirects=False)
-    base = route.base_url.rstrip("/")
     try:
-        async with asyncio.timeout(timeout + 5), handler.client as http_client:
-            client = handler
-            if route.provider == "openai":
+        async with (
+            asyncio.timeout(timeout + 5),
+            httpx.AsyncClient(transport=gateway, timeout=timeout, trust_env=False) as http_client,
+        ):
+            if log_messages:
+                _log_messages(route, request["messages"])
+            if route.provider == "gemini":
+                response = await http_client.post(
+                    route.completion_endpoint,
+                    headers={"x-goog-api-key": route.api_key},
+                    json=_gemini_request(request),
+                )
+                content = _gemini_text(response.json()["candidates"][0], gateway)
+            else:
                 client = AsyncOpenAI(
                     api_key=route.api_key,
-                    base_url=base,
+                    base_url=route.base_url,
                     http_client=http_client,
                     timeout=timeout,
                     max_retries=0,
                 )
-            if log_messages:
-                _log_messages(route, request["messages"])
-            result = await sdk.acompletion(
-                model=f"{route.provider}/{route.model_id}",
-                api_base=base,
-                api_key=route.api_key,
-                client=client,
-                timeout=timeout,
-                num_retries=0,
-                **{"no-log": not log_messages},
-                **request,
-            )
-        if not isinstance(result, sdk.ModelResponse) or len(result.choices) != 1:
-            raise gateway._failed(INVALID_RESPONSE, "invalid_sdk_response")
-        (choice,) = result.choices
-        message = choice.message
-        if choice.finish_reason != "stop":
-            raise gateway._failed(INVALID_RESPONSE, "unexpected_finish_reason")
-        if getattr(message, "refusal", None):
-            raise gateway._failed(INVALID_RESPONSE, "model_refusal")
-        if getattr(message, "tool_calls", None):
-            raise gateway._failed(INVALID_RESPONSE, "unexpected_tool_call")
-        if not isinstance(message.content, str) or not message.content.strip():
+                result = await client.chat.completions.create(model=route.model, **request)
+                if not isinstance(result, ChatCompletion):
+                    raise gateway._failed(INVALID_RESPONSE, "invalid_sdk_response")
+                message = result.choices[0].message
+                if getattr(message, "refusal", None):
+                    raise gateway._failed(INVALID_RESPONSE, "model_refusal")
+                if getattr(message, "tool_calls", None) or getattr(message, "function_call", None):
+                    raise gateway._failed(INVALID_RESPONSE, "unexpected_tool_call")
+                content = getattr(message, "content", None)
+        if not isinstance(content, str) or not content.strip():
             raise gateway._failed(INVALID_RESPONSE, "empty_model_content")
         if log_messages:
-            _log_messages(route, [{"role": "assistant", "content": message.content}])
-        return message.content
+            _log_messages(route, [{"role": "assistant", "content": content}])
+        return content
     except TimeoutError:
         raise EvaluationError(
             REQUEST_TIMEOUT, reason="timeout", http_status=gateway.http_status
         ) from None
-    except (APIError, EvaluationError, ValueError):
+    except (APIError, ValueError):
         raise gateway._failed(INVALID_RESPONSE, "invalid_sdk_response") from None
+
+
+def _gemini_request(request: dict) -> dict:
+    contents = []
+    system_parts = []
+    for message in request["messages"]:
+        parts = _gemini_parts(message["content"])
+        match message["role"]:
+            case "system":
+                system_parts.extend(parts)
+            case "user":
+                contents.append({"role": "user", "parts": parts})
+            case "assistant":
+                contents.append({"role": "model", "parts": parts})
+            case _:
+                raise EvaluationError(REQUEST_FAILED, reason="invalid_message_role")
+    generation = {
+        "maxOutputTokens": request["max_completion_tokens"],
+        "responseMimeType": "application/json",
+    }
+    if request["response_format"]["type"] == "json_schema":
+        generation["responseJsonSchema"] = request["response_format"]["json_schema"]["schema"]
+    body = {"contents": contents, "generationConfig": generation}
+    if system_parts:
+        body["systemInstruction"] = {"parts": system_parts}
+    return body
+
+
+def _gemini_parts(content: str | list[dict]) -> list[dict]:
+    if isinstance(content, str):
+        return [{"text": content}]
+    parts = []
+    for item in content:
+        match item:
+            case {"type": "text", "text": str() as text}:
+                parts.append({"text": text})
+                continue
+            case {"type": "image_url", "image_url": {"url": str() as data_url}} | {
+                "type": "file",
+                "file": {"file_data": str() as data_url},
+            }:
+                prefix, separator, data = data_url.partition(",")
+                if separator and prefix.startswith("data:") and prefix.endswith(";base64") and data:
+                    mime = prefix.removeprefix("data:").removesuffix(";base64")
+                    parts.append({"inlineData": {"mimeType": mime, "data": data}})
+                    continue
+        raise EvaluationError(REQUEST_FAILED, reason="invalid_attachment")
+    return parts
+
+
+def _gemini_text(candidate: dict, gateway: "_GatewayTransport") -> str:
+    match candidate:
+        case {"content": {"parts": list() as parts}}:
+            text = []
+            for part in parts:
+                match part:
+                    case {"functionCall": _}:
+                        raise gateway._failed(INVALID_RESPONSE, "unexpected_tool_call")
+                    case {"thought": True}:
+                        continue
+                    case {"text": str() as value}:
+                        text.append(value)
+                    case _:
+                        raise gateway._failed(INVALID_RESPONSE, "invalid_gateway_envelope")
+            return "".join(text)
+        case _:
+            raise gateway._failed(INVALID_RESPONSE, "invalid_gateway_envelope")
 
 
 class _GatewayTransport(httpx.AsyncBaseTransport):
@@ -274,7 +316,7 @@ class _GatewayTransport(httpx.AsyncBaseTransport):
             raise self._failed(REQUEST_FAILED, "request_mismatch")
         if (
             self._route.provider == "openai"
-            and json.loads(request.content).get("model") != self._route.model_id
+            and json.loads(request.content).get("model") != self._route.model
         ):
             raise self._failed(REQUEST_FAILED, "request_mismatch")
         self._sent = True
@@ -309,9 +351,8 @@ class _GatewayTransport(httpx.AsyncBaseTransport):
             envelope = json.loads(payload)
         except ValueError:
             raise self._failed(INVALID_RESPONSE, "invalid_gateway_json") from None
-        # LiteLLM normalizes an absent finish reason to "stop".
         match envelope:
-            case {"choices": [dict() as choice]} if self._route.provider == "openai":
+            case {"choices": [{"message": dict()} as choice]} if self._route.provider == "openai":
                 finish, expected = choice.get("finish_reason"), "stop"
             case {"candidates": [dict() as candidate]} if self._route.provider == "gemini":
                 finish, expected = candidate.get("finishReason"), "STOP"

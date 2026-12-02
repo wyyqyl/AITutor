@@ -42,7 +42,7 @@ class Failure(Enum):
     DICTATION_EXAM_WAIT = (409, "This word's time is still running.")
     SPEECH_UNAVAILABLE = (503, "Voice is unavailable. You can continue with text.")
     VOICE_LIMIT = (429, "The voice time for this child has been used.")
-    PRACTICE_AI_UNAVAILABLE = (503, "Set the LiteLLM URL, model and key in backend/.env.")
+    PRACTICE_AI_UNAVAILABLE = (503, "Configure the AI provider in backend/.env.")
     EXERCISE_ATTACHMENT_LIMIT = (
         413,
         "Attach up to six files, up to 8 MiB in total and 64 KiB per text file.",
