@@ -42,7 +42,7 @@ def dictation_language(words):
     return "mixed" if len(languages) > 1 else next(iter(languages), None)
 
 
-def validate_words(words, subject):
+def validate_words(words, subject, *, max_length=None):
     if subject not in DICTATION_LETTERS:
         raise ValueError("Choose Chinese or English for dictation.")
     letters = DICTATION_LETTERS[subject]
@@ -50,7 +50,7 @@ def validate_words(words, subject):
     entry = re.compile(rf"(?:{letters}|[0-9{re.escape(punctuation)}])+")
     keys = [normalize("NFKC", word) for word in words]
     if len({key.casefold() for key in keys}) != len(keys) or any(
-        len(word) > MAX_DICTATION_ENTRY_LENGTH[subject]
+        len(word) > (max_length or MAX_DICTATION_ENTRY_LENGTH[subject])
         or not entry.fullmatch(key)
         or not re.search(letters, key)
         for word, key in zip(words, keys, strict=True)
@@ -95,17 +95,28 @@ class TaskInput(practice.Input):
             raise ValueError("Add the content for this task type.")
         if self.kind == "dictation":
             self.voice = self.voice or DICTATION_VOICES[self.subject][0]
-        if words := self.spoken_words():
-            validate_words(list(words.values()), self.subject)
+        dictation = self.words or [
+            question.answer for question in self.questions if question.format == "dictation"
+        ]
+        if dictation:
+            validate_words(dictation, self.subject)
+        for index, question in enumerate(self.questions):
+            if question.audio_script:
+                validate_words([question.audio_script], self.audio_subject(index), max_length=160)
         return self
+
+    def audio_subject(self, index):
+        if self.kind == "dictation" or self.questions[index].format == "dictation":
+            return self.subject
+        return "chinese" if self.language.startswith("zh") else "english"
 
     def spoken_words(self):
         if self.kind == "dictation":
             return dict(enumerate(self.words))
         return {
-            index: question.answer
+            index: question.audio_script or question.answer
             for index, question in enumerate(self.questions)
-            if question.format == "dictation"
+            if question.format in {"dictation", "listening"}
         }
 
 

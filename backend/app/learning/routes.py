@@ -11,6 +11,7 @@ from app.identity.contracts import IdentityProblem
 from app.identity.routes import PageSize, Parent, RequestKey, Service, SignedIn, no_store
 from app.learning import contracts as dto
 from app.learning.assessment import assess
+from app.learning.ink_recognition import HANDWRITING_CHECKER, assess_ink
 from app.learning.service import LearningService
 
 router = APIRouter(
@@ -161,7 +162,19 @@ async def submit(
         actor, child_id, exercise_id, key, answer.response, answer.response_mode
     )
     model = request.app.state.exercise_assessment_model
-    if model and receipt.outcome == "unassessed" and answer.response_mode == "typed":
+    if receipt.checker_version == HANDWRITING_CHECKER and answer.response_mode == "typed":
+        args = (
+            service.identity,
+            request.app.state.ink_recognition_slots,
+            actor,
+            child_id,
+            receipt.id,
+        )
+        if receipt.attempt_kind == "exam":
+            background.add_task(assess_ink, *args)
+        elif result := await assess_ink(*args):
+            receipt.ai_suggestion, receipt.recognition_text, receipt.recognition_confidence = result
+    elif model and receipt.outcome == "unassessed" and answer.response_mode == "typed":
         args = (service.identity, model, actor, child_id, receipt.id)
         if receipt.attempt_kind == "exam":
             background.add_task(assess, *args)

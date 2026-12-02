@@ -5,9 +5,12 @@ import 'package:ai_tutor/features/learning/data/repositories/learning_repository
 import 'package:ai_tutor/features/progress/data/repositories/progress_repository.dart';
 import 'package:ai_tutor/core/session/identity_session.dart';
 import 'package:ai_tutor/core/ui/question_navigator.dart';
+import 'package:ai_tutor/core/platform/device_audio.dart';
 import 'package:ai_tutor/features/learning/data/models/practice_contract.dart';
 import 'package:ai_tutor/features/learning/data/models/learning_dto.dart';
 import 'package:ai_tutor/features/learning/presentation/views/practice_layout.dart';
+import 'package:ai_tutor/features/learning/presentation/views/exercise_interactions.dart';
+import 'package:ai_tutor/features/practice_sets/data/models/practice_set_models.dart';
 import 'package:ai_tutor/features/learning/presentation/views/practice_player.dart';
 import 'package:ai_tutor/core/ui/design.dart';
 import 'package:ai_tutor/l10n/generated/app_localizations.dart';
@@ -371,6 +374,81 @@ Future<void> _tap(WidgetTester tester, String label) async {
 }
 
 void main() {
+  testWidgets('plots and submits a point using the keyboard controls', (
+    tester,
+  ) async {
+    final session = await _open(
+      tester,
+      deck: PracticeDeck.assigned,
+      assignedQuestion: const PracticeQuestion(
+        id: 'plot',
+        prompt: 'Plot a point.',
+        format: AnswerFormat.graphPlotting,
+        interaction: ExerciseInteraction(grid: [8, 8]),
+      ),
+    );
+    await tester.enterText(find.widgetWithText(TextField, 'x'), '3');
+    await tester.enterText(find.widgetWithText(TextField, 'y'), '6');
+    await tester.ensureVisible(find.byTooltip('Add point'));
+    await tester.tap(find.byTooltip('Add point'));
+    await _tap(tester, 'Submit');
+    expect(session.practice.sent, ['3,6']);
+  });
+
+  testWidgets('captures ink and an on-device transcript as exercise answers', (
+    tester,
+  ) async {
+    var session = await _open(
+      tester,
+      deck: PracticeDeck.assigned,
+      assignedQuestion: const PracticeQuestion(
+        id: 'ink',
+        prompt: 'Draw a line.',
+        format: AnswerFormat.drawing,
+      ),
+    );
+    final canvas = find.descendant(
+      of: find.byType(InkAnswer),
+      matching: find.byType(CustomPaint),
+    );
+    await tester.ensureVisible(canvas.first);
+    final gesture = await tester.startGesture(tester.getCenter(canvas.first));
+    await gesture.moveBy(const Offset(24, 0));
+    await tester.pump();
+    await gesture.moveBy(const Offset(30, 10));
+    await tester.pump();
+    await gesture.up();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(session.practice.drafts['timed'], matches(r'^[0-9a-v]+$'));
+    await _tap(tester, 'Submit');
+    expect(session.practice.sent.single, matches(r'^[0-9a-v]+$'));
+
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      deviceAudio,
+      (call) async => switch (call.method) {
+        'available' => true,
+        'listen' => 'The boat is on the lake',
+        _ => null,
+      },
+    );
+    addTearDown(() => messenger.setMockMethodCallHandler(deviceAudio, null));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    session = await _open(
+      tester,
+      deck: PracticeDeck.assigned,
+      assignedQuestion: const PracticeQuestion(
+        id: 'read',
+        prompt: 'The boat is on the lake.',
+        format: AnswerFormat.readAloud,
+      ),
+    );
+    await _tap(tester, 'Speak');
+    await _tap(tester, 'Submit');
+    expect(session.practice.sent, ['The boat is on the lake']);
+  });
   testWidgets('fill in the blanks saves and submits each typed answer', (
     tester,
   ) async {

@@ -1,6 +1,6 @@
 from app.identity.errors import Failure
 from app.learning.contracts import ChoiceFeedback, PlaybackAnswer
-from app.learning.grading import BLANK_CHECKER, INDEXED_CHECKERS, response_label
+from app.learning.grading import BLANK_CHECKER, GRAPH_CHECKER, INDEXED_CHECKERS, response_label
 
 
 def question_at(items, position):
@@ -20,7 +20,7 @@ def choice_feedback(item, outcome):
         and (
             item["kind"] == "choice"
             or item["checker_version"] in INDEXED_CHECKERS
-            or item["checker_version"] == BLANK_CHECKER
+            or item["checker_version"] in {BLANK_CHECKER, GRAPH_CHECKER}
         )
     ):
         return ChoiceFeedback(
@@ -42,6 +42,8 @@ def saved_answer(record, *, reveal=True, include_feedback=False):
         response_mode=record["response_mode"],
         attempt_kind=record["attempt_kind"],
         outcome=record["outcome"] if reveal else "unassessed",
+        recognition_text=record.get("recognition_text") if reveal else None,
+        recognition_confidence=record.get("recognition_confidence") if reveal else None,
         earned_marks=record.get("earned_marks") if reveal else None,
         ai_criteria=record.get("ai_criteria") or [] if reveal else [],
         ai_suggestion=record.get("ai_suggestion") if reveal else None,

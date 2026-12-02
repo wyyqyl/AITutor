@@ -38,7 +38,18 @@
                 "classification",
                 "numeric_answer",
                 "word_bank",
-                "dictation"
+                "dictation",
+                "table_completion",
+                "multi_step",
+                "select_text",
+                "label_diagram",
+                "image_choice",
+                "drawing",
+                "handwriting",
+                "graph_plotting",
+                "listening",
+                "read_aloud",
+                "spoken_answer"
               ]
             },
             "title": "Counts",
@@ -184,7 +195,7 @@
         "additionalProperties": false,
         "properties": {
           "response": {
-            "maxLength": 500,
+            "maxLength": 1000,
             "title": "Response",
             "type": "string"
           }
@@ -550,7 +561,7 @@
         "additionalProperties": false,
         "properties": {
           "response": {
-            "maxLength": 500,
+            "maxLength": 1000,
             "minLength": 1,
             "title": "Response",
             "type": "string"
@@ -681,6 +692,28 @@
             ],
             "title": "Outcome",
             "type": "string"
+          },
+          "recognition_confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recognition Confidence"
+          },
+          "recognition_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recognition Text"
           },
           "response": {
             "title": "Response",
@@ -1832,7 +1865,12 @@
               "word_bank",
               "fill_blanks",
               "classification",
-              "long_answer"
+              "long_answer",
+              "graph_plotting",
+              "drawing",
+              "handwriting",
+              "read_aloud",
+              "spoken_answer"
             ],
             "title": "Answer Format",
             "type": "string"
@@ -1921,6 +1959,16 @@
             "title": "Id",
             "type": "string"
           },
+          "interaction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Interaction"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "item_version": {
             "title": "Item Version",
             "type": "integer"
@@ -1928,6 +1976,11 @@
           "item_version_id": {
             "format": "uuid",
             "title": "Item Version Id",
+            "type": "string"
+          },
+          "language": {
+            "default": "en",
+            "title": "Language",
             "type": "string"
           },
           "last_reviewed_at": {
@@ -2010,6 +2063,28 @@
               }
             ],
             "title": "Question Type"
+          },
+          "recognition_confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recognition Confidence"
+          },
+          "recognition_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recognition Text"
           },
           "response": {
             "title": "Response",
@@ -2531,6 +2606,44 @@
         "title": "Feedback",
         "type": "object"
       },
+      "Figure": {
+        "additionalProperties": false,
+        "properties": {
+          "paths": {
+            "items": {
+              "items": {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "maximum": 20.0,
+                    "minimum": 0.0,
+                    "type": "integer"
+                  },
+                  {
+                    "maximum": 20.0,
+                    "minimum": 0.0,
+                    "type": "integer"
+                  }
+                ],
+                "type": "array"
+              },
+              "maxItems": 20,
+              "minItems": 2,
+              "type": "array"
+            },
+            "maxItems": 12,
+            "minItems": 1,
+            "title": "Paths",
+            "type": "array"
+          }
+        },
+        "required": [
+          "paths"
+        ],
+        "title": "Figure",
+        "type": "object"
+      },
       "FocusCommand": {
         "additionalProperties": false,
         "properties": {
@@ -2782,6 +2895,92 @@
           "request_id"
         ],
         "title": "IdentityProblem",
+        "type": "object"
+      },
+      "Interaction": {
+        "additionalProperties": false,
+        "properties": {
+          "figures": {
+            "items": {
+              "$ref": "#/components/schemas/Figure"
+            },
+            "maxItems": 4,
+            "title": "Figures",
+            "type": "array"
+          },
+          "grid": {
+            "anyOf": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "maximum": 12.0,
+                    "minimum": 2.0,
+                    "type": "integer"
+                  },
+                  {
+                    "maximum": 12.0,
+                    "minimum": 2.0,
+                    "type": "integer"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grid"
+          },
+          "hotspots": {
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "maximum": 20.0,
+                  "minimum": 0.0,
+                  "type": "integer"
+                },
+                {
+                  "maximum": 20.0,
+                  "minimum": 0.0,
+                  "type": "integer"
+                }
+              ],
+              "type": "array"
+            },
+            "maxItems": 8,
+            "title": "Hotspots",
+            "type": "array"
+          },
+          "steps": {
+            "items": {
+              "maxLength": 120,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 4,
+            "title": "Steps",
+            "type": "array"
+          },
+          "table": {
+            "items": {
+              "items": {
+                "maxLength": 80,
+                "type": "string"
+              },
+              "maxItems": 5,
+              "minItems": 2,
+              "type": "array"
+            },
+            "maxItems": 7,
+            "title": "Table",
+            "type": "array"
+          }
+        },
+        "title": "Interaction",
         "type": "object"
       },
       "InvitationEntry": {
@@ -4170,6 +4369,28 @@
             "title": "Outcome",
             "type": "string"
           },
+          "recognition_confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recognition Confidence"
+          },
+          "recognition_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recognition Text"
+          },
           "response": {
             "title": "Response",
             "type": "string"
@@ -4380,7 +4601,12 @@
               "word_bank",
               "fill_blanks",
               "classification",
-              "long_answer"
+              "long_answer",
+              "graph_plotting",
+              "drawing",
+              "handwriting",
+              "read_aloud",
+              "spoken_answer"
             ],
             "title": "Answer Format",
             "type": "string"
@@ -4425,6 +4651,19 @@
               }
             ],
             "title": "Answer"
+          },
+          "audio_script": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "minLength": 4,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audio Script"
           },
           "blank_answers": {
             "items": {
@@ -4511,7 +4750,18 @@
               "classification",
               "numeric_answer",
               "word_bank",
-              "dictation"
+              "dictation",
+              "table_completion",
+              "multi_step",
+              "select_text",
+              "label_diagram",
+              "image_choice",
+              "drawing",
+              "handwriting",
+              "graph_plotting",
+              "listening",
+              "read_aloud",
+              "spoken_answer"
             ],
             "title": "Format",
             "type": "string"
@@ -4528,6 +4778,16 @@
               }
             ],
             "title": "Hint"
+          },
+          "interaction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Interaction"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "marks": {
             "default": 1,
@@ -4572,6 +4832,28 @@
               }
             ],
             "title": "Passage Id"
+          },
+          "plot_points": {
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "maximum": 20.0,
+                  "minimum": 0.0,
+                  "type": "integer"
+                },
+                {
+                  "maximum": 20.0,
+                  "minimum": 0.0,
+                  "type": "integer"
+                }
+              ],
+              "type": "array"
+            },
+            "maxItems": 8,
+            "title": "Plot Points",
+            "type": "array"
           },
           "primary_skill": {
             "anyOf": [
@@ -4856,7 +5138,7 @@
             "type": "string"
           },
           "response": {
-            "maxLength": 500,
+            "maxLength": 1000,
             "minLength": 1,
             "title": "Response",
             "type": "string"
@@ -4895,7 +5177,12 @@
               "word_bank",
               "fill_blanks",
               "classification",
-              "long_answer"
+              "long_answer",
+              "graph_plotting",
+              "drawing",
+              "handwriting",
+              "read_aloud",
+              "spoken_answer"
             ],
             "title": "Answer Format",
             "type": "string"
@@ -4924,6 +5211,16 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "interaction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Interaction"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "item_id": {
             "format": "uuid",
@@ -15783,7 +16080,18 @@
                         "classification",
                         "numeric_answer",
                         "word_bank",
-                        "dictation"
+                        "dictation",
+                        "table_completion",
+                        "multi_step",
+                        "select_text",
+                        "label_diagram",
+                        "image_choice",
+                        "drawing",
+                        "handwriting",
+                        "graph_plotting",
+                        "listening",
+                        "read_aloud",
+                        "spoken_answer"
                       ]
                     },
                     "title": "Counts",
@@ -16205,7 +16513,18 @@
                         "classification",
                         "numeric_answer",
                         "word_bank",
-                        "dictation"
+                        "dictation",
+                        "table_completion",
+                        "multi_step",
+                        "select_text",
+                        "label_diagram",
+                        "image_choice",
+                        "drawing",
+                        "handwriting",
+                        "graph_plotting",
+                        "listening",
+                        "read_aloud",
+                        "spoken_answer"
                       ]
                     },
                     "title": "Counts",

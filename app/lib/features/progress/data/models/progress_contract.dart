@@ -1,6 +1,7 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 
 import 'package:ai_tutor/features/learning/data/models/practice_contract.dart';
+import 'package:ai_tutor/features/practice_sets/data/models/practice_set_models.dart';
 
 part 'progress_contract.freezed.dart';
 part 'progress_contract.g.dart';
@@ -39,6 +40,8 @@ abstract class EvidenceEntry with _$EvidenceEntry {
     @JsonKey(name: 'response_mode') required String mode,
     @Default('verified') String reviewStatus,
     required String subject,
+    @Default('en') String language,
+    ExerciseInteraction? interaction,
     @JsonKey(name: 'source_reference') required String source,
     required int itemVersion,
     required int revision,
@@ -47,6 +50,8 @@ abstract class EvidenceEntry with _$EvidenceEntry {
     AISuggestion? aiSuggestion,
     List<RubricFeedback>? aiCriteria,
     num? earnedMarks,
+    String? recognitionText,
+    double? recognitionConfidence,
     int? maxMarks,
     String? primarySkill,
     @Default(0) int reviewAttempts,
@@ -66,6 +71,8 @@ abstract class EvidenceEntry with _$EvidenceEntry {
     format: answerFormat,
     questionType: questionType,
     subject: subject,
+    language: language,
+    interaction: interaction,
     unit: unit,
     choices: choices,
     voices: voices,

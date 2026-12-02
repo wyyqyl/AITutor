@@ -76,6 +76,13 @@ def question_view(question: dto.QuestionDraft) -> dto.QuestionView:
             question.prompt,
             " / ".join(" / ".join(options) for options in question.blank_answers),
         )
+    elif question.plot_points or question.format == "read_aloud":
+        prompt = question.prompt
+        answer = (
+            ";".join(f"{x},{y}" for x, y in question.plot_points)
+            if question.plot_points
+            else prompt
+        )
     elif question.answer is not None:
         prompt, answer = question.prompt or "Dictation", question.answer
     elif question.correct_choices:
@@ -145,6 +152,12 @@ def reveals_answer(question: dto.QuestionDraft) -> bool:
         in (
             "true_false",
             "long_answer",
+            "graph_plotting",
+            "read_aloud",
+            "drawing",
+            "handwriting",
+            "spoken_answer",
+            "image_choice",
         )
     ):
         return False
@@ -218,6 +231,14 @@ def validate_question(question, subject, grade, excerpts=()):
             question.hint or "",
             *question.more_hints,
             question.explanation or "",
+            question.audio_script or "",
+            *(question.interaction.steps if question.interaction else []),
+            *(
+                cell
+                for cells in (question.interaction.table if question.interaction else [])
+                for cell in cells
+                if cell and cell != "____"
+            ),
         )
     ):
         raise ValueError("Question contains an instruction or unsafe text.")

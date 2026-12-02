@@ -32,7 +32,7 @@ def test_similar_question_generation_replaces_the_source_question():
                             "prompt": fresh if context.replacement else source,
                             "answer": "5" if context.replacement else "3",
                         }
-                    ]
+                    ],
                 }
             )
 

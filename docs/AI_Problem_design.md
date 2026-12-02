@@ -1262,8 +1262,9 @@ Prefer static JSON fixtures and mocked provider responses for routine automated 
 
 - The parent editor supports named sections, paper and section instructions, and separate printable question papers and answer keys. Timed papers can be answered as a whole paper or one question at a time. Printed dictation uses the answer key as the examiner’s script.
 - Parents can start targeted revision from Progress, the mistake notebook or a supported Tutor history topic. Skill recommendations use fresh independent evidence and are editable in the exercise creator. Practice questions can offer up to three progressively specific hints.
+- The catalogue includes table completion, multi-step answers, selectable text, diagram labels, visual choices, drawing, handwriting, plotting, listening, read-aloud and spoken answers. Image options and diagrams use bounded vector data. Listening uses prepared Azure Speech audio. On-device speech returns transcripts, and configured local OCR suggests a handwriting transcript for parent review.
 
-The next design work includes reusable worksheet links, bilingual wording, scoped child generation and the advanced multimedia renderers. Curriculum mapping and live semantic grading quality need their own validation evidence.
+Remaining generation proposals include reusable worksheet links, bilingual wording and scoped child generation. Curriculum mapping and live semantic grading quality need their own validation evidence.
 
 ## 18. Final recommendation
 

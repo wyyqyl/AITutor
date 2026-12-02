@@ -62,6 +62,17 @@ async def _publish_item(db, saved, question, position, passage=None, *, shuffle=
             rules.question_options(question),
             f"exercise:{question.format}:1",
         )
+    elif question.format == "graph_plotting":
+        kind, prompt, choices, checker = (
+            "short_text",
+            question.prompt,
+            [],
+            "exercise:graph_plotting:1",
+        )
+        answer = ";".join(f"{x},{y}" for x, y in question.plot_points)
+    elif question.format == "read_aloud":
+        kind, prompt, choices, checker = "short_text", question.prompt, [], "exercise:read_aloud:1"
+        answer = question.prompt
     elif question.answer is not None:
         kind, choices = "short_text", []
         if question.format == "dictation":
@@ -71,8 +82,8 @@ async def _publish_item(db, saved, question, position, passage=None, *, shuffle=
             checker = "chinese_exact:1" if saved["subject"] == "chinese" else "text_exact:1"
         elif question.format == "numeric_answer":
             kind, prompt, checker = "number", question.prompt, "math:number:1"
-        elif question.format == "long_answer":
-            prompt, checker = question.prompt, "exercise:long_answer:1"
+        elif question.format in dto.REVIEWED_TYPES:
+            prompt, checker = question.prompt, f"exercise:{question.format}:1"
         else:
             prompt, checker = question.prompt, "text_exact:1"
         answer = question.answer
@@ -86,7 +97,9 @@ async def _publish_item(db, saved, question, position, passage=None, *, shuffle=
         targets = choices[len(question.choices) :]
         Random(version_id.int).shuffle(targets)
         choices = options + targets
-    elif format == "ordering" or (shuffle and choices):
+    elif format == "ordering" or (
+        shuffle and choices and format not in {"image_choice", "select_text"}
+    ):
         Random(version_id.int).shuffle(choices)
         if format == "ordering" and ",".join(option["id"] for option in choices) == answer:
             choices.append(choices.pop(0))
@@ -133,6 +146,23 @@ async def _publish_item(db, saved, question, position, passage=None, *, shuffle=
                 )
                 if (value := getattr(question, name))
             }
+            | (
+                {"interaction": question.interaction.model_dump(exclude_defaults=True)}
+                if question.interaction
+                else {}
+            )
+            | {"question_type": format}
+            | (
+                {
+                    "practice_format": {
+                        "listening": "choice",
+                        "select_text": "multiple_choice",
+                        "label_diagram": "matching",
+                    }[format]
+                }
+                if format in {"listening", "select_text", "label_diagram"}
+                else {}
+            )
         ),
     )
     await execute(
@@ -148,7 +178,7 @@ async def _publish_item(db, saved, question, position, passage=None, *, shuffle=
         primary_skill=skill_id(saved["household_id"], saved["subject"], question.primary_skill),
         secondary_skill=skill_id(saved["household_id"], saved["subject"], question.secondary_skill),
     )
-    if saved["exam_minutes"] is None and question.format != "long_answer":
+    if saved["exam_minutes"] is None and question.format not in dto.REVIEWED_TYPES:
         await execute(
             db,
             "INSERT INTO recall_items (item_version_id) VALUES (:id)",

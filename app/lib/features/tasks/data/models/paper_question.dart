@@ -12,17 +12,26 @@ PracticeQuestion previewQuestion(
   final calculation = item.calculation;
   final code = item.format;
   final format = switch (code) {
-    'single_choice' || 'true_false' => AnswerFormat.choice,
+    'single_choice' ||
+    'true_false' ||
+    'image_choice' ||
+    'listening' => AnswerFormat.choice,
     'numeric_answer' =>
       calculation?.operation == 'add_fractions'
           ? AnswerFormat.fraction
           : AnswerFormat.number,
     'dictation' => AnswerFormat.dictation,
-    'multiple_choice' => AnswerFormat.multipleChoice,
-    'matching' => AnswerFormat.matching,
+    'multiple_choice' || 'select_text' => AnswerFormat.multipleChoice,
+    'matching' || 'label_diagram' => AnswerFormat.matching,
     'ordering' => AnswerFormat.ordering,
     'word_bank' => AnswerFormat.wordBank,
     'fill_blank' when item.blankAnswers.isNotEmpty => AnswerFormat.fillBlanks,
+    'table_completion' || 'multi_step' => AnswerFormat.fillBlanks,
+    'graph_plotting' => AnswerFormat.graphPlotting,
+    'drawing' => AnswerFormat.drawing,
+    'handwriting' => AnswerFormat.handwriting,
+    'read_aloud' => AnswerFormat.readAloud,
+    'spoken_answer' => AnswerFormat.spokenAnswer,
     'classification' => AnswerFormat.classification,
     'long_answer' => AnswerFormat.longAnswer,
     _ => AnswerFormat.text,
@@ -53,6 +62,8 @@ PracticeQuestion previewQuestion(
       prompt.isEmpty ? placeholder : prompt,
     ].join('\n\n'),
     format: format,
+    interaction: item.interaction,
+    language: exercise.language,
     questionType: code,
     choices: [
       for (final (index, value) in item.choices.indexed)

@@ -121,7 +121,7 @@ async def assess(identity, model, actor, child, attempt):
                 LEFT JOIN exercise_ai_assessments r ON r.attempt_id=a.id
                 WHERE a.id=:attempt AND a.household_id=:household AND a.child_id=:child
                   AND a.response_mode='typed' AND a.review_status='needs_review' AND v.source_kind='authored'
-                  AND p.questions->(i.position-1)->>'format' IN ('short_answer','long_answer')
+                  AND p.questions->(i.position-1)->>'format' IN ('short_answer','long_answer','spoken_answer')
                   AND NOT EXISTS (SELECT 1 FROM assessment_revisions c WHERE c.attempt_id=a.id)
                 """,
                 **scope,
@@ -139,7 +139,7 @@ async def assess(identity, model, actor, child, attempt):
             reserved = await db.scalar(
                 text("""
                 SELECT count(*) FROM exercise_ai_assessments r JOIN learning_attempts a ON a.id=r.attempt_id
-                WHERE a.child_id=:child AND r.reserved_at>=:start AND r.reserved_at<:end
+                WHERE a.child_id=:child AND r.source='model' AND r.reserved_at>=:start AND r.reserved_at<:end
             """),
                 {"child": child, "start": start, "end": end},
             )

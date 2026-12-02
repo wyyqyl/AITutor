@@ -14,7 +14,9 @@ from app.learning import contracts as dto
 from app.learning import memory_store as memory
 from app.learning.grading import (
     BLANK_CHECKER,
+    GRAPH_CHECKER,
     INDEXED_CHECKERS,
+    INK_CHECKERS,
     complete_draft,
     evaluate,
     partial_marks,
@@ -22,6 +24,7 @@ from app.learning.grading import (
     valid_blanks,
     valid_indexed_response,
 )
+from app.learning.interactive import ink_paths, plot_points
 from app.learning.playback import choice_feedback, question_at, saved_answer
 from app.practice_sets.player import can_play, exam_for_item, exam_running
 from app.tasks.audio import ITEM_VOICES, stored_clip
@@ -34,11 +37,12 @@ EFFECTIVE_OUTCOME = memory.EFFECTIVE_OUTCOME
 EFFECTIVE_REVISION = memory.EFFECTIVE_REVISION
 PRACTICE_FORMAT = """
     m.unit, COALESCE(s.voice_options, speech.voices, '[]'::jsonb) AS voices,
-    COALESCE(m.answer_format, b.answer_format, CASE WHEN s.deck = 'dictation' THEN 'dictation'
+    COALESCE(ak.details->>'practice_format',m.answer_format,b.answer_format,CASE WHEN s.deck = 'dictation' THEN 'dictation'
         WHEN speech.voices IS NOT NULL THEN 'dictation'
         WHEN ak.checker_version = 'math:fraction:1' THEN 'fraction'
         WHEN split_part(ak.checker_version,':',1) = 'exercise' THEN split_part(ak.checker_version,':',2)
-        WHEN v.kind = 'short_text' THEN 'text' ELSE v.kind END) AS answer_format
+        WHEN v.kind = 'short_text' THEN 'text' ELSE v.kind END) AS answer_format,
+    ak.details->'interaction' AS interaction
 """
 
 
@@ -81,6 +85,8 @@ def _exam_receipt(attempt: dto.AttemptView) -> dto.AttemptView:
             "ai_suggestion": None,
             "ai_criteria": [],
             "earned_marks": None,
+            "recognition_text": None,
+            "recognition_confidence": None,
             "feedback": None,
         }
     )
@@ -724,7 +730,7 @@ class LearningService:
             connection,
             f"""
             SELECT {PUBLIC_ITEM}, e.id AS exercise_id, e.hinted_at IS NOT NULL AS assisted,
-                   a.id IS NOT NULL AS submitted, e.draft_response,
+                   a.id IS NOT NULL AS submitted, e.draft_response,ak.details->>'question_type' AS question_type,
                    COALESCE(m.prompt_zh, s.prompt_zh, b.prompt_zh) AS prompt_zh,
                    COALESCE(s.choices_zh, b.choices_zh) AS choices_zh, {PRACTICE_FORMAT},
                    ak.hint <> '' AS has_hint,
@@ -905,6 +911,8 @@ class LearningService:
             params = {**scope, "exercise": exercise_id}
             exercise = await self._exercise(db, params)
             item = exercise["item_version_id"]
+            if len(answer) > 500 and exercise["checker_version"] != BLANK_CHECKER:
+                raise Failure.INVALID_REQUEST.error()
             if exercise["source_kind"] == "authored" and not await can_play(db, scope, item=item):
                 raise Failure.NOT_FOUND.error()
             exam = await exam_for_item(db, scope, item, exercise["exam_round"])
@@ -923,7 +931,8 @@ class LearningService:
     async def finalize_exam_answers(self, db, scope, actor, practice, run, now):
         drafts = await ledger.execute(
             db,
-            """SELECT e.id,e.draft_response,k.checker_version,v.prompt,v.choices FROM learning_exercises e
+            """SELECT e.id,e.draft_response,k.checker_version,k.accepted_answer,v.prompt,v.choices,
+                      k.details->'interaction' AS interaction FROM learning_exercises e
                JOIN practice_set_items i ON i.item_version_id=e.item_version_id
                JOIN item_versions v ON v.id=i.item_version_id
                JOIN item_answer_keys k ON k.item_version_id=v.id
@@ -947,7 +956,7 @@ class LearningService:
                 draft["draft_response"],
                 exam_finalize_at=min(now, run["deadline"]),
             )
-            recorded.append(result.id)
+            recorded.append((result.id, result.checker_version))
         await ledger.execute(
             db,
             """UPDATE learning_exercises e SET draft_response=NULL FROM practice_set_items i
@@ -976,6 +985,8 @@ class LearningService:
     ) -> dto.AttemptView:
         """Record an answer in the caller's transaction, after the child is locked."""
         exercise = await self._exercise(connection, params, tutor=tutor)
+        if len(answer) > 500 and exercise["checker_version"] != BLANK_CHECKER:
+            raise Failure.INVALID_REQUEST.error()
         exam = None
         if exercise["source_kind"] == "authored":
             exam = await exam_for_item(
@@ -1070,8 +1081,14 @@ class LearningService:
                 raise Failure.INVALID_REQUEST.error()
             outcome, review = "unassessed", "needs_review"
         else:
-            if exercise["checker_version"] == BLANK_CHECKER and not valid_blanks(
-                answer, exercise["prompt"]
+            checker = exercise["checker_version"]
+            if (
+                checker == BLANK_CHECKER
+                and not valid_blanks(answer, exercise["accepted_answer"])
+                or checker in INK_CHECKERS
+                and not ink_paths(answer)
+                or checker == GRAPH_CHECKER
+                and not plot_points(answer, exercise["details"].get("interaction", {}).get("grid"))
             ):
                 raise Failure.INVALID_REQUEST.error()
             if exercise["checker_version"] in INDEXED_CHECKERS and not valid_indexed_response(
@@ -1166,6 +1183,7 @@ class LearningService:
                            {EFFECTIVE_OUTCOME} AS outcome, COALESCE(revision.revision, 0) AS revision,
                            CASE WHEN revision.revision IS NULL THEN ai.outcome END AS ai_suggestion,
                            CASE WHEN revision.revision IS NULL THEN ai.criteria END AS ai_criteria,
+                           ai.transcript AS recognition_text,ai.confidence AS recognition_confidence,
                            {memory.effective_marks("pi.marks")} AS earned_marks,
                            CASE WHEN revision.revision IS NULL THEN a.review_status ELSE 'corrected' END AS review_status,
                            EXISTS (
@@ -1238,11 +1256,12 @@ class LearningService:
                 SELECT a.*, e.dictation_round, {EFFECTIVE_OUTCOME} AS effective_outcome,
                     {memory.effective_marks("task_group.marks")} AS effective_marks,
                     task_group.marks AS max_marks,ai.criteria AS ai_criteria,
+                    ai.transcript AS recognition_text,ai.confidence AS recognition_confidence,
                     skill.label AS primary_skill, recall.review_attempts, recall.last_reviewed_at,
                     cards.due_at AS next_review_at,
                     CASE WHEN revision.revision IS NULL THEN ai.outcome END AS ai_suggestion,
                     COALESCE(revision.revision,0) AS revision, revision.reason AS correction_reason,
-                    v.version AS item_version,v.source_reference,v.subject,
+                    v.version AS item_version,v.source_reference,v.subject,v.language,
                     task_group.id AS task_id, task_group.title AS task_title,
                     task_group.question_type, task_group.primary_skill_id,
                     a.outcome AS original_outcome, {PRACTICE_FORMAT},
@@ -1310,7 +1329,12 @@ class LearningService:
                     item["choices"] = item["choices_zh"] or item["choices"]
                 translated_steps = item["steps_zh"] if language == "zh-HK" else None
                 item["solution_steps"] = translated_steps or item["steps_en"] or []
-                if item["answer_format"] == "long_answer":
+                if item["answer_format"] in {
+                    "long_answer",
+                    "drawing",
+                    "handwriting",
+                    "spoken_answer",
+                }:
                     item["solution_steps"] = [
                         item["accepted_answer"],
                         *item["details"].get("rubric", []),

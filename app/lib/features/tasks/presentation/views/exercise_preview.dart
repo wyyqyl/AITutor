@@ -60,13 +60,12 @@ class _ExercisePreviewState extends State<ExercisePreview> {
     );
     final total = draft.questions.length;
     final last = _index == total - 1;
-    final savedIndex =
-        question.format == AnswerFormat.dictation &&
-            draft.subject == widget.saved.subject
+    final usesAudio = {'dictation', 'listening'}.contains(question.typeCode);
+    final savedIndex = usesAudio && draft.subject == widget.saved.subject
         ? widget.saved.questions.indexWhere(
             (saved) =>
-                saved.format == 'dictation' &&
-                saved.answer == draft.questions[_index].answer,
+                saved.format == question.typeCode &&
+                (saved.audioScript ?? saved.answer) == draft.spokenWord(_index),
           )
         : -1;
     final savedClips = {
@@ -111,7 +110,7 @@ class _ExercisePreviewState extends State<ExercisePreview> {
               controller: _input,
               selection: _responses[_index],
               panelPrompt: practicePromptPanel(context, question),
-              audio: question.format != AnswerFormat.dictation
+              audio: !usesAudio
                   ? null
                   : savedClips.isEmpty
                   ? Text(c.progressAudioUnavailable)

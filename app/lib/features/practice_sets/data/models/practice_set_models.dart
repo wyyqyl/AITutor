@@ -6,6 +6,27 @@ part 'practice_set_models.g.dart';
 const maxExerciseQuestions = 50;
 
 @freezed
+abstract class ExerciseFigure with _$ExerciseFigure {
+  const factory ExerciseFigure({required List<List<List<int>>> paths}) =
+      _ExerciseFigure;
+  factory ExerciseFigure.fromJson(Map<String, dynamic> json) =>
+      _$ExerciseFigureFromJson(json);
+}
+
+@freezed
+abstract class ExerciseInteraction with _$ExerciseInteraction {
+  const factory ExerciseInteraction({
+    @Default([]) List<List<String>> table,
+    @Default([]) List<String> steps,
+    @Default([]) List<ExerciseFigure> figures,
+    @Default([]) List<List<int>> hotspots,
+    List<int>? grid,
+  }) = _ExerciseInteraction;
+  factory ExerciseInteraction.fromJson(Map<String, dynamic> json) =>
+      _$ExerciseInteractionFromJson(json);
+}
+
+@freezed
 abstract class PaperSection with _$PaperSection {
   const factory PaperSection({
     required String title,
@@ -38,6 +59,9 @@ abstract class PracticeQuestionDraft with _$PracticeQuestionDraft {
   const factory PracticeQuestionDraft({
     required String format,
     PaperSection? section,
+    ExerciseInteraction? interaction,
+    String? audioScript,
+    @Default([]) List<List<int>> plotPoints,
     String? primarySkill,
     String? secondarySkill,
     String? prompt,

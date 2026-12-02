@@ -4,11 +4,18 @@ import 'dart:ui' as ui;
 import 'package:flutter/painting.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pdf;
+import 'package:ai_tutor/features/practice_sets/data/models/practice_set_models.dart';
+import 'package:ai_tutor/features/practice_sets/data/services/exercise_figure.dart';
 
 import '../models/paper_question.dart';
 import '../models/task_models.dart';
 
-typedef PaperBlock = ({String text, bool heading});
+typedef PaperBlock = ({
+  String text,
+  bool heading,
+  ExerciseInteraction? interaction,
+  List<String> labels,
+});
 
 List<List<PaperBlock>> exercisePaperBlocks(
   HouseholdTask task, {
@@ -17,8 +24,10 @@ List<List<PaperBlock>> exercisePaperBlocks(
   final chinese = task.language.startsWith('zh');
   final shownPassages = <String>{};
   final marks = task.questions.fold(0, (sum, question) => sum + question.marks);
-  PaperBlock body(String text) => (text: text, heading: false);
-  PaperBlock heading(String text) => (text: text, heading: true);
+  PaperBlock body(String text) =>
+      (text: text, heading: false, interaction: null, labels: []);
+  PaperBlock heading(String text) =>
+      (text: text, heading: true, interaction: null, labels: []);
   String points(int value) =>
       chinese ? '$value 分' : '$value ${value == 1 ? 'mark' : 'marks'}';
   return [
@@ -49,24 +58,34 @@ List<List<PaperBlock>> exercisePaperBlocks(
           '${index + 1}. ${previewQuestion(task, index, includePassage: false).prompt}  [${points(question.marks)}]',
         ),
         if (answerKey) ...[
+          if (question.audioScript case final script?) body(script),
           body(switch (question.format) {
             'numeric_answer' when question.calculation != null =>
               _calculationAnswer(
                 question.calculation!.operation,
                 question.calculation!.operands,
               ),
-            'single_choice' || 'true_false' =>
+            'single_choice' || 'true_false' || 'image_choice' || 'listening' =>
               question.correctChoice == null
                   ? ''
                   : question.choices[question.correctChoice!],
-            'matching' || 'classification' => [
+            'matching' || 'classification' || 'label_diagram' => [
               for (final (i, target) in question.correctChoices.indexed)
                 '${question.choices[i]} → ${question.targets[target]}',
             ].join('\n'),
-            'multiple_choice' || 'ordering' || 'word_bank' =>
+            'multiple_choice' || 'ordering' || 'word_bank' || 'select_text' =>
               question.correctChoices
                   .map((i) => question.choices[i])
                   .join('  /  '),
+            'graph_plotting' =>
+              question.plotPoints
+                  .map((point) => '(${point.join(', ')})')
+                  .join(' · '),
+            'read_aloud' => previewQuestion(
+              task,
+              index,
+              includePassage: false,
+            ).prompt,
             _ => [
               ?question.answer,
               ...question.variants,
@@ -79,12 +98,29 @@ List<List<PaperBlock>> exercisePaperBlocks(
             ),
           if (question.explanation case final explanation?) body(explanation),
         ] else ...[
-          if (question.format == 'dictation')
+          if (question.format == 'dictation' || question.format == 'listening')
             body(
               chinese
                   ? '由監考人員讀出答案紙上的詞句。'
                   : 'The examiner reads the entry from the answer key.',
             ),
+          if (question.format == 'read_aloud' ||
+              question.format == 'spoken_answer')
+            body(chinese ? '請向監考人員口頭作答。' : 'Answer aloud for the examiner.'),
+          if (question.interaction case final data?) ...[
+            if (data.figures.isNotEmpty || data.grid != null)
+              (
+                text: '',
+                heading: false,
+                interaction: data,
+                labels: question.format == 'image_choice'
+                    ? question.choices
+                    : [],
+              ),
+            for (final row in data.table) body(row.join('  │  ')),
+            for (final (i, step) in data.steps.indexed)
+              body('${i + 1}. $step  __________'),
+          ],
           if (question.choices.isNotEmpty)
             body(switch (question.format) {
               'ordering' => _scramble(
@@ -92,7 +128,9 @@ List<List<PaperBlock>> exercisePaperBlocks(
                 question.correctChoices,
               ).join('  /  '),
               'word_bank' => question.choices.join('  /  '),
-              'matching' || 'classification' => [
+              'image_choice' || 'select_text' =>
+                question.choices.map((choice) => '□ $choice').join('   '),
+              'matching' || 'classification' || 'label_diagram' => [
                 for (final (i, option) in question.choices.indexed)
                   '${i + 1}) $option  ______',
                 _scramble(
@@ -108,10 +146,25 @@ List<List<PaperBlock>> exercisePaperBlocks(
             'true_false',
             'matching',
             'classification',
+            'table_completion',
+            'multi_step',
+            'image_choice',
+            'label_diagram',
+            'graph_plotting',
+            'select_text',
+            'listening',
+            'read_aloud',
+            'spoken_answer',
           }.contains(question.format))
             body(
               List.filled(
-                question.format == 'long_answer' ? 4 : 1,
+                const {
+                      'long_answer',
+                      'drawing',
+                      'handwriting',
+                    }.contains(question.format)
+                    ? 4
+                    : 1,
                 '_' * 48,
               ).join('\n'),
             ),
@@ -209,18 +262,101 @@ Future<Uint8List> exportExercisePdf(
 
   for (final group in exercisePaperBlocks(task, answerKey: answerKey)) {
     final paragraphs = [
-      for (final block in group) layout(block.text, heading: block.heading),
+      for (final block in group)
+        (
+          text: block.interaction == null
+              ? layout(block.text, heading: block.heading)
+              : null,
+          interaction: block.interaction,
+          labels: block.labels,
+        ),
     ];
     final height = paragraphs.fold(
       0.0,
-      (total, paragraph) => total + paragraph.height + 5,
+      (total, paragraph) => total + (paragraph.text?.height ?? 140) + 5,
     );
     if (y > margin && y + height > pageBottom) await finishPage();
     for (final paragraph in paragraphs) {
-      if (y > margin && y + paragraph.height > pageBottom) await finishPage();
-      paragraph.paint(canvas, ui.Offset(margin, y));
-      y += paragraph.height + 5;
-      paragraph.dispose();
+      final blockHeight = paragraph.text?.height ?? 140;
+      if (y > margin && y + blockHeight > pageBottom) await finishPage();
+      if (paragraph.text case final text?) {
+        text.paint(canvas, ui.Offset(margin, y));
+        text.dispose();
+      } else if (paragraph.interaction case final visual?) {
+        const ink = ui.Color(0xff17212b);
+        final grid = visual.grid;
+        if (grid != null) {
+          final bounds = ui.Rect.fromLTWH(margin + 12, y + 8, 165, 112);
+          final pen = ui.Paint()..color = const ui.Color(0xff8d969f);
+          for (var i = 0; i <= grid[0]; i++) {
+            final x = bounds.left + bounds.width * i / grid[0];
+            canvas.drawLine(
+              ui.Offset(x, bounds.top),
+              ui.Offset(x, bounds.bottom),
+              pen,
+            );
+            final label = layout('$i');
+            label.paint(
+              canvas,
+              ui.Offset(x - label.width / 2, bounds.bottom + 2),
+            );
+            label.dispose();
+          }
+          for (var i = 0; i <= grid[1]; i++) {
+            final line = bounds.bottom - bounds.height * i / grid[1];
+            canvas.drawLine(
+              ui.Offset(bounds.left, line),
+              ui.Offset(bounds.right, line),
+              pen,
+            );
+            final label = layout('$i');
+            label.paint(
+              canvas,
+              ui.Offset(bounds.left - label.width - 2, line - label.height / 2),
+            );
+            label.dispose();
+          }
+        } else {
+          for (final (i, figure) in visual.figures.indexed) {
+            final bounds = ui.Rect.fromLTWH(
+              margin + 10 + 118 * i,
+              y + 10,
+              92,
+              92,
+            );
+            paintExerciseFigure(canvas, bounds, figure, ink);
+            if (visual.figures.length > 1) {
+              final option = layout(
+                i < paragraph.labels.length ? paragraph.labels[i] : '${i + 1}',
+              );
+              option.paint(
+                canvas,
+                ui.Offset(
+                  bounds.center.dx - option.width / 2,
+                  bounds.bottom + 8,
+                ),
+              );
+              option.dispose();
+            }
+            for (final (number, point) in visual.hotspots.indexed) {
+              final x = bounds.left + bounds.width * point[0] / 20;
+              final top = bounds.top + bounds.height * point[1] / 20;
+              final text = layout('${number + 1}');
+              canvas.drawCircle(
+                ui.Offset(x, top),
+                8,
+                ui.Paint()..color = const ui.Color(0xffe5ebf1),
+              );
+              text.paint(
+                canvas,
+                ui.Offset(x - text.width / 2, top - text.height / 2),
+              );
+              text.dispose();
+            }
+          }
+        }
+      }
+      y += blockHeight + 5;
     }
     y += 12;
   }

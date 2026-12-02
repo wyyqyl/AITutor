@@ -492,7 +492,7 @@ class PracticeFeedback extends StatelessWidget {
             PracticeOutcome.incorrect => c.practiceNotQuite,
             PracticeOutcome.partial => c.practicePartial,
             PracticeOutcome.unassessed =>
-              grade.aiSuggestion == null
+              grade.aiSuggestion == null || grade.recognitionText != null
                   ? c.needsReview
                   : c.exerciseAiSuggestion(grade.aiSuggestion!.name),
             PracticeOutcome.correct => c.correct,
@@ -507,7 +507,8 @@ class PracticeFeedback extends StatelessWidget {
               '${c.exerciseCorrectOrder}: ${expected.map((id) => labels[id] ?? id).join(' → ')}',
             AnswerFormat.wordBank when expected.isNotEmpty =>
               '${c.exerciseAnswer}: ${expected.indexed.map((item) => '${item.$1 + 1}. ${labels[item.$2]}').join(' · ')}',
-            AnswerFormat.fillBlanks when grade?.feedback != null =>
+            AnswerFormat.fillBlanks || AnswerFormat.graphPlotting
+                when grade?.feedback != null =>
               '${c.exerciseAnswer} · ${grade!.feedback!.correctResponse}',
             _ => null,
           }
@@ -544,6 +545,13 @@ class PracticeFeedback extends StatelessWidget {
               Text(c.practicePartsCorrect(partCount, total)),
             if (grade?.earnedMarks case final earned? when maxMarks != null)
               Text(c.exerciseEarnedMarks(earned.toDouble(), maxMarks!)),
+            if (grade?.recognitionText case final text?)
+              Text(
+                c.exerciseRecognition(
+                  text,
+                  (100 * (grade!.recognitionConfidence ?? 0)).round(),
+                ),
+              ),
             for (final criterion
                 in grade?.aiCriteria ?? const <RubricFeedback>[])
               Column(

@@ -16,7 +16,7 @@ AUDIO_STATUS = """
     LEFT JOIN LATERAL (
         SELECT count(*) FILTER (WHERE wav IS NOT NULL) AS audio_ready,
                coalesce(jsonb_agg(jsonb_build_object('position',position,'voice',voice)
-                  ORDER BY position,voice) FILTER (WHERE wav IS NOT NULL AND t.kind='dictation'),'[]') AS audio_clips,
+                  ORDER BY position,voice) FILTER (WHERE wav IS NOT NULL),'[]') AS audio_clips,
                coalesce(jsonb_agg(jsonb_build_object('position',position,'voice',voice)
                   ORDER BY position,voice) FILTER (WHERE failed),'[]') AS audio_issues
         FROM dictation_audio WHERE (task_id,task_version)=(t.id,t.version)
@@ -57,7 +57,7 @@ async def enqueue(db, household, task):
     clips = [
         dict(position=position, word=word, voice=voice)
         for position, word in words.items()
-        for voice in DICTATION_VOICES[task.subject]
+        for voice in DICTATION_VOICES[task.audio_subject(position)]
     ]
     await execute(
         db,
@@ -137,6 +137,22 @@ async def run_one(engine, speech, clock):
             failed=wav is None,
             lease=lease,
         )
+        if wav is not None:
+            await execute(
+                db,
+                """
+                UPDATE dictation_audio SET wav=:wav,seconds=:seconds,failed=false,lease_until=NULL
+                WHERE task_id=:task AND task_version=:version AND voice=:voice AND word=:word
+                  AND wav IS NULL AND (lease_until IS NULL OR lease_until<=:now)
+            """,
+                task=job["task_id"],
+                version=job["task_version"],
+                voice=job["voice"],
+                word=job["word"],
+                wav=wav,
+                seconds=seconds,
+                now=clock.now(),
+            )
     return True
 
 

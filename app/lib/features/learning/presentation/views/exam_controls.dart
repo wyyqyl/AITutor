@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/models/practice_contract.dart';
 import 'practice_audio.dart';
+import 'practice_answers.dart';
 import 'practice_question_view.dart';
 
 import 'dart:typed_data';
@@ -111,10 +112,12 @@ class ExamPaperQuestion extends HookWidget {
     required this.editable,
     required this.save,
     required this.audio,
+    required this.revealed,
   });
 
   final PracticeExercise exercise;
   final bool editable;
+  final bool revealed;
   final void Function(String id, String answer) save;
   final Future<Uint8List> Function(String id, PracticeVoice voice) audio;
 
@@ -168,6 +171,16 @@ class ExamPaperQuestion extends HookWidget {
                       }
                     : null,
               ),
+              if (revealed)
+                if (exercise.answer case final result?)
+                  PracticeFeedback(
+                    result: result,
+                    question: question,
+                    selection: result.response,
+                    maxMarks: exercise.marks,
+                  )
+                else
+                  Text(c.exerciseUnanswered),
             ],
           ),
         ),

@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, StringConstraints,
 
 from app.focus.contracts import Subject as Subject
 from app.learning.contracts import ExerciseView, ReviewItemView
+from app.learning.interactive import Interaction, Point
 
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)]
 Prompt = Annotated[str, StringConstraints(strip_whitespace=True, min_length=4, max_length=500)]
@@ -35,11 +36,33 @@ QuestionType = Literal[
     "numeric_answer",
     "word_bank",
     "dictation",
+    "table_completion",
+    "multi_step",
+    "select_text",
+    "label_diagram",
+    "image_choice",
+    "drawing",
+    "handwriting",
+    "graph_plotting",
+    "listening",
+    "read_aloud",
+    "spoken_answer",
 ]
 INDEXED_TYPES = frozenset(
-    {"multiple_choice", "matching", "ordering", "classification", "word_bank"}
+    {
+        "multiple_choice",
+        "matching",
+        "ordering",
+        "classification",
+        "word_bank",
+        "select_text",
+        "label_diagram",
+    }
 )
-PARTIAL_TYPES = INDEXED_TYPES | {"fill_blank"}
+CHOICE_TYPES = {"single_choice", "true_false", "image_choice", "listening"}
+MULTIBLANK_TYPES = {"fill_blank", "table_completion", "multi_step"}
+REVIEWED_TYPES = {"long_answer", "drawing", "handwriting", "spoken_answer"}
+PARTIAL_TYPES = INDEXED_TYPES | MULTIBLANK_TYPES
 MAX_QUESTIONS = 50
 
 
@@ -83,6 +106,12 @@ class PaperSection(Input):
 class QuestionDraft(Input):
     format: QuestionType
     section: PaperSection | None = None
+    interaction: Interaction | None = None
+    audio_script: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=4, max_length=160)]
+        | None
+    ) = None
+    plot_points: list[Point] = Field(default_factory=list, max_length=8)
     primary_skill: SkillLabel | None = None
     secondary_skill: SkillLabel | None = None
     prompt: Prompt | None = None
@@ -130,13 +159,15 @@ class QuestionDraft(Input):
             (self.correct_choices or self.targets)
             and format not in INDEXED_TYPES
             or self.correct_choice is not None
-            and format not in ("single_choice", "true_false")
+            and format not in CHOICE_TYPES
             or self.rubric
-            and format not in ("short_answer", "long_answer")
+            and format not in REVIEWED_TYPES | {"short_answer"}
             or self.variants
             and format not in ("fill_blank", "short_answer", "error_correction")
             or self.blank_answers
-            and format != "fill_blank"
+            and format not in MULTIBLANK_TYPES
+            or (self.audio_script is not None) != (format == "listening")
+            or bool(self.plot_points) != (format == "graph_plotting")
             or self.more_hints
             and not self.hint
             or self.rubric_marks
@@ -151,6 +182,7 @@ class QuestionDraft(Input):
             )
         ):
             raise ValueError("Use the answer fields for the selected question type.")
+        self.validate_interaction()
         match format:
             case "numeric_answer":
                 valid = not self.choices and (
@@ -158,7 +190,7 @@ class QuestionDraft(Input):
                     if self.calculation
                     else self.prompt and self.answer and len(self.answer) <= 40
                 )
-            case "single_choice" | "true_false":
+            case "single_choice" | "true_false" | "listening" | "image_choice":
                 valid = (
                     self.prompt
                     and not self.calculation
@@ -171,30 +203,45 @@ class QuestionDraft(Input):
                 valid = self.answer and not any(
                     (self.prompt, self.choices, self.calculation, self.passage_id, self.hint)
                 )
-            case "multiple_choice" | "matching" | "ordering" | "classification" | "word_bank":
+            case (
+                "multiple_choice"
+                | "matching"
+                | "ordering"
+                | "classification"
+                | "word_bank"
+                | "select_text"
+                | "label_diagram"
+            ):
                 valid = (
                     self.prompt
                     and not self.calculation
                     and not self.answer
                     and self.valid_indices()
                 )
-            case "long_answer":
+            case "long_answer" | "drawing" | "handwriting" | "spoken_answer":
                 valid = (
                     self.prompt
                     and self.answer
-                    and self.rubric
+                    and (self.rubric or format == "handwriting")
                     and not self.choices
                     and not self.calculation
                 )
-            case "fill_blank" if self.blank_answers:
+            case "fill_blank" | "table_completion" | "multi_step" if self.blank_answers:
                 valid = (
                     self.prompt
                     and not self.answer
                     and not self.variants
                     and not self.choices
                     and not self.calculation
-                    and 2 <= len(self.blank_answers) == self.prompt.count("____")
+                    and (
+                        format != "fill_blank"
+                        or 2 <= len(self.blank_answers) == self.prompt.count("____")
+                    )
                 )
+            case "read_aloud" | "graph_plotting":
+                valid = self.prompt and not any((self.answer, self.calculation, self.choices))
+                if format == "read_aloud":
+                    valid = valid and any(char.isalnum() for char in self.prompt)
             case _:
                 valid = (
                     self.answer
@@ -209,14 +256,66 @@ class QuestionDraft(Input):
             raise ValueError("Use the fields required by the selected question type.")
         return self
 
+    def validate_interaction(self):
+        format, data = self.format, self.interaction
+        required = {
+            "table_completion": {"table"},
+            "multi_step": {"steps"},
+            "image_choice": {"figures"},
+            "label_diagram": {"figures", "hotspots"},
+            "graph_plotting": {"grid"},
+        }
+        fields = {field for field, value in data if value} if data else set()
+        if (
+            format == "drawing"
+            and fields <= {"figures"}
+            and (data is None or len(data.figures) <= 1)
+        ):
+            return
+        if fields != required.get(format, set()):
+            raise ValueError("Use the visual fields required by the question type.")
+        if data is None:
+            return
+        match format:
+            case "table_completion":
+                valid = (
+                    len(data.table) >= 2
+                    and len({len(row) for row in data.table}) == 1
+                    and 1
+                    <= sum(cell == "____" for row in data.table for cell in row)
+                    == len(self.blank_answers)
+                )
+            case "multi_step":
+                valid = 2 <= len(data.steps) == len(self.blank_answers)
+            case "image_choice":
+                valid = len(data.figures) == len(self.choices)
+            case "label_diagram":
+                valid = (
+                    len(data.figures) == 1
+                    and len(data.hotspots) == len(set(data.hotspots))
+                    and self.choices == [str(index) for index in range(1, len(data.hotspots) + 1)]
+                )
+            case "graph_plotting":
+                valid = len(self.plot_points) == len(set(self.plot_points)) and all(
+                    x <= data.grid[0] and y <= data.grid[1] for x, y in self.plot_points
+                )
+            case _:
+                valid = True
+        if not valid:
+            raise ValueError("Check the visual question and its answer.")
+
     def valid_indices(self):
         keys, options, targets = self.correct_choices, len(self.choices), len(self.targets)
         available = set(range(targets or options))
         if options < 2 or not keys or not set(keys) <= available:
             return False
         match self.format:
-            case "multiple_choice":
-                return not targets and 2 <= len(keys) < options and len(keys) == len(set(keys))
+            case "multiple_choice" | "select_text":
+                return (
+                    not targets
+                    and (1 if self.format == "select_text" else 2) <= len(keys) < options
+                    and len(keys) == len(set(keys))
+                )
             case "ordering":
                 return (
                     not targets and options >= 3 and len(keys) == options and set(keys) == available
@@ -225,7 +324,7 @@ class QuestionDraft(Input):
                 return (
                     not targets and 1 <= len(keys) <= 4 and self.prompt.count("____") == len(keys)
                 )
-            case "matching":
+            case "matching" | "label_diagram":
                 return targets == options == len(keys) and set(keys) == available
             case "classification":
                 return 2 <= targets <= options == len(keys) and set(keys) == available

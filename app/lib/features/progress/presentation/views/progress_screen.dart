@@ -527,6 +527,8 @@ class _EvidenceDialogState extends ConsumerState<_EvidenceDialog> {
       aiSuggestion: e.aiSuggestion,
       aiCriteria: e.aiCriteria,
       earnedMarks: e.earnedMarks,
+      recognitionText: e.recognitionText,
+      recognitionConfidence: e.recognitionConfidence,
       feedback: e.feedback,
     );
     final reference = e.solution

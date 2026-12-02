@@ -665,6 +665,22 @@ class _TaskEditorState extends State<TaskEditor> {
       ),
       'word_bank' => blank.copyWith(choices: ['', ''], correctChoices: [-1]),
       'long_answer' => blank.copyWith(answer: '', rubric: ['']),
+      'drawing' || 'spoken_answer' => blank.copyWith(answer: '', rubric: ['']),
+      'read_aloud' || 'graph_plotting' => blank,
+      'listening' ||
+      'image_choice' => blank.copyWith(choices: ['', ''], correctChoice: 0),
+      'select_text' => blank.copyWith(choices: ['', '']),
+      'label_diagram' => blank.copyWith(
+        choices: ['1', '2'],
+        targets: ['', ''],
+        correctChoices: [0, 1],
+      ),
+      'table_completion' || 'multi_step' => blank.copyWith(
+        blankAnswers: [
+          [''],
+          [''],
+        ],
+      ),
       'add' ||
       'subtract' ||
       'multiply' ||

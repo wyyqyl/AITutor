@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 
 import '../../data/models/practice_contract.dart';
+import 'exercise_interactions.dart';
 import 'practice_answers.dart';
 import 'practice_layout.dart';
 
@@ -46,10 +47,11 @@ class PracticeQuestionView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final format = question.format;
+    final interaction = question.interaction;
     final structured = format == AnswerFormat.choice || format.isIndexed;
     final inlinePrompt =
         (format == AnswerFormat.wordBank ||
-            format == AnswerFormat.fillBlanks) &&
+            (format == AnswerFormat.fillBlanks && interaction == null)) &&
         responseStatus == null;
     final prompt = Semantics(
       header: true,
@@ -67,8 +69,53 @@ class PracticeQuestionView extends StatelessWidget {
           Panel(padding: const EdgeInsets.all(12), child: prompt)
         else
           prompt,
+        if (interaction != null &&
+            interaction.figures.isNotEmpty &&
+            question.typeCode != 'image_choice')
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: QuestionFigure(
+              interaction.figures.first,
+              hotspots: interaction.hotspots,
+            ),
+          ),
         if (responseStatus case final status?)
           status
+        else if (question.typeCode == 'image_choice' && interaction != null)
+          ImageChoices(
+            question: question,
+            selection: selection,
+            onChanged: onChoice,
+          )
+        else if (question.typeCode == 'select_text')
+          TextChoices(
+            choices: question.choices,
+            selection: selection,
+            onChanged: onChoice,
+          )
+        else if (format == AnswerFormat.graphPlotting &&
+            interaction?.grid != null)
+          PlotAnswer(
+            key: ValueKey(question.id),
+            grid: interaction!.grid!,
+            response: controller?.text,
+            onChanged: onText,
+          )
+        else if (format == AnswerFormat.drawing ||
+            format == AnswerFormat.handwriting)
+          InkAnswer(
+            key: ValueKey(question.id),
+            response: controller?.text,
+            onChanged: onText,
+          )
+        else if (format == AnswerFormat.readAloud ||
+            format == AnswerFormat.spokenAnswer)
+          SpeechAnswer(
+            key: ValueKey(question.id),
+            language: question.language,
+            response: controller?.text,
+            onChanged: onText,
+          )
         else if (format == AnswerFormat.fillBlanks)
           _InlineTextBlanks(
             key: ValueKey(question.id),
@@ -124,10 +171,66 @@ class _InlineTextBlanks extends HookWidget {
     final state = useMemoized(() {
       final saved = blankValues(controller?.text);
       return List.generate(
-        segments.length - 1,
+        question.answerSlots,
         (i) => i < saved.length ? saved[i] : '',
       );
     }, [controller]);
+    Widget field(int index) => TextFormField(
+      initialValue: state[index],
+      readOnly: onChanged == null,
+      maxLength: 120,
+      decoration: InputDecoration(
+        labelText: copy.exerciseBlank(index + 1),
+        counterText: '',
+      ),
+      onChanged: (value) {
+        state[index] = value;
+        onChanged?.call(jsonEncode(state));
+      },
+      onFieldSubmitted: (_) => onSubmitted?.call(jsonEncode(state)),
+    );
+    if (question.interaction case final data?) {
+      var index = 0;
+      if (data.table.isNotEmpty) {
+        return SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Table(
+            defaultColumnWidth: const FixedColumnWidth(120),
+            defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+            border: TableBorder.all(color: context.color.outlineVariant),
+            children: [
+              for (final row in data.table)
+                TableRow(
+                  children: [
+                    for (final cell in row)
+                      Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: cell == '____' ? field(index++) : Text(cell),
+                      ),
+                  ],
+                ),
+            ],
+          ),
+        );
+      }
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 12,
+        children: [
+          for (final (i, step) in data.steps.indexed)
+            Panel(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 6,
+                children: [
+                  Text('${i + 1}. $step', style: context.type.titleSmall),
+                  field(i),
+                ],
+              ),
+            ),
+        ],
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: 8,
@@ -142,25 +245,7 @@ class _InlineTextBlanks extends HookWidget {
             for (final (i, segment) in segments.indexed) ...[
               if (segment.trim().isNotEmpty)
                 Text(segment.trim(), style: context.type.titleMedium),
-              if (i < state.length)
-                SizedBox(
-                  width: 128,
-                  child: TextFormField(
-                    initialValue: state[i],
-                    readOnly: onChanged == null,
-                    maxLength: 120,
-                    decoration: InputDecoration(
-                      labelText: copy.exerciseBlank(i + 1),
-                      counterText: '',
-                    ),
-                    onChanged: (value) {
-                      state[i] = value;
-                      onChanged?.call(jsonEncode(state));
-                    },
-                    onFieldSubmitted: (_) =>
-                        onSubmitted?.call(jsonEncode(state)),
-                  ),
-                ),
+              if (i < state.length) SizedBox(width: 128, child: field(i)),
             ],
           ],
         ),

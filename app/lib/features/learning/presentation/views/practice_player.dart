@@ -325,6 +325,7 @@ class PracticePlayer extends HookConsumerWidget {
                 key: ValueKey((item.question?.id, item.id)),
                 exercise: item,
                 editable: inExam && !view.busy,
+                revealed: reviewing,
                 save: model.queuePaperAnswer,
                 audio: model.audio,
               ),

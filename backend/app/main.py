@@ -95,6 +95,7 @@ def create_app(
         application.state.practice_draft_provider = LiteLLMDraftProvider(route) if route else None
         application.state.exercise_assessment_model = AssessmentModel(route) if route else None
         application.state.practice_draft_slots = asyncio.Semaphore(2)
+        application.state.ink_recognition_slots = asyncio.Semaphore(1)
         if readiness_check is not None:
             application.state.readiness = readiness_check
             yield

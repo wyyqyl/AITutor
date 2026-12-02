@@ -1548,6 +1548,212 @@ def test_multiblank_and_weighted_choice_award_partial_exam_marks(world):
     assert all(record["outcome"] == "partial" for record in records)
 
 
+def test_advanced_questions_render_and_grade_with_private_keys(world, monkeypatch):
+    client, identity, (uid, _) = world
+    parent = identity.credential(uid)
+    child, root, profile, *_ = enrolled_child(client, identity, parent, "Synthetic advanced child")
+    triangle = {"paths": [[[2, 18], [10, 2], [18, 18], [2, 18]]]}
+    square = {"paths": [[[3, 3], [17, 3], [17, 17], [3, 17], [3, 3]]]}
+    questions = [
+        (
+            dict(
+                format="table_completion",
+                prompt="Complete the season table.",
+                interaction={"table": [["Month", "Season"], ["July", "____"]]},
+                blank_answers=[["summer"]],
+            ),
+            '["summer"]',
+            "correct",
+        ),
+        (
+            dict(
+                format="multi_step",
+                prompt="Solve the story in two steps.",
+                interaction={"steps": ["Add the two amounts.", "Subtract the amount spent."]},
+                blank_answers=[["9"], ["6"]],
+            ),
+            '["9","6"]',
+            "correct",
+        ),
+        (
+            dict(
+                format="select_text",
+                prompt="Select the adjective in these words.",
+                choices=["bright", "jump", "tree"],
+                correct_choices=[0],
+            ),
+            "0",
+            "correct",
+        ),
+        (
+            dict(
+                format="label_diagram",
+                prompt="Label the top and base of the figure.",
+                interaction={"figures": [triangle], "hotspots": [[10, 2], [10, 18]]},
+                choices=["1", "2"],
+                targets=["Base", "Peak"],
+                correct_choices=[1, 0],
+            ),
+            "t1,t0",
+            "correct",
+        ),
+        (
+            dict(
+                format="image_choice",
+                prompt="Which drawing has three corners?",
+                choices=["A", "B"],
+                correct_choice=0,
+                interaction={"figures": [triangle, square]},
+            ),
+            "0",
+            "correct",
+        ),
+        (
+            dict(
+                format="drawing",
+                prompt="Make a drawing that shows symmetry.",
+                answer="A balanced drawing",
+                rubric=["Both halves mirror one another."],
+            ),
+            "00ff|f0",
+            "unassessed",
+        ),
+        (
+            dict(format="handwriting", prompt="Write one word that describes rain.", answer="wet"),
+            "00ff|f0",
+            "unassessed",
+        ),
+        (
+            dict(
+                format="graph_plotting",
+                prompt="Plot a point where y is twice x and x is three.",
+                plot_points=[[3, 6]],
+                interaction={"grid": [8, 8]},
+            ),
+            "3,6",
+            "correct",
+        ),
+        (
+            dict(
+                format="listening",
+                prompt="Where did the child go before breakfast?",
+                audio_script="Tom walked to the garden before breakfast.",
+                choices=["Market", "Garden"],
+                correct_choice=1,
+            ),
+            "1",
+            "correct",
+        ),
+        (
+            dict(format="read_aloud", prompt="The boat is on the lake."),
+            "the boat is on the lake",
+            "correct",
+        ),
+        (
+            dict(
+                format="spoken_answer",
+                prompt="Describe a way to save water.",
+                answer="Turn off the tap while brushing.",
+                rubric=["Gives a practical action."],
+            ),
+            "I turn off the tap when I brush.",
+            "unassessed",
+        ),
+    ]
+
+    class Model:
+        async def generate(self, context):
+            return GeneratedSet.model_validate(
+                {
+                    "title": "Advanced practice",
+                    "questions": [
+                        question
+                        for question, _, _ in questions
+                        if question["format"] in context.counts
+                    ],
+                }
+            )
+
+    client.app.state.practice_draft_provider = Model()
+    made = client.post(
+        "/api/v1/tasks/draft",
+        headers=key(parent),
+        json={
+            "prompt": "Practise using visual and written evidence.",
+            "subject": "other",
+            "grade": 5,
+            "counts": {question["format"]: 1 for question, _, _ in questions},
+        },
+    )
+    assert made.status_code == 200, made.text
+    task = made.json()
+    assert not task["reviewed"]
+    body = {
+        name: value
+        for name, value in task.items()
+        if name
+        not in {"id", "reviewed", "audio_ready", "audio_total", "audio_clips", "audio_issues"}
+    }
+    saved = client.put(f"/api/v1/tasks/{task['id']}", headers=parent, json=body)
+    assert saved.status_code == 200, saved.text
+    task = saved.json()
+    assert task["audio_total"] == 2
+    stream = BytesIO()
+    with wave_open(stream, "wb") as wav:
+        wav.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+        wav.writeframes(b"\0\0" * 800)
+
+    class Speech:
+        async def synthesize(self, voice, word):
+            assert "before breakfast" in word
+            return stream.getvalue()
+
+    for _ in range(2):
+        assert client.portal.call(
+            prepare_audio, client.app.state.identity_service.engine, Speech(), identity.clock
+        )
+    monkeypatch.setenv("MATERIAL_OCR_MODELS", "synthetic")
+    monkeypatch.setattr("app.learning.ink_recognition.recognize", lambda response: ("wet", 0.95))
+    assigned = client.post(
+        f"/api/v1/tasks/{task['id']}/assignments",
+        headers=parent,
+        json={"version": task["version"], "children": [child["id"]]},
+    )
+    assert assigned.status_code == 200, assigned.text
+    play = f"{root}/practice-sets/{assigned.json()[0]['practice_id']}/next"
+    expected_answers = {
+        question["format"]: (answer, outcome) for question, answer, outcome in questions
+    }
+    for index, expected in enumerate(task["questions"], 1):
+        answer, outcome = expected_answers[expected["format"]]
+        opened = client.post(play, headers=profile, json={"version": 1, "position": index})
+        assert opened.status_code == 200, opened.text
+        item = opened.json()["item"]
+        assert item["question_type"] == expected["format"]
+        for name in (
+            "answer",
+            "audio_script",
+            "blank_answers",
+            "plot_points",
+            "correct_choices",
+            "correct_choice",
+        ):
+            assert name not in item
+        exercise = f"{root}/exercises/{opened.json()['exercise']['id']}"
+        if expected["format"] == "listening":
+            assert item["answer_format"] == "choice" and set(item["voices"]) == {"en", "uk"}
+            assert client.get(exercise + "/audio/en", headers=profile).content == stream.getvalue()
+        result = client.post(
+            exercise + "/attempts", headers=key(profile), json={"response": answer}
+        )
+        assert result.status_code == 201, result.text
+        assert result.json()["outcome"] == outcome
+        if expected["format"] == "handwriting":
+            assert result.json()["recognition_text"] == "wet"
+    reviewed = client.get(root + "/evidence?limit=20", headers=parent).json()
+    assert len(reviewed) == 11 and any(entry.get("recognition_text") == "wet" for entry in reviewed)
+
+
 @pytest.mark.parametrize("counts", [{}, None])
 def test_exercise_draft_requires_format_counts(world, monkeypatch, counts):
     client, identity, (uid, _) = world

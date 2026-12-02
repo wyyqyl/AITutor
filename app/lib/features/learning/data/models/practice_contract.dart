@@ -21,6 +21,14 @@ enum AnswerFormat {
   wordBank,
   @JsonValue('fill_blanks')
   fillBlanks,
+  @JsonValue('graph_plotting')
+  graphPlotting,
+  drawing,
+  handwriting,
+  @JsonValue('read_aloud')
+  readAloud,
+  @JsonValue('spoken_answer')
+  spokenAnswer,
   classification,
   @JsonValue('long_answer')
   longAnswer;
@@ -128,6 +136,8 @@ abstract class PracticeQuestion with _$PracticeQuestion {
     @Default(true) bool hasSolution,
     @Default(false) bool hasExplanation,
     String? subject,
+    @Default('en') String language,
+    ExerciseInteraction? interaction,
     String? questionType,
     @Default([]) List<AnswerChoice> choices,
   }) = _PracticeQuestion;
@@ -148,13 +158,27 @@ abstract class PracticeQuestion with _$PracticeQuestion {
         AnswerFormat.matching => 'matching',
         AnswerFormat.wordBank => 'word_bank',
         AnswerFormat.fillBlanks => 'fill_blank',
+        AnswerFormat.graphPlotting => 'graph_plotting',
+        AnswerFormat.drawing => 'drawing',
+        AnswerFormat.handwriting => 'handwriting',
+        AnswerFormat.readAloud => 'read_aloud',
+        AnswerFormat.spokenAnswer => 'spoken_answer',
         AnswerFormat.classification => 'classification',
         AnswerFormat.longAnswer => 'long_answer',
       };
 
   int get answerSlots => switch (format) {
-    AnswerFormat.wordBank || AnswerFormat.fillBlanks =>
+    AnswerFormat.wordBank =>
       '____'.allMatches(prompt.split('\n\n').last).length,
+    AnswerFormat.fillBlanks => switch (interaction) {
+      final content? when content.table.isNotEmpty =>
+        content.table
+            .expand((row) => row)
+            .where((cell) => cell == '____')
+            .length,
+      final content? when content.steps.isNotEmpty => content.steps.length,
+      _ => '____'.allMatches(prompt.split('\n\n').last).length,
+    },
     AnswerFormat.matching ||
     AnswerFormat.classification ||
     AnswerFormat.ordering =>
@@ -212,6 +236,8 @@ abstract class PracticeResult with _$PracticeResult {
     AISuggestion? aiSuggestion,
     List<RubricFeedback>? aiCriteria,
     num? earnedMarks,
+    String? recognitionText,
+    double? recognitionConfidence,
     ChoiceFeedback? feedback,
   }) = _PracticeResult;
   factory PracticeResult.fromJson(Map<String, dynamic> json) =>

@@ -5,6 +5,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.focus.contracts import Subject, UsageView
+from app.learning.interactive import Interaction
 
 ItemKind = Literal["choice", "number", "short_text"]
 Outcome = Literal["correct", "partial", "incorrect", "unassessed"]
@@ -59,6 +60,11 @@ AnswerFormat = Literal[
     "fill_blanks",
     "classification",
     "long_answer",
+    "graph_plotting",
+    "drawing",
+    "handwriting",
+    "read_aloud",
+    "spoken_answer",
 ]
 DictationRound = Annotated[int, Field(ge=1, le=2_147_483_647)]
 
@@ -117,6 +123,10 @@ class PlaybackAnswer(BaseModel):
     response_mode: ResponseMode
     attempt_kind: AttemptKind
     outcome: Outcome
+    recognition_text: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    recognition_confidence: float | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     earned_marks: float | None = Field(default=None, exclude_if=lambda value: value is None)
     ai_suggestion: AISuggestion | None = Field(default=None, exclude_if=lambda value: value is None)
     ai_criteria: list[RubricFeedback] | None = Field(
@@ -141,13 +151,15 @@ class HintView(BaseModel):
 
 class AttemptSubmit(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    response: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+    response: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)
+    ]
     response_mode: ResponseMode = "typed"
 
 
 class AnswerDraft(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    response: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
+    response: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)]
 
 
 class ReviewAnswer(AttemptSubmit):
@@ -167,6 +179,10 @@ class AttemptView(BaseModel):
     review_status: ReviewStatus
     revision: int
     submitted_at: datetime
+    recognition_text: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    recognition_confidence: float | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     earned_marks: float | None = Field(default=None, exclude_if=lambda value: value is None)
     dictation_round: DictationRound | None = None
     ai_suggestion: AISuggestion | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -213,6 +229,8 @@ class EvidenceEntry(AttemptView):
     review_attempts: int = 0
     last_reviewed_at: datetime | None = None
     next_review_at: datetime | None = None
+    interaction: Interaction | None = None
+    language: str = "en"
 
 
 class ReviewItemView(ItemView):
@@ -223,6 +241,7 @@ class ReviewItemView(ItemView):
     has_solution: bool
     question_type: str | None = None
     has_explanation: bool = False
+    interaction: Interaction | None = None
 
 
 class RecallPracticeView(BaseModel):

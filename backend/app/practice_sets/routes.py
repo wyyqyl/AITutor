@@ -6,6 +6,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Request
 from app.identity.contracts import IdentityProblem
 from app.identity.routes import Service, SignedIn, no_store
 from app.learning.assessment import assess
+from app.learning.ink_recognition import HANDWRITING_CHECKER, assess_ink
 from app.practice_sets import contracts as dto
 from app.practice_sets.service import PracticeSets
 
@@ -57,7 +58,17 @@ async def _play(child, practice, actor, service, body, request, background, *, a
     result = await service.next(
         actor, child, practice, body.version, body.position, action=action, assessments=attempts
     )
-    if model := request.app.state.exercise_assessment_model:
-        for attempt in attempts:
+    model = request.app.state.exercise_assessment_model
+    for attempt, checker in attempts:
+        if checker == HANDWRITING_CHECKER:
+            background.add_task(
+                assess_ink,
+                service.identity,
+                request.app.state.ink_recognition_slots,
+                actor,
+                child,
+                attempt,
+            )
+        elif model:
             background.add_task(assess, service.identity, model, actor, child, attempt)
     return result

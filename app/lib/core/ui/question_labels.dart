@@ -18,5 +18,16 @@ Map<String, String> exerciseFormatLabels(BuildContext context) {
     'numeric_answer': c.exerciseNumeric,
     'word_bank': c.exerciseWordBank,
     'dictation': c.dictation,
+    'table_completion': c.exerciseTable,
+    'multi_step': c.exerciseSteps,
+    'select_text': c.exerciseSelectText,
+    'label_diagram': c.exerciseDiagram,
+    'image_choice': c.exerciseImageChoice,
+    'drawing': c.exerciseDrawing,
+    'handwriting': c.exerciseHandwriting,
+    'graph_plotting': c.exercisePlotting,
+    'listening': c.exerciseListening,
+    'read_aloud': c.exerciseReadAloud,
+    'spoken_answer': c.exerciseSpokenAnswer,
   };
 }

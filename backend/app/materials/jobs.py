@@ -77,7 +77,7 @@ def extract(root, job):
     return extract_pages(path, job["mime"], job.get("capture_kind") or "printed")
 
 
-def extract_pages(path, mime, kind="printed"):
+def extract_pages(path, mime, kind="printed", *, timeout=85):
     env = {
         k: os.environ[k]
         for k in ("SystemRoot", "TEMP", "TMP", "MATERIAL_OCR_MODELS")
@@ -97,7 +97,7 @@ def extract_pages(path, mime, kind="printed"):
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
-        timeout=85,
+        timeout=timeout,
         check=False,
     )
     if result.returncode == 2:

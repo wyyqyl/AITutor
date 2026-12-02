@@ -45,8 +45,9 @@ abstract class HouseholdTask with _$HouseholdTask {
 
   bool get readyToAssign => enabled && reviewed && audioReady == audioTotal;
 
-  String spokenWord(int position) =>
-      kind == 'dictation' ? words[position] : questions[position].answer ?? '';
+  String spokenWord(int position) => kind == 'dictation'
+      ? words[position]
+      : questions[position].audioScript ?? questions[position].answer ?? '';
 }
 
 @freezed

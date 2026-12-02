@@ -215,6 +215,7 @@ async def next_question(
                v.subject,
                p.questions->(i.position-1)->>'format' AS question_type,
                p.questions->(i.position-1)->'section' AS section,i.marks,
+               k.details->'interaction' AS interaction,
                link.snapshot->>'instructions' AS instructions,
                e.id AS exercise_id, e.hinted_at IS NOT NULL AS assisted,e.draft_response,
                a.id IS NOT NULL AS done, a.id IS NOT NULL AS submitted,
@@ -222,6 +223,7 @@ async def next_question(
                {effective_marks("i.marks")} AS earned_marks,
                CASE WHEN revision.revision IS NULL THEN ai.outcome END AS ai_suggestion,
                CASE WHEN revision.revision IS NULL THEN ai.criteria END AS ai_criteria,
+               ai.transcript AS recognition_text,ai.confidence AS recognition_confidence,
                coalesce(speech.voices,'[]'::jsonb) AS voices
         FROM practice_set_items i JOIN item_versions v ON v.id=i.item_version_id
         JOIN practice_sets p ON p.id=i.set_id
@@ -306,6 +308,12 @@ async def paper_question(db, scope, current, selected, minutes, finished, round)
             "answer_format": (
                 "fraction"
                 if checker == "math:fraction:1"
+                else "matching"
+                if current["question_type"] == "label_diagram"
+                else "multiple_choice"
+                if current["question_type"] == "select_text"
+                else "choice"
+                if current["question_type"] == "listening"
                 else checker.split(":")[1]
                 if checker.startswith("exercise:")
                 else "dictation"

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:ai_tutor/core/ui/answer_choices.dart';
 import 'package:ai_tutor/core/ui/design.dart';
 import 'package:ai_tutor/core/ui/question_labels.dart';
@@ -110,6 +112,17 @@ class QuestionFields extends StatelessWidget {
             trailing: MetadataBadge(exerciseFormatLabels(context)[format]!),
           ),
         if (calculation == null) _answers(context),
+        if (const {'image_choice', 'label_diagram', 'drawing'}.contains(format))
+          _interaction(context),
+        if (format == 'listening')
+          _text(
+            context,
+            c.exerciseAudioScript,
+            item.audioScript ?? '',
+            (value) => change(item.copyWith(audioScript: value)),
+            limit: 160,
+            minLines: 2,
+          ),
         LayoutBuilder(
           builder: (context, constraints) {
             final fields = [
@@ -376,11 +389,11 @@ class QuestionFields extends StatelessWidget {
   Widget _answers(BuildContext context) {
     final c = context.copy;
     return switch (item.format) {
-      'single_choice' || 'multiple_choice' => _section(
-        context,
-        c.exerciseAnswers,
-        _choices(context),
-      ),
+      'single_choice' ||
+      'multiple_choice' ||
+      'listening' ||
+      'select_text' ||
+      'image_choice' => _section(context, c.exerciseAnswers, _choices(context)),
       'true_false' => _section(
         context,
         c.exerciseAnswer,
@@ -403,12 +416,226 @@ class QuestionFields extends StatelessWidget {
           ],
         ),
       ),
-      'matching' || 'classification' => _mapping(context),
+      'matching' || 'classification' || 'label_diagram' => _mapping(context),
       'ordering' => _ordering(context),
       'word_bank' => _bank(context),
       'fill_blank' when item.blankAnswers.isNotEmpty => _textBlanks(context),
+      'table_completion' || 'multi_step' => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 8,
+        children: [_interaction(context), _textBlanks(context)],
+      ),
+      'graph_plotting' => _plot(context),
+      'read_aloud' => const SizedBox.shrink(),
       _ => _writtenAnswer(context),
     };
+  }
+
+  Widget _interaction(BuildContext context) {
+    final c = context.copy;
+    final table = item.format == 'table_completion';
+    final steps = item.format == 'multi_step';
+    final data = item.interaction ?? const ExerciseInteraction();
+    ExerciseInteraction? parse(String value) {
+      final lines = value
+          .split('\n')
+          .map((line) => line.trim())
+          .where((line) => line.isNotEmpty)
+          .toList();
+      if (steps) {
+        return lines.length >= 2 && lines.length <= 4
+            ? data.copyWith(steps: lines)
+            : null;
+      }
+      if (table) {
+        final rows = lines
+            .map((line) => line.split('|').map((part) => part.trim()).toList())
+            .toList();
+        if (rows.length < 2 ||
+            rows.length > 7 ||
+            rows.first.length < 2 ||
+            rows.first.length > 5 ||
+            rows.any((row) => row.length != rows.first.length)) {
+          return null;
+        }
+        final blanks = rows
+            .expand((row) => row)
+            .where((cell) => cell == '____')
+            .length;
+        return blanks >= 1 && blanks <= 4 ? data.copyWith(table: rows) : null;
+      }
+      try {
+        final parsed = ExerciseInteraction.fromJson(
+          jsonDecode(value) as Map<String, dynamic>,
+        );
+        bool validPoint(List<int> point) =>
+            point.length == 2 &&
+            point.every((coordinate) => coordinate >= 0 && coordinate <= 20);
+        final validFigures = parsed.figures.every(
+          (figure) =>
+              figure.paths.isNotEmpty &&
+              figure.paths.length <= 12 &&
+              figure.paths.every(
+                (path) =>
+                    path.length >= 2 &&
+                    path.length <= 20 &&
+                    path.every(validPoint),
+              ),
+        );
+        final validCount = switch (item.format) {
+          'image_choice' =>
+            parsed.figures.length == item.choices.length &&
+                parsed.hotspots.isEmpty,
+          'label_diagram' =>
+            parsed.figures.length == 1 &&
+                parsed.hotspots.length == item.choices.length,
+          _ => parsed.figures.length <= 1 && parsed.hotspots.isEmpty,
+        };
+        return validFigures && validCount && parsed.hotspots.every(validPoint)
+            ? parsed
+            : null;
+      } on Object {
+        return null;
+      }
+    }
+
+    return TextFormField(
+      initialValue: table
+          ? data.table.map((row) => row.join(' | ')).join('\n')
+          : steps
+          ? data.steps.join('\n')
+          : item.interaction == null
+          ? ''
+          : const JsonEncoder.withIndent('  ').convert({
+              if (data.figures.isNotEmpty)
+                'figures': data.figures
+                    .map((figure) => figure.toJson())
+                    .toList(),
+              if (data.hotspots.isNotEmpty) 'hotspots': data.hotspots,
+            }),
+      enabled: !busy,
+      minLines: 2,
+      maxLines: 8,
+      decoration: InputDecoration(
+        labelText: table
+            ? c.exerciseTable
+            : steps
+            ? c.exerciseSteps
+            : c.exerciseFigureData,
+        helperText: table
+            ? c.exerciseTableEditor
+            : steps
+            ? c.exerciseStepsEditor
+            : c.exerciseFigureEditor,
+        helperMaxLines: 3,
+      ),
+      validator: (value) =>
+          parse(value ?? '') == null &&
+              !(item.format == 'drawing' && (value ?? '').trim().isEmpty)
+          ? c.practiceCheckFields
+          : null,
+      onChanged: (value) {
+        final parsed = parse(value);
+        if (parsed == null) {
+          if (item.format == 'drawing' && value.trim().isEmpty) {
+            change(item.copyWith(interaction: null));
+          }
+          return;
+        }
+        final count = table
+            ? parsed.table
+                  .expand((row) => row)
+                  .where((cell) => cell == '____')
+                  .length
+            : parsed.steps.length;
+        change(
+          item.copyWith(
+            interaction: parsed,
+            blankAnswers: table || steps
+                ? List.generate(
+                    count,
+                    (i) => i < item.blankAnswers.length
+                        ? item.blankAnswers[i]
+                        : [''],
+                  )
+                : [],
+            partMarks: count == item.blankAnswers.length ? item.partMarks : [],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _plot(BuildContext context) {
+    final c = context.copy;
+    final data = item.interaction ?? const ExerciseInteraction(grid: [8, 8]);
+    final grid = data.grid ?? const [8, 8];
+    List<List<int>>? parse(String value) {
+      final points = <List<int>>[];
+      for (final entry in value.split(';')) {
+        final coordinates = entry
+            .split(',')
+            .map((part) => int.tryParse(part.trim()))
+            .toList();
+        if (coordinates.length != 2 ||
+            coordinates.any((number) => number == null || number < 0)) {
+          return null;
+        }
+        if (coordinates[0]! > grid[0] || coordinates[1]! > grid[1]) return null;
+        points.add(coordinates.cast<int>());
+      }
+      return points.length <= 8 ? points : null;
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 8,
+      children: [
+        Wrap(
+          spacing: 8,
+          children: [
+            for (var i = 0; i < 2; i++)
+              SizedBox(
+                width: 124,
+                child: TextFormField(
+                  initialValue: '${grid[i]}',
+                  enabled: !busy,
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(
+                    labelText: i == 0 ? c.exerciseXAxis : c.exerciseYAxis,
+                  ),
+                  validator: (value) {
+                    final number = int.tryParse(value ?? '');
+                    return number == null || number < 2 || number > 12
+                        ? c.practiceCheckFields
+                        : null;
+                  },
+                  onChanged: (value) {
+                    final number = int.tryParse(value);
+                    if (number == null || number < 2 || number > 12) return;
+                    final bounds = [...grid]..[i] = number;
+                    change(
+                      item.copyWith(interaction: data.copyWith(grid: bounds)),
+                    );
+                  },
+                ),
+              ),
+          ],
+        ),
+        TextFormField(
+          initialValue: item.plotPoints
+              .map((point) => point.join(','))
+              .join('; '),
+          enabled: !busy,
+          decoration: InputDecoration(labelText: c.exercisePlotAnswer),
+          validator: (value) =>
+              parse(value ?? '') == null ? c.practiceCheckFields : null,
+          onChanged: (value) => change(
+            item.copyWith(interaction: data, plotPoints: parse(value) ?? []),
+          ),
+        ),
+      ],
+    );
   }
 
   Widget _textBlanks(BuildContext context) => Column(
@@ -490,7 +717,11 @@ class QuestionFields extends StatelessWidget {
 
   Widget _writtenAnswer(BuildContext context) {
     final c = context.copy;
-    final long = item.format == 'long_answer';
+    final long = const {
+      'long_answer',
+      'spoken_answer',
+      'drawing',
+    }.contains(item.format);
     final dictation = item.format == 'dictation';
     final label = dictation
         ? c.dictationWord
@@ -618,7 +849,10 @@ class QuestionFields extends StatelessWidget {
 
   Widget _choices(BuildContext context) {
     final c = context.copy;
-    final multiple = item.format == 'multiple_choice';
+    final multiple = const {
+      'multiple_choice',
+      'select_text',
+    }.contains(item.format);
     final fields = Column(
       spacing: 8,
       children: [
@@ -654,7 +888,8 @@ class QuestionFields extends StatelessWidget {
         if (multiple)
           _validate(
             context,
-            item.correctChoices.length >= 2 &&
+            item.correctChoices.length >=
+                    (item.format == 'select_text' ? 1 : 2) &&
                 item.correctChoices.length < item.choices.length,
           ),
       ],
@@ -672,7 +907,8 @@ class QuestionFields extends StatelessWidget {
 
   Widget _mapping(BuildContext context) {
     final c = context.copy;
-    final matching = item.format == 'matching';
+    final matching =
+        item.format == 'matching' || item.format == 'label_diagram';
     final targetLabel = matching ? c.exerciseMatches : c.exerciseCategory;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
