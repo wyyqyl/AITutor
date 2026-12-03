@@ -46,6 +46,7 @@ async def generate(
         guidance=body.guidance,
         attachments=attachments,
         request_id=request_id,
+        background=deadline is not None,
     )
     call_number = 0
 

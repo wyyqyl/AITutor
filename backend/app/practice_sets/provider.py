@@ -33,6 +33,7 @@ class DraftContext:
     attachments: tuple[tuple[str, bytes], ...] = ()
     request_id: str | None = None
     call_number: int = 0
+    background: bool = False
 
     def user_content(self, brief: dict) -> str | list[dict]:
         prompt = json.dumps(brief, ensure_ascii=False)
@@ -83,6 +84,11 @@ class GatewayDraftProvider:
     route: EvaluationRoute
 
     async def plan_counts(self, context: DraftContext, minima: dict, total: int) -> dict:
+        timeout = (
+            (75 if context.attachments else 45)
+            if context.background
+            else (30 if context.attachments else 15)
+        )
         response = await complete(
             self.route,
             {
@@ -112,7 +118,7 @@ class GatewayDraftProvider:
                     },
                 ],
             },
-            timeout=30 if context.attachments else 15,
+            timeout=timeout,
         )
         try:
             counts = json.loads(response)
@@ -158,10 +164,13 @@ class GatewayDraftProvider:
                 {"role": "user", "content": context.user_content(brief)},
             ],
         }
+        timeout = (
+            (120 if context.attachments else 90)
+            if context.background
+            else (50 if context.attachments else 33)
+        )
         try:
-            response = await complete(
-                self.route, payload, timeout=50 if context.attachments else 33
-            )
+            response = await complete(self.route, payload, timeout=timeout)
             try:
                 data = json.loads(response)
             except ValueError:

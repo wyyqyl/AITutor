@@ -3,6 +3,7 @@ import json
 from base64 import b64encode
 from datetime import timedelta
 
+import pytest
 from firebase_admin import messaging
 from test_identity import key
 
@@ -14,6 +15,58 @@ from app.tasks import draft_jobs
 from app.tasks.draft_notifications import FirebaseDraftNotifications
 from app.tasks.exercise_drafts import generate
 from app.tutor.external import EvaluationError, EvaluationRoute
+
+
+@pytest.mark.parametrize(
+    ("attachments", "deadlines"),
+    [((), [45, 90]), ((("text/plain", b"Synthetic vocabulary list"),), [75, 120])],
+)
+def test_queued_drafts_give_each_provider_call_more_time(monkeypatch, attachments, deadlines):
+    model = GatewayDraftProvider(
+        EvaluationRoute("https://gateway.example.invalid/v1", "test", "synthetic-key")
+    )
+    observed = []
+
+    async def complete(_route, request, *, timeout):
+        observed.append(timeout)
+        if len(observed) == 1:
+            return '{"single_choice": 2}'
+        return json.dumps(
+            {
+                "title": "Counting flowers",
+                "questions": [
+                    {
+                        "format": "single_choice",
+                        "prompt": f"Which number comes after {n}?",
+                        "choices": [str(n - 1), str(n + 1)],
+                        "correct_choice": 1,
+                    }
+                    for n in (4, 8)
+                ],
+            }
+        )
+
+    monkeypatch.setattr("app.practice_sets.provider.complete", complete)
+    body = dto.AIDraft(
+        prompt="Practise counting.",
+        subject="math",
+        grade=2,
+        counts={"single_choice": 1},
+        question_count=2,
+    )
+    result = asyncio.run(
+        generate(
+            body,
+            model,
+            asyncio.Semaphore(1),
+            attachments=attachments,
+            request_id="synthetic-timeout",
+            deadline=draft_jobs.MODEL_SECONDS,
+        )
+    )
+    assert observed == deadlines
+    assert result.draft and len(result.draft.questions) == 2
+    assert not result.missing
 
 
 def test_similar_question_generation_replaces_the_source_question():

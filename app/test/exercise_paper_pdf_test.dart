@@ -7,7 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('printable paper keeps the dictation key in the marking guide', (
+  testWidgets('printable paper and compact numbered answers stay separate', (
     tester,
   ) async {
     const task = HouseholdTask(
@@ -37,6 +37,28 @@ void main() {
             [3, 6],
           ],
         ),
+        PracticeQuestionDraft(
+          format: 'table_completion',
+          prompt: 'Complete the table.',
+          interaction: ExerciseInteraction(
+            table: [
+              ['Length (cm)', 'Width (cm)'],
+              ['____', '4'],
+              ['8', '____'],
+            ],
+          ),
+          blankAnswers: [
+            ['5', 'five'],
+            ['2'],
+          ],
+        ),
+        PracticeQuestionDraft(
+          format: 'single_choice',
+          prompt: 'Which material absorbs water most readily?',
+          choices: ['Glass', 'A dry cotton cloth', 'Aluminium foil'],
+          correctChoice: 1,
+          explanation: 'This explanation belongs in the app.',
+        ),
       ],
     );
     String text(bool answerKey) => exercisePaperBlocks(
@@ -44,12 +66,21 @@ void main() {
       answerKey: answerKey,
     ).expand((group) => group).map((block) => block.text).join('\n');
     expect(text(false), contains('Writing'));
-    expect(text(false), contains('5 marks'));
+    expect(text(false), contains('7 marks'));
+    expect(text(false), contains('B. A dry cotton cloth'));
     expect(text(false), isNot(contains('waterfall')));
     expect(text(false), isNot(contains('(3, 6)')));
-    expect(text(true), contains('waterfall'));
-    expect(text(true), contains('Gives a reason.'));
-    expect(text(true), contains('(3, 6)'));
+    final keyRows = exercisePaperBlocks(
+      task,
+      answerKey: true,
+    ).map((group) => (group.single.number, group.single.text));
+    expect(keyRows, [
+      (1, 'waterfall'),
+      (2, 'I like the park because I can play there.'),
+      (3, '(3, 6)'),
+      (4, '1) 5 / five\n2) 2'),
+      (5, 'B. A dry cotton cloth'),
+    ]);
     await tester.runAsync(() async {
       if (Platform.environment['AITUTOR_TEST_PDF_FONT'] case final path?) {
         final font = FontLoader('sans-serif');

@@ -198,6 +198,23 @@ class _CreateExerciseState extends ConsumerState<_CreateExercise> {
     'fill_blank',
     'short_answer',
   };
+  static const _subjectTypes = {
+    'math': {
+      'numeric_answer',
+      'multi_step',
+      'table_completion',
+      'graph_plotting',
+    },
+    'science': {
+      'numeric_answer',
+      'classification',
+      'label_diagram',
+      'table_completion',
+    },
+    'english': {'word_bank', 'ordering', 'error_correction', 'listening'},
+    'chinese': {'word_bank', 'matching', 'handwriting', 'read_aloud'},
+    'other': {'matching', 'ordering', 'classification'},
+  };
 
   final _brief = TextEditingController();
   final _words = TextEditingController();
@@ -781,7 +798,7 @@ class _CreateExerciseState extends ConsumerState<_CreateExercise> {
           subject,
           grade,
         ],
-        _typeChoices(context, labels, narrow: width < 520),
+        _typeChoices(context, labels),
         _group(c.exerciseQuestionCount, [
           for (final n in _presets)
             ChoiceChip(
@@ -903,42 +920,36 @@ class _CreateExerciseState extends ConsumerState<_CreateExercise> {
     );
   }
 
-  Widget _typeChoices(
-    BuildContext context,
-    Map<String, String> labels, {
-    required bool narrow,
-  }) {
+  Widget _typeChoices(BuildContext context, Map<String, String> labels) {
     final c = context.copy;
-    final allSelected = _types.length == labels.length;
-    final canToggleMore =
-        narrow &&
-        labels.keys.any(
-          (key) => !_coreTypes.contains(key) && !_types.contains(key),
-        );
+    final recommended = {..._coreTypes, ...?_subjectTypes[_subject], ..._types};
+    final visible = [
+      ...labels.keys.where(recommended.contains),
+      if (_moreTypes)
+        ...labels.keys.where((type) => !recommended.contains(type)),
+    ];
+    final allSelected = visible.every(_types.contains);
+    final canToggleMore = labels.keys.any((key) => !recommended.contains(key));
     return _group(
       c.exerciseQuestionTypes,
       [
-        for (final entry in labels.entries)
-          if (!narrow ||
-              _moreTypes ||
-              _coreTypes.contains(entry.key) ||
-              _types.contains(entry.key))
-            FilterChip(
-              label: Text(entry.value),
-              labelPadding: const EdgeInsets.symmetric(horizontal: 4),
-              selected: _types.contains(entry.key),
-              onSelected: _busy
-                  ? null
-                  : (selected) {
-                      final types = {..._types};
-                      if (selected) {
-                        types.add(entry.key);
-                      } else {
-                        types.remove(entry.key);
-                      }
-                      _setTypes(types);
-                    },
-            ),
+        for (final type in visible)
+          FilterChip(
+            label: Text(labels[type]!),
+            labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+            selected: _types.contains(type),
+            onSelected: _busy
+                ? null
+                : (selected) {
+                    final types = {..._types};
+                    if (selected) {
+                      types.add(type);
+                    } else {
+                      types.remove(type);
+                    }
+                    _setTypes(types);
+                  },
+          ),
         if (canToggleMore)
           ActionChip(
             avatar: Icon(
@@ -962,8 +973,7 @@ class _CreateExerciseState extends ConsumerState<_CreateExercise> {
           controlAffinity: ListTileControlAffinity.leading,
           onChanged: _busy
               ? null
-              : (selected) =>
-                    _setTypes(selected == true ? labels.keys : const []),
+              : (selected) => _setTypes(selected == true ? visible : const []),
         ),
       ),
     );

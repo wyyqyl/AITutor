@@ -18,7 +18,7 @@ from app.tasks.exercise_drafts import DraftResult, generate
 from app.tutor.external import EvaluationError
 
 logger = logging.getLogger("uvicorn.error.exercise_draft")
-MODEL_SECONDS = 165
+MODEL_SECONDS = 600
 LEASE = timedelta(seconds=MODEL_SECONDS + 30)
 INPUT_TTL = timedelta(days=1)
 NOTICE_TTL = timedelta(minutes=10)

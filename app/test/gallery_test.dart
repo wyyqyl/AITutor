@@ -2186,61 +2186,83 @@ void main() {
     },
   );
 
-  testWidgets('Select all toggles all practice and exam question types', (
-    tester,
-  ) async {
-    final session = _Session()..signedIn((isParent: true, childId: null));
-    final scope = await _pumpApp(tester, session, width: 320, textScale: 2);
-    scope.read(appRouterProvider).go(WorkspaceScreen.exercise.path);
-    await tester.pumpAndSettle();
+  for (final width in [320.0, 720.0, 1024.0]) {
+    testWidgets(
+      'Exam question types follow the subject at ${width.toInt()}px',
+      (tester) async {
+        final session = _Session()..signedIn((isParent: true, childId: null));
+        final scope = await _pumpApp(
+          tester,
+          session,
+          width: width,
+          textScale: width == 320 ? 2 : 1,
+        );
+        scope.read(appRouterProvider).go(WorkspaceScreen.exercise.path);
+        await tester.pumpAndSettle();
 
-    Future<void> tap(Finder target) async {
-      await tester.ensureVisible(target);
-      await tester.tap(target);
-      await tester.pumpAndSettle();
-    }
+        Future<void> tap(Finder target) async {
+          await tester.ensureVisible(target);
+          await tester.tap(target);
+          await tester.pumpAndSettle();
+        }
 
-    await tap(find.widgetWithText(ChoiceChip, 'Exam paper'));
-    await tester.enterText(
-      find.byKey(const ValueKey('exercise-prompt')),
-      'Practise sharing items into equal groups.',
+        await tap(find.widgetWithText(ChoiceChip, 'Exam paper'));
+        final numeric = find.widgetWithText(FilterChip, 'Numerical answer');
+        final diagram = find.widgetWithText(FilterChip, 'Label a diagram');
+        final handwriting = find.widgetWithText(FilterChip, 'Handwriting');
+        expect(numeric, findsOneWidget);
+        expect(diagram, findsNothing);
+        await tap(numeric);
+        await tap(find.widgetWithText(ChoiceChip, 'Chinese'));
+        expect(handwriting, findsOneWidget);
+        expect(tester.widget<FilterChip>(numeric).selected, isTrue);
+        await tap(numeric);
+        expect(numeric, findsNothing);
+        await tap(find.widgetWithText(ActionChip, 'More types'));
+        expect(numeric, findsOneWidget);
+        expect(diagram, findsOneWidget);
+        await tester.enterText(
+          find.byKey(const ValueKey('exercise-prompt')),
+          'Practise sharing items into equal groups.',
+        );
+        final selectAll = find.widgetWithText(CheckboxListTile, 'Select all');
+        await tap(selectAll);
+        expect(tester.widget<CheckboxListTile>(selectAll).value, isTrue);
+        expect(
+          tester
+              .widgetList<FilterChip>(find.byType(FilterChip))
+              .every((chip) => chip.selected),
+          isTrue,
+        );
+        expect(find.widgetWithText(FilterChip, 'Dictation'), findsNothing);
+        expect(
+          tester
+              .widget<FilledButton>(
+                find.widgetWithText(FilledButton, 'Generate exercises'),
+              )
+              .onPressed,
+          isNotNull,
+        );
+        await tap(selectAll);
+        expect(tester.widget<CheckboxListTile>(selectAll).value, isFalse);
+        expect(
+          tester
+              .widgetList<FilterChip>(find.byType(FilterChip))
+              .every((chip) => !chip.selected),
+          isTrue,
+        );
+        expect(
+          tester
+              .widget<FilledButton>(
+                find.widgetWithText(FilledButton, 'Generate exercises'),
+              )
+              .onPressed,
+          isNull,
+        );
+        expect(tester.takeException(), isNull);
+      },
     );
-    final selectAll = find.widgetWithText(CheckboxListTile, 'Select all');
-    await tap(selectAll);
-    expect(tester.widget<CheckboxListTile>(selectAll).value, isTrue);
-    expect(
-      tester
-          .widgetList<FilterChip>(find.byType(FilterChip))
-          .every((chip) => chip.selected),
-      isTrue,
-    );
-    expect(find.widgetWithText(FilterChip, 'Dictation'), findsNothing);
-    expect(
-      tester
-          .widget<FilledButton>(
-            find.widgetWithText(FilledButton, 'Generate exercises'),
-          )
-          .onPressed,
-      isNotNull,
-    );
-    await tap(selectAll);
-    expect(tester.widget<CheckboxListTile>(selectAll).value, isFalse);
-    expect(
-      tester
-          .widgetList<FilterChip>(find.byType(FilterChip))
-          .every((chip) => !chip.selected),
-      isTrue,
-    );
-    expect(
-      tester
-          .widget<FilledButton>(
-            find.widgetWithText(FilledButton, 'Generate exercises'),
-          )
-          .onPressed,
-      isNull,
-    );
-    expect(tester.takeException(), isNull);
-  });
+  }
 
   testWidgets(
     'attachments preview and remove independently and generation sends selected files',

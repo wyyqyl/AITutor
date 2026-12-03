@@ -1150,7 +1150,7 @@ These values are mock data, not actual child results. Treat mastery scores as es
 Create a separate print renderer for each supported question type, consuming the same validated paper model.
 
 - Question paper: instructions, sections, marks, readable layouts and space for answers.
-- Answer sheet: correct answers, accepted variants, marks and marking rubrics, available only to authorized accounts or after permitted release.
+- Answer key: numbered answers and accepted variants. Marking rubrics remain in the parent editor.
 - Define page-break rules so a question and its options are not accidentally separated.
 - Use fonts that support Traditional Chinese, Simplified Chinese and English.
 - Media-dependent questions require an explicit printable adaptation or companion audio; do not silently omit them.
