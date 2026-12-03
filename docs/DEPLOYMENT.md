@@ -71,6 +71,20 @@ To start an independent installation on the same machine, choose a different Com
 
 ## Self-host with HTTPS
 
+### Deploy to the existing VPS from Windows
+
+From the repository root, run the deployment script with Git, Flutter and key-based SSH access to `ubuntu@v1.stephen.bid` available. It deploys the current commit. Commit changes under `app/` and `backend/` first and make sure the local public Firebase configuration matches the server's Firebase project.
+
+```powershell
+.\scripts\deploy_vps.ps1
+```
+
+The script builds Flutter locally and the backend on the VPS. It uses the server's existing configuration and Firebase credentials, tests pending migrations on an isolated database copy, saves a pre-deployment backup on the VPS, and verifies the public site and web bundle. The script prints the backup path. An update briefly stops the AI Tutor API and worker. Run `.\scripts\deploy_vps.ps1 -PrepareOnly` to build and check the release while the running services stay up.
+
+If startup fails at the original database revision, the script restarts the previous release. If a migration has already changed the revision, the script retains the database backup for a separate recovery decision.
+
+### Manual deployment
+
 Build the website as above, then put its `app/build/web` output at that same relative path on the server. Install `backend/.env` and `backend/secrets/firebase-admin.json` on the host, then start it with `docker compose up -d` from `backend/`. Use `http://127.0.0.1:8780/api/v1/health/ready` for a host-side health check. Keep the API port bound to loopback and back up the database and material volumes.
 
 Add the production hostname to **Firebase Authentication → Settings → Authorized domains**. Point an Nginx HTTPS site at the loopback port. Use your actual domain and certificate paths and run `nginx -t` before reloading. The web app uses the address in the browser, so the same web build works on localhost and on the HTTPS site. [Nginx proxy module](https://nginx.org/en/docs/http/ngx_http_proxy_module.html)

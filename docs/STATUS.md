@@ -70,5 +70,6 @@ The AI question design still tracks deferred work. Parent-authored drafting, tim
 
 ## Release 1 deployment
 
-- AI Tutor is running at `https://tutor.stephen.bid` on the VPS from `/home/ubuntu/docker/aitutor/backend`. PostgreSQL is at revision `1`. Firebase authorizes the production hostname. The existing Compose projects on the VPS stayed up.
+- AI Tutor serves commit `6d36c71` at `https://tutor.stephen.bid` from `/home/ubuntu/docker/aitutor/backend`. The PostgreSQL upgrade from revision `3` to `7` passed on an isolated copy before deployment. Existing family and activity counts matched after the upgrade. The pre-deployment database dump, web bundle and rollback image are retained on the VPS. Public API readiness and the web bundle checksum passed. Existing OpenAI and Firebase settings were preserved.
+- The PowerShell deployment script passed a build-only run on the live VPS. An isolated deployment with synthetic configuration passed a database upgrade, backup and web checksum check, and restored the previous release after an injected cutover failure. [Deployment command](DEPLOYMENT.md#deploy-to-the-existing-vps-from-windows)
 - Fourteen targeted backend tests passed against the release baseline. The ARM64 API and worker started successfully. Verified public HTTPS, API readiness, the deployed Flutter bundle, and registration routing through Cloudflare from two networks. First administrator sign-in and live provider checks are still pending.
