@@ -1,7 +1,10 @@
-import 'dart:typed_data';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:ai_tutor/core/api/api_transport.dart';
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart';
+import 'package:image/image.dart' as raster;
 import 'package:image_picker/image_picker.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -14,6 +17,13 @@ MaterialFilePicker materialFilePicker(Ref ref) => const MaterialFilePicker();
 
 class MaterialFilePicker {
   const MaterialFilePicker();
+
+  static const _photoDecodeSide = 3200;
+
+  static bool get hasPhotoLibrary =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
 
   Future<MaterialFile?> chooseMaterial() async {
     final file = await openFile(
@@ -34,23 +44,41 @@ class MaterialFilePicker {
     int bytes, {
     required bool photos,
   }) async {
+    if (photos) return choosePhotos(count, bytes);
     final files = await openFiles(
-      acceptedTypeGroups: [photos ? _photos : _types(includeText: false)],
+      acceptedTypeGroups: [_types(includeText: false)],
     );
     return _selected(files, count, bytes);
+  }
+
+  Future<List<MaterialFile>> choosePhotos(int count, int bytes) async {
+    if (!hasPhotoLibrary) {
+      final files = await openFiles(acceptedTypeGroups: const [_photos]);
+      return _selected(files, count, bytes);
+    }
+    final files = await ImagePicker().pickMultiImage(
+      limit: count,
+      maxWidth: _photoDecodeSide.toDouble(),
+      maxHeight: _photoDecodeSide.toDouble(),
+      requestFullMetadata: false,
+    );
+    return _selected(files, count, bytes, photos: true);
   }
 
   Future<List<MaterialFile>> _selected(
     List<XFile> files,
     int count,
-    int bytes,
-  ) async {
+    int bytes, {
+    bool photos = false,
+  }) async {
     if (files.length > count) {
       throw const IdentityFailure('EXERCISE_ATTACHMENT_LIMIT');
     }
     final result = <MaterialFile>[];
     for (final file in files) {
-      final attachment = await _material(file, limit: bytes);
+      final attachment = photos
+          ? await readPhoto(file, limit: bytes)
+          : await _material(file, limit: bytes);
       bytes -= attachment.bytes.length;
       result.add(attachment);
     }
@@ -83,53 +111,110 @@ class MaterialFilePicker {
 
   Future<MaterialFile> _material(XFile file, {required int limit}) async {
     final name = file.name;
-    final mime = switch (name.split('.').last.toLowerCase()) {
+    final extension = name.split('.').last.toLowerCase();
+    if (const ['jpg', 'jpeg', 'png'].contains(extension)) {
+      return readPhoto(file, limit: limit);
+    }
+    final mime = switch (extension) {
       'pdf' => 'application/pdf',
-      'jpg' || 'jpeg' => 'image/jpeg',
-      'png' => 'image/png',
       'txt' => 'text/plain',
       _ => throw const IdentityFailure('UNSUPPORTED_FILE'),
     };
     final size = await file.length();
     if (size > limit || (mime == 'text/plain' && size > 64 * 1024)) {
-      throw IdentityFailure(
-        limit <= 8 * 1024 * 1024
-            ? 'EXERCISE_ATTACHMENT_LIMIT'
-            : 'FILE_TOO_LARGE',
-      );
+      throw _sizeFailure(limit);
     }
     return (name: name, mime: mime, bytes: await file.readAsBytes());
   }
 
-  Future<MaterialFile?> captureExerciseSource() async {
+  static Future<MaterialFile> readPhoto(
+    XFile file, {
+    required int limit,
+  }) async {
+    if (limit <= 0) throw _sizeFailure(limit);
+    final Uint8List? bytes;
+    try {
+      final buffer = await ui.ImmutableBuffer.fromUint8List(
+        await file.readAsBytes(),
+      );
+      final codec = await ui.instantiateImageCodecWithSize(
+        buffer,
+        getTargetSize: (width, height) {
+          if (math.max(width, height) <= _photoDecodeSide) {
+            return const ui.TargetImageSize();
+          }
+          return width >= height
+              ? const ui.TargetImageSize(width: _photoDecodeSide)
+              : const ui.TargetImageSize(height: _photoDecodeSide);
+        },
+      );
+      try {
+        final image = (await codec.getNextFrame()).image;
+        try {
+          final rgba = await image.toByteData(
+            format: ui.ImageByteFormat.rawStraightRgba,
+          );
+          if (rgba == null) throw const IdentityFailure('UNSUPPORTED_FILE');
+          bytes = await compute(_encodePhoto, (
+            rgba: rgba,
+            width: image.width,
+            height: image.height,
+            limit: limit,
+          ));
+        } finally {
+          image.dispose();
+        }
+      } finally {
+        codec.dispose();
+      }
+    } on Exception {
+      throw const IdentityFailure('UNSUPPORTED_FILE');
+    }
+    if (bytes == null) throw _sizeFailure(limit);
+    final name = file.name.replaceFirst(RegExp(r'\.[^.]+$'), '');
+    return (name: '$name.jpg', mime: 'image/jpeg', bytes: bytes);
+  }
+
+  Future<MaterialFile?> captureExerciseSource({required int limit}) async {
     final file = await ImagePicker().pickImage(
       source: ImageSource.camera,
-      maxWidth: 2200,
-      maxHeight: 2200,
-      imageQuality: 90,
+      maxWidth: _photoDecodeSide.toDouble(),
+      maxHeight: _photoDecodeSide.toDouble(),
     );
-    if (file == null) return null;
-    if (await file.length() > 8 * 1024 * 1024) {
-      throw const IdentityFailure('EXERCISE_ATTACHMENT_LIMIT');
-    }
-    final bytes = await file.readAsBytes();
-    if (bytes.length < 8) throw const IdentityFailure('UNSUPPORTED_FILE');
-    final mime = bytes[0] == 0x89 && bytes[1] == 0x50
-        ? 'image/png'
-        : 'image/jpeg';
-    return (name: file.name, mime: mime, bytes: bytes);
+    return file == null ? null : readPhoto(file, limit: limit);
   }
 
   Future<Uint8List?> choosePhoto() async {
-    final file = await openFile(acceptedTypeGroups: const [_photos]);
-    if (file == null) return null;
-    return _read(file);
+    final files = await choosePhotos(1, 25 * 1024 * 1024);
+    return files.singleOrNull?.bytes;
   }
+}
 
-  Future<Uint8List> _read(XFile file, {int limit = 25 * 1024 * 1024}) async {
-    if (await file.length() > limit) {
-      throw const IdentityFailure('FILE_TOO_LARGE');
-    }
-    return file.readAsBytes();
+IdentityFailure _sizeFailure(int limit) => IdentityFailure(
+  limit <= 8 * 1024 * 1024 ? 'EXERCISE_ATTACHMENT_LIMIT' : 'FILE_TOO_LARGE',
+);
+
+Uint8List? _encodePhoto(
+  ({ByteData rgba, int width, int height, int limit}) photo,
+) {
+  var image = raster.Image.fromBytes(
+    width: photo.width,
+    height: photo.height,
+    bytes: photo.rgba.buffer,
+    bytesOffset: photo.rgba.offsetInBytes,
+    order: raster.ChannelOrder.rgba,
+  );
+  while (true) {
+    final bytes = raster.encodeJpg(image, quality: 88);
+    if (bytes.length <= photo.limit) return bytes;
+    final longest = math.max(image.width, image.height);
+    if (longest <= 640) return null;
+    final next = math.max(640, (longest * .75).round());
+    image = raster.copyResize(
+      image,
+      width: image.width >= image.height ? next : null,
+      height: image.width < image.height ? next : null,
+      interpolation: raster.Interpolation.average,
+    );
   }
 }

@@ -150,7 +150,18 @@ Set `AITUTOR_PRIVACY_MAINTENANCE=true` in `backend/.env` after reviewing the exp
 
 ## Build Android and iOS
 
-For a production native app, run the Firebase exporter with `--api-origin https://tutor.example.com`, or set `apiOrigin` in the public JSON before building. Native builds default to `http://localhost:8780`. For local Android testing, connect the device or emulator with ADB and run `adb reverse tcp:8780 tcp:8780`. The iOS simulator can use localhost when the server runs on the same Mac. A physical iPhone should use an HTTPS host address it can reach.
+Set the native API origin with the Firebase exporter's `--api-origin` option or edit `apiOrigin` in `app/assets/firebase.json` before building. Use HTTPS for an internet-facing server. Native builds default to `http://localhost:8780`. For local Android testing, connect the device or emulator with ADB and run `adb reverse tcp:8780 tcp:8780`. The iOS simulator can use localhost when the server runs on the same Mac.
+
+All Android and iOS builds accept a private IPv4 address over HTTP on a trusted local network. Set the native API origin to the server's LAN address, such as `http://192.168.1.10:8781`, and allow Local Network access when iOS prompts. Create a local `backend/compose.override.yaml` with the same LAN address and API port. The example below uses `AITUTOR_API_PORT=8781` in `backend/.env`.
+
+```yaml
+services:
+  api:
+    ports:
+      - '192.168.1.10:8781:8000'
+```
+
+Run `docker compose up -d --no-deps --no-build --wait api` from `backend/` to apply the port binding to an existing local server. The base Compose file also publishes the loopback address. Connect the phone to the same network and check `/api/v1/health/ready` on the LAN origin.
 
 - **Android** · Add the relevant signing certificate SHA-1 to Firebase, including the Play app-signing certificate if applicable. Re-run the exporter afterward. Store the release keystore settings in the ignored `app/android/key.properties`. From `app/`, run `flutter build appbundle` or `flutter build apk`. Use `flutter build apk --debug` for a debug-signed APK. [Flutter Android release](https://docs.flutter.dev/deployment/android)
 - **iOS** · Use macOS with Xcode and signing for `bid.stephen.aitutor`. The build reads the Google return URL scheme from the same public Firebase file. From `app/`, run `flutter build ipa`. [Flutter iOS release](https://docs.flutter.dev/deployment/ios) · [Google sign-in for iOS](https://pub.dev/packages/google_sign_in_ios)
@@ -180,7 +191,7 @@ Set `AZURE_TTS_REGION` and `AZURE_TTS_KEY` in `backend/.env`, then restart Compo
 
 ### Parent reference attachments
 
-The selected gateway and model must accept inline images and PDFs for exercise generation and dictation scanning. Upload reference material without personal details. For dictation photos, drag the four corners around the text and confirm the crop. The app sends the cropped image. Exercise images and PDFs are sent as uploaded, and plain-text references are sent as text. Dictation detects the language from the combined scanned and typed entries and requires a single language per list.
+The selected gateway and model must accept inline images and PDFs for exercise generation and dictation scanning. Upload reference material without personal details. On Android and iOS, select photos from the library or use the camera. The app compresses photos to JPEG before applying the upload budget. For dictation photos, drag the four corners around the text and confirm the crop. The app sends the cropped image. PDFs are sent as selected, and plain-text references are sent as text. Dictation detects the language from the combined scanned and typed entries and requires a single language per list.
 
 ### Written-answer assessment
 

@@ -1,5 +1,6 @@
 /.env
 /backend/.env
+/backend/compose.override.yaml
 /app/assets/firebase.json
 /backend/secrets/
 firebase-admin.json

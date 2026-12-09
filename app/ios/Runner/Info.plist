@@ -48,7 +48,9 @@
 	<key>NSCameraUsageDescription</key>
 	<string>Photograph a printed dictation word list for local text extraction.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Choose a photo of a dictation word list.</string>
+	<string>Choose photos of homework, exercise references, or dictation word lists.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Connect to your family's AI Tutor server on your local network.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Turn your spoken tutor question into text on this device so you can review it before sending.</string>
 	<key>NSAppTransportSecurity</key>

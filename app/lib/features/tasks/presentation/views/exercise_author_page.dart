@@ -407,16 +407,24 @@ class _CreateExerciseState extends ConsumerState<_CreateExercise> {
     }
   }
 
-  Future<void> _pickReference(bool camera) => _run(() async {
+  Future<void> _pickReference(ExerciseReferenceSource source) => _run(() async {
+    final count = 6 - _references.length;
     final remaining =
         8 * 1024 * 1024 -
         _references.fold<int>(0, (bytes, file) => bytes + file.bytes.length);
-    final files = camera
-        ? [?await widget.picker.captureExerciseSource()]
-        : await widget.picker.chooseExerciseSources(
-            6 - _references.length,
-            remaining,
-          );
+    final files = switch (source) {
+      ExerciseReferenceSource.file => await widget.picker.chooseExerciseSources(
+        count,
+        remaining,
+      ),
+      ExerciseReferenceSource.photo => await widget.picker.choosePhotos(
+        count,
+        remaining,
+      ),
+      ExerciseReferenceSource.camera => [
+        ?await widget.picker.captureExerciseSource(limit: remaining),
+      ],
+    };
     final accepted = <MaterialFile>[];
     for (final file in files) {
       if (!mounted) return;

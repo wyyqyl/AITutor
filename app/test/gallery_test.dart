@@ -376,14 +376,21 @@ class _TutorFiles extends MaterialFilePicker {
     int count,
     int bytes, {
     required bool photos,
-  }) async => [
-    if (!photos)
-      (
-        name: 'Worksheet.pdf',
-        mime: 'application/pdf',
-        bytes: Uint8List.fromList([1, 2, 3]),
-      ),
-  ];
+  }) async => photos
+      ? [
+          (
+            name: 'Homework.png',
+            mime: 'image/png',
+            bytes: raster.encodePng(raster.Image(width: 4, height: 4)),
+          ),
+        ]
+      : [
+          (
+            name: 'Worksheet.pdf',
+            mime: 'application/pdf',
+            bytes: Uint8List.fromList([1, 2, 3]),
+          ),
+        ];
 }
 
 class _Privacy implements PrivacyRepository {
@@ -752,13 +759,13 @@ class _DictationPhotoPicker extends MaterialFilePicker {
   late final MaterialFile photo;
 
   @override
-  Future<List<MaterialFile>> chooseExerciseSources(
-    int count,
-    int bytes,
-  ) async => [photo];
+  Future<List<MaterialFile>> choosePhotos(int count, int bytes) async => [
+    photo,
+  ];
 
   @override
-  Future<MaterialFile?> captureExerciseSource() async => photo;
+  Future<MaterialFile?> captureExerciseSource({required int limit}) async =>
+      photo;
 }
 
 Future<ProviderContainer> _pumpApp(
@@ -843,6 +850,12 @@ void main() {
       await tester.tap(find.byTooltip('Remove attachment'));
       await tester.pumpAndSettle();
       expect(find.text('Worksheet.pdf'), findsNothing);
+      await tester.tap(find.text('Choose photo'));
+      await tester.pumpAndSettle();
+      expect(find.text('Homework.png'), findsOneWidget);
+      expect(session.repository.chatStarts, 0);
+      await tester.tap(find.byTooltip('Remove attachment'));
+      await tester.pumpAndSettle();
       await tester.enterText(composer, 'How do I add 1/2 + 1/4?');
       await tester.tap(send);
       await tester.pumpAndSettle();
@@ -2061,7 +2074,7 @@ void main() {
       expect(scans, isEmpty);
       expect(find.text('Page.jpg'), findsNothing);
 
-      await tester.tap(find.byTooltip('Attach files'));
+      await tester.tap(find.byTooltip('Upload image'));
       await waitFor(use);
       final topLeft = find.byKey(const ValueKey('dictation-crop-corner-0'));
       final bottomLeft = find.byKey(const ValueKey('dictation-crop-corner-3'));

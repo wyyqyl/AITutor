@@ -263,12 +263,11 @@ class TutorChatViewModel extends _$TutorChatViewModel {
     if (action == TutorPick.camera) {
       final MaterialFile? photo;
       try {
-        photo = await picker.captureExerciseSource();
+        photo = await picker.captureExerciseSource(limit: bytes);
+      } on IdentityFailure {
+        rethrow;
       } catch (_) {
         throw const IdentityFailure('TUTOR_CAMERA_UNAVAILABLE');
-      }
-      if (photo != null && photo.bytes.length > bytes) {
-        throw const IdentityFailure('FILE_TOO_LARGE');
       }
       selected = [?photo];
     } else {

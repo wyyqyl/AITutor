@@ -100,13 +100,29 @@ class ServiceConfig {
         uri.host.isEmpty ||
         (uri.scheme != 'https' &&
             !(uri.scheme == 'http' &&
-                ['localhost', '127.0.0.1', '::1'].contains(uri.host))) ||
+                (const ['localhost', '127.0.0.1', '::1'].contains(uri.host) ||
+                    _privateIpv4(uri.host)))) ||
         uri.userInfo.isNotEmpty ||
         uri.hasQuery ||
         uri.hasFragment ||
         (uri.path.isNotEmpty && uri.path != '/')) {
-      throw const FormatException('Use an HTTPS server origin or localhost.');
+      throw const FormatException(
+        'Use an HTTPS origin, localhost, or a private IPv4 address.',
+      );
     }
     return uri;
+  }
+
+  static bool _privateIpv4(String host) {
+    try {
+      final address = Uri.parseIPv4Address(host);
+      final [first, second, _, _] = address;
+      return host == address.join('.') &&
+          (first == 10 ||
+              (first == 172 && second >= 16 && second <= 31) ||
+              (first == 192 && second == 168));
+    } on FormatException {
+      return false;
+    }
   }
 }

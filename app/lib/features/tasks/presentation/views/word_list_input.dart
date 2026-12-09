@@ -1,7 +1,7 @@
 import 'dart:convert';
 
-import 'package:ai_tutor/core/api/api_transport.dart';
 import 'package:ai_tutor/core/ui/design.dart';
+import 'package:ai_tutor/features/materials/data/services/material_file_picker.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -84,22 +84,17 @@ Future<List<String>?> readPhotoWords(
   ImageSource source, {
   required List<String> words,
 }) async {
-  final file = await ImagePicker().pickImage(source: source);
+  final file = await ImagePicker().pickImage(
+    source: source,
+    requestFullMetadata: false,
+  );
   if (file == null) return null;
-  if (await file.length() > 8 * 1024 * 1024) {
-    throw const IdentityFailure('FILE_TOO_LARGE');
-  }
-  final bytes = await file.readAsBytes();
-  if (bytes.length < 8) throw const IdentityFailure('UNSUPPORTED_FILE');
-  final mime = (bytes[0], bytes[1]) == (0x89, 0x50)
-      ? 'image/png'
-      : 'image/jpeg';
+  final photo = await MaterialFilePicker.readPhoto(
+    file,
+    limit: 8 * 1024 * 1024,
+  );
   if (!context.mounted) return null;
-  final cropped = await showDictationPhotoCrop(context, (
-    name: file.name,
-    mime: mime,
-    bytes: bytes,
-  ));
+  final cropped = await showDictationPhotoCrop(context, photo);
   if (cropped == null || !context.mounted) return null;
   return commands.readWords(
     DictationReferenceRequest(

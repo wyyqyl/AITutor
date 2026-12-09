@@ -8,6 +8,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../data/models/task_models.dart';
 import '../view_models/task_view_models.dart';
 
+enum ExerciseReferenceSource { file, photo, camera }
+
 class ExerciseReferences extends StatelessWidget {
   const ExerciseReferences({
     super.key,
@@ -20,16 +22,13 @@ class ExerciseReferences extends StatelessWidget {
 
   final List<MaterialFile> files;
   final bool enabled;
-  final ValueChanged<bool> choose;
+  final ValueChanged<ExerciseReferenceSource> choose;
   final ValueChanged<int> open, remove;
 
   @override
   Widget build(BuildContext context) {
     final c = context.copy;
-    final camera =
-        kIsWeb ||
-        defaultTargetPlatform == TargetPlatform.android ||
-        defaultTargetPlatform == TargetPlatform.iOS;
+    final photoLibrary = MaterialFilePicker.hasPhotoLibrary;
     final canAdd = enabled && files.length < 6;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -55,17 +54,30 @@ class ExerciseReferences extends StatelessWidget {
                 ),
             ],
           ),
-        Row(
+        Wrap(
+          spacing: 8,
           children: [
             IconButton(
               tooltip: c.exerciseAttach,
-              onPressed: canAdd ? () => choose(false) : null,
+              onPressed: canAdd
+                  ? () => choose(ExerciseReferenceSource.file)
+                  : null,
               icon: const Icon(Icons.attach_file),
             ),
-            if (camera)
+            if (photoLibrary)
+              IconButton(
+                tooltip: c.dictationUploadImage,
+                onPressed: canAdd
+                    ? () => choose(ExerciseReferenceSource.photo)
+                    : null,
+                icon: const Icon(Icons.image_outlined),
+              ),
+            if (kIsWeb || photoLibrary)
               IconButton(
                 tooltip: c.dictationTakePhoto,
-                onPressed: canAdd ? () => choose(true) : null,
+                onPressed: canAdd
+                    ? () => choose(ExerciseReferenceSource.camera)
+                    : null,
                 icon: const Icon(Icons.photo_camera_outlined),
               ),
           ],

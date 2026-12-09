@@ -7,11 +7,25 @@ import re
 import shutil
 import subprocess
 import tempfile
+from ipaddress import AddressValueError, IPv4Address, IPv4Network
 from pathlib import Path
 from urllib.parse import urlsplit
 
 APP_ID = "bid.stephen.aitutor"
 OUTPUT = Path(__file__).resolve().parents[1] / "app/assets/firebase.json"
+PRIVATE_IPV4 = tuple(
+    IPv4Network(cidr) for cidr in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+)
+
+
+def local_http_host(host: str) -> bool:
+    if host in ("localhost", "127.0.0.1", "::1"):
+        return True
+    try:
+        address = IPv4Address(host)
+    except AddressValueError:
+        return False
+    return any(address in network for network in PRIVATE_IPV4)
 
 
 def client_options(firebase: str, project: str, api_origin: str | None) -> dict[str, object]:
@@ -117,16 +131,16 @@ def main() -> None:
                     push_key = existing.get("webPushKey")
         if origin is not None:
             url = urlsplit(origin)
-            loopback = url.hostname in ("localhost", "127.0.0.1", "::1")
+            host = url.hostname
             if (
-                not url.hostname
+                not host
                 or url.username is not None
                 or url.query
                 or url.fragment
                 or url.path not in ("", "/")
-                or (url.scheme != "https" and not (url.scheme == "http" and loopback))
+                or (url.scheme != "https" and not (url.scheme == "http" and local_http_host(host)))
             ):
-                raise ValueError("Use an HTTPS API origin or a local loopback URL.")
+                raise ValueError("Use an HTTPS origin, localhost, or a private IPv4 address.")
         config = client_options(firebase, args.project, origin)
         if push_key:
             if not re.fullmatch(r"[A-Za-z0-9_-]{80,100}=?", push_key):

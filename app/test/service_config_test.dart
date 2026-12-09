@@ -36,8 +36,12 @@ void main() {
     expect(ios.firebase.iosBundleId, 'bid.stephen.aitutor');
   });
 
-  test('web shares the page origin on localhost and production', () {
-    for (final origin in ['http://localhost:8780', 'https://tutor.example']) {
+  test('web shares the page origin on localhost, a LAN, and production', () {
+    for (final origin in [
+      'http://localhost:8780',
+      'http://192.168.2.3:8781',
+      'https://tutor.example',
+    ]) {
       final web = ServiceConfig.fromJson(
         {...settings, 'apiOrigin': 'https://other.example'},
         platform: TargetPlatform.android,
@@ -48,9 +52,32 @@ void main() {
     }
   });
 
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    test('$platform accepts private IPv4 servers over HTTP', () {
+      for (final host in [
+        '10.0.0.2',
+        '172.16.0.2',
+        '172.31.0.2',
+        '192.168.2.3',
+      ]) {
+        final origin = 'http://$host:8781';
+        final config = ServiceConfig.fromJson({
+          ...settings,
+          'apiOrigin': origin,
+        }, platform: platform);
+        expect(config.api, Uri.parse(origin));
+      }
+    });
+  }
+
   test('native apps reject insecure or ambiguous API origins', () {
     for (final origin in [
       'http://tutor.example',
+      'http://010.0.0.2',
+      'http://172.15.0.2',
+      'http://172.32.0.2',
+      'http://192.168.2.999',
+      'http://192.168.2.3/api/',
       'https://tutor.example/api/',
       'https://user@tutor.example',
       'https://tutor.example?override=true',
