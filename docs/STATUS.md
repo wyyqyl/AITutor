@@ -11,7 +11,7 @@ AI Tutor is a self-hosted family learning app for Android, iOS and web. Flutter 
 | Family | The first verified parent becomes administrator. Settings manages child profiles, parent PIN, pairing, invitations and child-scoped access. |
 | Library | Parents create, review and assign practice, timed papers and dictation. Background drafting supports partial results and retries. Parents can export separate question and answer PDFs. |
 | Today | Children open assignments and due reviews. The player saves drafts, and timed papers support review flags, an unanswered-question summary and separate retakes. |
-| Dictation | Chinese and English lists support Learn, Practice and Exam with Azure Speech. Photo imports use a confirmed crop and detect the list language. |
+| Dictation | Chinese and English lists support Learn, Practice and Exam with Azure Speech. New audio speaks punctuation names. Saved lists support row and multiline editing. Photo imports use a confirmed crop and detect the list language. |
 | Tutor | Children ask questions and follow-ups. The server processes attachments locally, and the AI provider receives the confirmed question text. Tutor pauses access during timed papers. |
 | Progress | Families track answers, accuracy, review and Tutor time. Parents can correct assessments and start practice from mistakes or skills. |
 
@@ -19,6 +19,8 @@ Tutor, exercise and dictation uploads support photo library selection on Android
 
 ## Local verification
 
+- Native Google and paired child sessions restore on reopening while valid. Fresh parent authentication blocks only the protected action and relocks temporary parent workspaces when required. All 100 Flutter tests and Dart analysis passed, including mocked child restoration and the dictation editor at phone, tablet and desktop widths. Edge hot reload passed for the editor changes.
+- Spoken punctuation passed 24 family-task tests with mocked Azure requests. Six targeted checks passed after adding parentheses for all four voices. Fresh migration and a revision 7 upgrade passed on disposable PostgreSQL. Saving a list with older punctuation clips prepares a new audio version and preserves prior assignments. Live Azure playback still needs verification.
 - All app builds accept a configured private IPv4 HTTP origin. Eleven Flutter configuration and transport tests, Dart analysis, Firebase exporter checks and Android hot reload passed. The local Compose override publishes `192.168.33.176:8781` alongside loopback. The installed Android debug build previously received HTTP 200 through its own API client over Wi-Fi. [Native setup](DEPLOYMENT.md#build-android-and-ios)
 - Earlier regression checks covered attachment routing and compression, cross-child isolation, answer-key protection, grading, draft retries and dictation cropping. The test runs used synthetic fixtures, mock providers and disposable PostgreSQL databases.
 - OpenAI Chat Completions and native Gemini GenerateContent use the shared AI gateway. The owner confirmed provider eligibility and guardian authorization for the local Tutor installation. AI message logging requires explicit opt-in. [Provider setup](DEPLOYMENT.md#ai-providers-and-azure-speech)

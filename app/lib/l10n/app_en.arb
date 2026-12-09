@@ -405,6 +405,8 @@
   "taskDeleteConfirm": "Remove “{title}” from the library and from children’s task lists? Saved learning records are kept.",
   "@taskDeleteConfirm": {"placeholders": {"title": {"type": "String"}}},
   "dictationWords": "Word list",
+  "dictationEditAsText": "Edit as text",
+  "dictationEditAsList": "Edit as list",
   "dictationWord": "Word",
   "dictationAddWord": "Add word",
   "dictationDeleteWord": "Delete word",

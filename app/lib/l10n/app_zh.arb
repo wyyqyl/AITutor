@@ -390,6 +390,8 @@
   "taskDeleteConfirm": "從任務庫及孩子的清單中移除「{title}」？已儲存的學習記錄會保留。",
   "@taskDeleteConfirm": {"placeholders": {"title": {"type": "String"}}},
   "dictationWords": "詞語清單",
+  "dictationEditAsText": "以文字編輯",
+  "dictationEditAsList": "以清單編輯",
   "dictationWord": "詞語",
   "dictationAddWord": "新增詞語",
   "dictationDeleteWord": "刪除詞語",

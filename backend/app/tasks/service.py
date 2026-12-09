@@ -166,8 +166,15 @@ async def edit_task(db, actor, task, body):
         raise Failure.INVALID_REQUEST.error()
     body = await skills.save_labels(db, actor.household_id, body)
     same = payload(dto.TaskInput.model_validate(saved["body"])) == payload(body)
+    refresh_audio = (
+        same
+        and body.enabled
+        and body.version == saved["version"]
+        and await audio.needs_punctuation_audio(db, task, body)
+    )
     if (
         same
+        and not refresh_audio
         and saved["reviewed"]
         and saved["enabled"] == body.enabled
         and body.version in (saved["version"], saved["version"] - 1)
@@ -187,7 +194,7 @@ async def edit_task(db, actor, task, body):
         subject=body.subject,
         body=json.dumps(payload(body)),
         enabled=body.enabled,
-        bump=int(not same),
+        bump=int(not same or refresh_audio),
     )
     await audio.enqueue(db, actor.household_id, task_view(updated))
     return task_view(await owned_task(db, actor, task))

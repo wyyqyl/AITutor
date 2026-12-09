@@ -189,6 +189,8 @@ After configuring an AI provider, open **Library → Create exercises** and ente
 
 Set `AZURE_TTS_REGION` and `AZURE_TTS_KEY` in `backend/.env`, then restart Compose. Save a word list from **Library → Create exercises → Dictation**. The worker submits saved vocabulary to the matching regional Azure Speech endpoint and caches the clips by task version. Child voice tutoring uses device speech where available and offers typed input. [Azure Speech TTS](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/rest-text-to-speech)
 
+To add spoken punctuation to an existing dictation list, open it in the Library and save it. Assign the new version when its audio is ready.
+
 ### Parent reference attachments
 
 The selected gateway and model must accept inline images and PDFs for exercise generation and dictation scanning. Upload reference material without personal details. On Android and iOS, select photos from the library or use the camera. The app compresses photos to JPEG before applying the upload budget. For dictation photos, drag the four corners around the text and confirm the crop. The app sends the cropped image. PDFs are sent as selected, and plain-text references are sent as text. Dictation detects the language from the combined scanned and typed entries and requires a single language per list.

@@ -2932,6 +2932,7 @@ void main() {
     expect(find.byType(WorkspaceShell), findsOneWidget);
   });
 
+  final editorWidths = ValueVariant<double>({360, 768, 1200});
   testWidgets(
     'The dictation editor opens a worksheet page with unsaved words',
     (tester) async {
@@ -2954,7 +2955,12 @@ void main() {
             AudioIssue(position: 1, voice: 'cmn'),
           ],
         );
-      final scope = await _pumpApp(tester, identity, tasks: tasks);
+      final scope = await _pumpApp(
+        tester,
+        identity,
+        tasks: tasks,
+        width: editorWidths.currentValue!,
+      );
       final router = scope.read(appRouterProvider);
       router.go('${WorkspaceScreen.exercise.path}?id=weather');
       await tester.pumpAndSettle();
@@ -3000,13 +3006,29 @@ void main() {
         cantonese.where((button) => button.onPressed != null),
         hasLength(1),
       );
+      await tester.tap(find.widgetWithText(TextButton, 'Edit as text'));
+      await tester.pumpAndSettle();
+      final textEditor = find.byKey(const ValueKey('dictation-word-list-text'));
+      expect(tester.widget<TextField>(textEditor).controller!.text, '雨傘\n晴天');
+      await tester.enterText(textEditor, List.filled(51, '晴天').join('\n'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Keep the combined list to 50 words or phrases.'),
+        findsOneWidget,
+      );
+      await tester.enterText(textEditor, ' 晴天\n\n雨傘\n微風。 ');
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(TextButton, 'Edit as list'));
+      await tester.pumpAndSettle();
+      expect(textEditor, findsNothing);
+      expect(find.text('微風。'), findsOneWidget);
       await tester.tap(toolbar('Create dictation paper'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
       final paper = tester.widget<DictationPaperPage>(
         find.byType(DictationPaperPage),
       );
-      expect(paper.words, ['雨傘', '晴天']);
+      expect(paper.words, ['晴天', '雨傘', '微風。']);
       expect(toolbar('Export PDF'), findsOneWidget);
       expect(find.byType(InteractiveViewer), findsNothing);
       expect(find.widgetWithText(ChoiceChip, 'A4'), findsOneWidget);
@@ -3016,6 +3038,7 @@ void main() {
       expect(toolbar('Save'), findsOneWidget);
       expect(find.text('晴天'), findsOneWidget);
     },
+    variant: editorWidths,
   );
 
   testWidgets('Today opens assigned dictation with adaptive Back', (

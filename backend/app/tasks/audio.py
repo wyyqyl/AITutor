@@ -9,7 +9,7 @@ from sqlalchemy import text
 from app.focus.ledger import execute, row
 from app.identity.errors import Failure, IdentityError
 from app.practice_sets.rules import brief_allowed
-from app.speech import MAX_SPEECH_BYTES, MAX_SPEECH_SECONDS
+from app.speech import MAX_SPEECH_BYTES, MAX_SPEECH_SECONDS, PUNCTUATION, speak_punctuation
 from app.tasks.contracts import DICTATION_VOICES
 
 AUDIO_STATUS = """
@@ -48,6 +48,23 @@ async def allowed_words(db, household, words):
     return all(brief_allowed(word, aliases) for word in words)
 
 
+async def needs_punctuation_audio(db, task_id, task):
+    if task.kind != "dictation":
+        return False
+    positions = [index for index, word in enumerate(task.words) if PUNCTUATION.search(word)]
+    if not positions:
+        return False
+    return await db.scalar(
+        text("""
+            SELECT EXISTS (
+                SELECT 1 FROM dictation_audio WHERE (task_id,task_version)=(:task,:version)
+                  AND position=ANY(CAST(:positions AS integer[])) AND NOT punctuation_names
+            )
+        """),
+        {"task": task_id, "version": task.version, "positions": positions},
+    )
+
+
 async def enqueue(db, household, task):
     words = task.spoken_words()
     if not words or not task.enabled:
@@ -55,19 +72,26 @@ async def enqueue(db, household, task):
     if not await allowed_words(db, household, words.values()):
         raise Failure.PRACTICE_BRIEF_PRIVATE.error()
     clips = [
-        dict(position=position, word=word, voice=voice)
+        dict(
+            position=position,
+            word=word,
+            voice=voice,
+            punctuation_names=task.kind == "dictation" and bool(PUNCTUATION.search(word)),
+        )
         for position, word in words.items()
         for voice in DICTATION_VOICES[task.audio_subject(position)]
     ]
     await execute(
         db,
         """
-        INSERT INTO dictation_audio(task_id,task_version,position,voice,word,wav,seconds)
-        SELECT :task,:version,c.position,c.voice,c.word,cached.wav,cached.seconds
-        FROM jsonb_to_recordset(CAST(:clips AS jsonb)) c(position integer, word text, voice text)
+        INSERT INTO dictation_audio(task_id,task_version,position,voice,word,punctuation_names,wav,seconds)
+        SELECT :task,:version,c.position,c.voice,c.word,c.punctuation_names,cached.wav,cached.seconds
+        FROM jsonb_to_recordset(CAST(:clips AS jsonb))
+          c(position integer, word text, voice text, punctuation_names boolean)
         LEFT JOIN LATERAL (
             SELECT wav,seconds FROM dictation_audio
-            WHERE task_id=:task AND word=c.word AND voice=c.voice AND wav IS NOT NULL
+            WHERE task_id=:task AND word=c.word AND voice=c.voice
+              AND punctuation_names=c.punctuation_names AND wav IS NOT NULL
             ORDER BY task_version DESC LIMIT 1
         ) cached ON true
         ON CONFLICT DO NOTHING
@@ -85,7 +109,7 @@ async def run_one(engine, speech, clock):
         job = await row(
             db,
             """
-            SELECT d.task_id,d.task_version,d.position,d.voice,d.word,t.household_id
+            SELECT d.task_id,d.task_version,d.position,d.voice,d.word,d.punctuation_names,t.household_id
             FROM dictation_audio d JOIN household_tasks t ON t.id=d.task_id
             WHERE d.wav IS NULL AND NOT d.failed AND d.word IS NOT NULL
               AND (d.lease_until IS NULL OR d.lease_until <= :now)
@@ -116,7 +140,9 @@ async def run_one(engine, speech, clock):
     wav, seconds = None, None
     if permitted:
         try:
-            rendered = await speech.synthesize(job["voice"], job["word"])
+            voice, word = job["voice"], job["word"]
+            spoken = speak_punctuation(voice, word) if job["punctuation_names"] else word
+            rendered = await speech.synthesize(voice, spoken)
             with wave_open(BytesIO(rendered), "rb") as clip:
                 length = clip.getnframes() / clip.getframerate()
             if 0 < length <= MAX_SPEECH_SECONDS and 44 <= len(rendered) <= MAX_SPEECH_BYTES:
@@ -143,12 +169,14 @@ async def run_one(engine, speech, clock):
                 """
                 UPDATE dictation_audio SET wav=:wav,seconds=:seconds,failed=false,lease_until=NULL
                 WHERE task_id=:task AND task_version=:version AND voice=:voice AND word=:word
-                  AND wav IS NULL AND (lease_until IS NULL OR lease_until<=:now)
+                  AND punctuation_names=:punctuation_names AND wav IS NULL
+                  AND (lease_until IS NULL OR lease_until<=:now)
             """,
                 task=job["task_id"],
                 version=job["task_version"],
                 voice=job["voice"],
                 word=job["word"],
+                punctuation_names=job["punctuation_names"],
                 wav=wav,
                 seconds=seconds,
                 now=clock.now(),

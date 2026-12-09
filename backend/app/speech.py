@@ -21,6 +21,33 @@ VOICES = {
     "uk": ("en-GB", "en-GB-SoniaNeural"),
 }
 
+PUNCTUATION = re.compile(r"\.{3}|[!?;。！？；、…()（）]|(?<!\d)[,.:，．：]|[,.:，．：](?!\d)")
+PUNCTUATION_NAMES = {
+    mark: names
+    for marks, names in (
+        ((",", "，"), ("comma", "逗號")),
+        ((".", "。", "．"), ("full stop", "句號")),
+        (("?", "？"), ("question mark", "問號")),
+        (("!", "！"), ("exclamation mark", "感嘆號")),
+        ((":", "："), ("colon", "冒號")),
+        ((";", "；"), ("semicolon", "分號")),
+        (("、",), ("enumeration comma", "頓號")),
+        (("...", "…"), ("ellipsis", "省略號")),
+        (("(", "（"), ("open parenthesis", "左括號")),
+        ((")", "）"), ("close parenthesis", "右括號")),
+    )
+    for mark in marks
+}
+
+
+def speak_punctuation(voice: AudioVoice, word: str) -> str:
+    language = 0 if voice in ("en", "uk") else 1
+    return " ".join(
+        PUNCTUATION.sub(
+            lambda mark: f"{mark[0]} {PUNCTUATION_NAMES[mark[0]][language]} ", word
+        ).split()
+    )
+
 
 @dataclass(frozen=True)
 class AzureSpeech:

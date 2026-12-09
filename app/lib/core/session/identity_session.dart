@@ -95,8 +95,7 @@ class IdentitySession extends ChangeNotifier {
                 failure.code == 'REAUTH_REQUIRED') &&
             _lockedChild != null) {
           _relockWorkspace();
-        } else if (failure.code == 'AUTH_REQUIRED' ||
-            failure.code == 'REAUTH_REQUIRED') {
+        } else if (failure.code == 'AUTH_REQUIRED') {
           await signOut(failure: failure.code);
         }
       }

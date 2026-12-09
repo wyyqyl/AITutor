@@ -4,7 +4,28 @@ import 'package:ai_tutor/core/api/api_transport.dart';
 import 'package:ai_tutor/core/navigation/identity_routes.dart';
 import 'package:ai_tutor/core/session/identity_session.dart';
 import 'package:ai_tutor/core/navigation/paths.dart';
+import 'package:ai_tutor/features/auth/data/models/identity.dart';
+import 'package:ai_tutor/features/auth/data/repositories/identity_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+class _SharedDevice implements IdentityRepository {
+  bool locked = false;
+
+  @override
+  Future<IdentityActor?> restore() async => (isParent: false, childId: 'child');
+
+  @override
+  Future<WorkspaceAccess> unlockParentWorkspace(String pin) async => (
+    actor: (isParent: true, childId: null),
+    expiresAt: DateTime.now().add(const Duration(minutes: 5)),
+  );
+
+  @override
+  void forgetWorkspaceUnlock() => locked = true;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 void main() {
   late IdentitySession session;
@@ -63,6 +84,52 @@ void main() {
     await session.signOut();
     expect(redirect('/tutor'), '$identitySignInPath?role=child');
     expect(redirect(identitySettingsPath), '$identitySignInPath?role=child');
+  });
+
+  test(
+    'fresh authentication blocks only the protected parent action',
+    () async {
+      session.signedIn((isParent: true, childId: null));
+      const failure = IdentityFailure('REAUTH_REQUIRED');
+      await expectLater(
+        session.request(Future.value(null), (_) async => throw failure),
+        throwsA(same(failure)),
+      );
+      expect(session.actor?.isParent, isTrue);
+      expect(redirect('/library'), isNull);
+      expect(
+        await session.request(Future.value(null), (_) async => 'ready'),
+        'ready',
+      );
+    },
+  );
+
+  test('a rejected identity still loses access to protected routes', () async {
+    session.signedIn((isParent: true, childId: null));
+    const failure = IdentityFailure('AUTH_REQUIRED');
+    await expectLater(
+      session.request(Future.value(null), (_) async => throw failure),
+      throwsA(same(failure)),
+    );
+    expect(session.actor, isNull);
+    expect(redirect('/library'), identitySignInPath);
+  });
+
+  test('fresh authentication relocks a temporary parent workspace', () async {
+    final device = _SharedDevice();
+    final childSession = IdentitySession(() async => device);
+    addTearDown(childSession.dispose);
+    await childSession.connect();
+    await childSession.unlockParent('123456');
+    expect(childSession.canManageChildren, isTrue);
+
+    const failure = IdentityFailure('REAUTH_REQUIRED');
+    await expectLater(
+      childSession.withIdentity((_) async => throw failure),
+      throwsA(same(failure)),
+    );
+    expect(device.locked, isTrue);
+    expect(childSession.actor, (isParent: false, childId: 'child'));
   });
 
   test(

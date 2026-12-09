@@ -301,7 +301,8 @@ class _PinDialogState extends ConsumerState<_PinDialog> {
       if (mounted) Navigator.of(context).pop(true);
     } on IdentityFailure catch (error) {
       if (!mounted) return;
-      if (error.code == 'REAUTH_REQUIRED' || error.code == 'AUTH_REQUIRED') {
+      if (error.code == 'AUTH_REQUIRED' ||
+          (widget.setup && !widget.session.canManageChildren)) {
         Navigator.of(context).pop();
       } else {
         setState(() => _error = error);
@@ -407,7 +408,7 @@ class _RegistrationsState extends ConsumerState<_Registrations> {
       if (mounted) ref.invalidate(parentAccessRequestsProvider(widget.session));
     } on IdentityFailure catch (error) {
       if (!mounted) return;
-      if (error.code == 'REAUTH_REQUIRED' || error.code == 'AUTH_REQUIRED') {
+      if (error.code == 'AUTH_REQUIRED' || !widget.session.canManageChildren) {
         Navigator.of(context).pop();
       } else {
         setState(() => _error = error);

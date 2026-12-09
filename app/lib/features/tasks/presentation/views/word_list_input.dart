@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:ai_tutor/core/ui/design.dart';
 import 'package:ai_tutor/features/materials/data/services/material_file_picker.dart';
+import 'package:ai_tutor/features/practice_sets/data/models/practice_set_models.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -36,6 +37,9 @@ String? dictationInputError(
   DictationLanguage? language,
 ) {
   if (words.isEmpty) return null;
+  if (words.length > maxExerciseQuestions) {
+    return context.copy.dictationWordLimit;
+  }
   if (language == DictationLanguage.mixed) {
     return context.copy.dictationMixedLanguage;
   }

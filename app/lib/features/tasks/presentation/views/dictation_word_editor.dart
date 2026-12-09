@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/models/task_models.dart';
 import '../view_models/task_view_models.dart';
+import 'word_list_input.dart';
 
 class DictationWordEditor extends StatefulWidget {
   const DictationWordEditor({
@@ -39,8 +40,10 @@ class _DictationWordEditorState extends State<DictationWordEditor> {
   final _audio = AudioPlayback();
   final _scroll = ScrollController();
   final _wordFocus = FocusNode();
+  final _text = TextEditingController();
   static const _actionWidth = 48.0;
   late List<({Key key, String word})> _rows = _records(widget.words);
+  bool _editAsText = false;
   Key? _editing;
   String? _original;
   AudioIssue? _playing;
@@ -55,6 +58,7 @@ class _DictationWordEditorState extends State<DictationWordEditor> {
     super.didUpdateWidget(oldWidget);
     if (!listEquals(widget.words, [for (final row in _rows) row.word])) {
       _rows = _records(widget.words);
+      if (_editAsText) _text.text = widget.words.join('\n');
       _editing = null;
       _stop();
     }
@@ -69,12 +73,24 @@ class _DictationWordEditorState extends State<DictationWordEditor> {
     _stop();
     _scroll.dispose();
     _wordFocus.dispose();
+    _text.dispose();
     super.dispose();
   }
 
   void _change(VoidCallback edit) {
     setState(edit);
     widget.onChanged([for (final row in _rows) row.word]);
+  }
+
+  void _toggleEditor() {
+    setState(() {
+      _stop();
+      _editing = null;
+      _editAsText = !_editAsText;
+      if (_editAsText) {
+        _text.text = [for (final row in _rows) row.word].join('\n');
+      }
+    });
   }
 
   void _add() {
@@ -226,6 +242,14 @@ class _DictationWordEditorState extends State<DictationWordEditor> {
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   Text(c.dictationWords, style: context.type.titleMedium),
+                  TextButton(
+                    onPressed: widget.busy ? null : _toggleEditor,
+                    child: Text(
+                      _editAsText
+                          ? c.dictationEditAsList
+                          : c.dictationEditAsText,
+                    ),
+                  ),
                   if (status != null)
                     Badge(
                       label: Text(
@@ -247,25 +271,46 @@ class _DictationWordEditorState extends State<DictationWordEditor> {
                 ],
               ),
             ),
-            for (final (voice, caption) in voices)
-              SizedBox(
-                width: _actionWidth,
-                child: Tooltip(
-                  message: practiceVoiceLabel(context, voice),
-                  child: Text(
-                    caption,
-                    textAlign: TextAlign.center,
-                    style: context.type.labelLarge,
+            if (!_editAsText) ...[
+              for (final (voice, caption) in voices)
+                SizedBox(
+                  width: _actionWidth,
+                  child: Tooltip(
+                    message: practiceVoiceLabel(context, voice),
+                    child: Text(
+                      caption,
+                      textAlign: TextAlign.center,
+                      style: context.type.labelLarge,
+                    ),
                   ),
                 ),
+              SizedBox(
+                width: _actionWidth,
+                child: Center(child: _addMenu()),
               ),
-            SizedBox(
-              width: _actionWidth,
-              child: Center(child: _addMenu()),
-            ),
+            ],
           ],
         ),
-        if (_rows.isNotEmpty)
+        if (_editAsText)
+          TextField(
+            key: const ValueKey('dictation-word-list-text'),
+            controller: _text,
+            enabled: !widget.busy,
+            keyboardType: TextInputType.multiline,
+            minLines: 4,
+            maxLines: 12,
+            style: chinese
+                ? chineseDictationStyle(context.type.bodyLarge)
+                : null,
+            decoration: InputDecoration(
+              labelText: c.dictationWords,
+              helperText: c.dictationWordsAutoHint,
+              helperMaxLines: 3,
+            ),
+            onChanged: (text) =>
+                _change(() => _rows = _records(wordLines(text))),
+          )
+        else if (_rows.isNotEmpty)
           ConstrainedBox(
             constraints: BoxConstraints(
               maxHeight: (MediaQuery.sizeOf(context).height * .55)

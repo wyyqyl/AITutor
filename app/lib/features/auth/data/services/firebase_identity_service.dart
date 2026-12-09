@@ -6,6 +6,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart' as google;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/identity.dart';
 import 'google_popup.dart';
@@ -29,6 +30,30 @@ class FirebaseIdentityService implements IdentityCredentials {
   Future<void>? _nativeGoogle;
   FirebaseAuth? _googleAuth;
   bool _signedOut = false;
+  late final _preferences = SharedPreferencesAsync();
+  Future<void> _googleSessionWrite = Future.value();
+
+  String get _googleSessionKey =>
+      'aitutor.google-app.${_config.firebase.projectId}';
+
+  Future<String?> _savedGoogleApp() async => kIsWeb
+      ? rememberedGoogleApp
+      : await _preferences.getString(_googleSessionKey);
+
+  Future<void> _saveGoogleApp(String? name, {String? discard}) {
+    final write = _googleSessionWrite.then((_) async {
+      if (discard != null && await _savedGoogleApp() != discard) return;
+      if (kIsWeb) {
+        rememberedGoogleApp = name;
+      } else if (name == null) {
+        await _preferences.remove(_googleSessionKey);
+      } else {
+        await _preferences.setString(_googleSessionKey, name);
+      }
+    });
+    _googleSessionWrite = write.catchError((Object _) {});
+    return write;
+  }
 
   Future<FirebaseAuth> _defaultAuth() async {
     try {
@@ -63,11 +88,12 @@ class FirebaseIdentityService implements IdentityCredentials {
   @override
   Future<bool> restore() => _translate(() async {
     if (_signedOut) return false;
-    if (_googleAuth == null && rememberedGoogleApp != null) {
-      _googleAuth = await _connect(name: rememberedGoogleApp, restore: true);
+    final appName = await _savedGoogleApp();
+    if (_googleAuth == null && appName != null) {
+      _googleAuth = await _connect(name: appName, restore: true);
     }
     if (await (await _active()).authStateChanges().first != null) return true;
-    rememberedGoogleApp = null;
+    if (appName != null) await _saveGoogleApp(null, discard: appName);
     await _releaseGoogle();
     return false;
   });
@@ -118,11 +144,12 @@ class FirebaseIdentityService implements IdentityCredentials {
       if (popup.cancelled) return null;
       if (kIsWeb) {
         await candidate.setPersistence(Persistence.SESSION);
-        if (popup.cancelled) {
-          await candidate.signOut();
-          return null;
-        }
-        rememberedGoogleApp = appName;
+      }
+      if (popup.cancelled) return null;
+      await _saveGoogleApp(appName);
+      if (popup.cancelled) {
+        await _saveGoogleApp(null, discard: appName);
+        return null;
       }
       _googleAuth = candidate;
       _signedOut = false;
@@ -136,7 +163,13 @@ class FirebaseIdentityService implements IdentityCredentials {
       rethrow;
     } finally {
       popup.dispose();
-      await candidate?.app.delete();
+      if (candidate != null) {
+        try {
+          await candidate.signOut();
+        } finally {
+          await candidate.app.delete();
+        }
+      }
     }
   }
 
@@ -191,11 +224,16 @@ class FirebaseIdentityService implements IdentityCredentials {
   @override
   Future<void> signOut() => _translate(() async {
     _signedOut = true;
-    rememberedGoogleApp = null;
     try {
-      await (await _active()).signOut();
+      final auth = _googleAuth;
+      if (auth != null) await auth.signOut();
+      await (await _defaultAuth()).signOut();
     } finally {
-      await _releaseGoogle();
+      try {
+        await _saveGoogleApp(null);
+      } finally {
+        await _releaseGoogle();
+      }
     }
   });
 

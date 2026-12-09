@@ -1,0 +1,192 @@
+import 'dart:async';
+
+import 'package:ai_tutor/core/service_config.dart';
+import 'package:ai_tutor/features/auth/data/services/firebase_identity_service.dart';
+// ignore: depend_on_referenced_packages
+import 'package:firebase_auth_platform_interface/firebase_auth_platform_interface.dart';
+import 'package:firebase_core/firebase_core.dart';
+// ignore: depend_on_referenced_packages
+import 'package:firebase_core_platform_interface/test.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart';
+// ignore: depend_on_referenced_packages
+import 'package:google_sign_in_platform_interface/google_sign_in_platform_interface.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+// ignore: depend_on_referenced_packages
+import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
+// ignore: depend_on_referenced_packages
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
+
+class _Core extends MockFirebaseApp {
+  @override
+  Future<List<CoreInitializeResponse>> initializeCore() async => [];
+
+  @override
+  Future<CoreInitializeResponse> initializeApp(
+    String name,
+    CoreFirebaseOptions options,
+  ) async =>
+      CoreInitializeResponse(name: name, options: options, pluginConstants: {});
+}
+
+class _App implements TestFirebaseAppHostApi {
+  @override
+  Future<void> delete(String appName) async {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Google extends GoogleSignInPlatform {
+  @override
+  Future<void> init(InitParameters params) async {}
+
+  @override
+  bool supportsAuthenticate() => true;
+
+  @override
+  Future<AuthenticationResults> authenticate(
+    AuthenticateParameters params,
+  ) async => const AuthenticationResults(
+    user: GoogleSignInUserData(id: 'synthetic', email: 'parent@example.test'),
+    authenticationTokens: AuthenticationTokenData(
+      idToken: 'synthetic-google-token',
+    ),
+  );
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Auth extends FirebaseAuthPlatform {
+  _Auth({super.appInstance});
+
+  @override
+  UserPlatform? currentUser;
+
+  @override
+  FirebaseAuthPlatform delegateFor({required FirebaseApp app}) =>
+      _Auth(appInstance: app);
+
+  @override
+  FirebaseAuthPlatform setInitialValues({
+    InternalUserDetails? currentUser,
+    String? languageCode,
+  }) => this;
+
+  @override
+  Stream<UserPlatform?> authStateChanges() => Stream.value(currentUser);
+
+  @override
+  Future<UserCredentialPlatform> signInWithCredential(
+    AuthCredential credential,
+  ) async => _Credential(auth: this, user: currentUser = _User(this));
+
+  @override
+  Future<UserCredentialPlatform> signInWithCustomToken(String token) async {
+    expect(token, 'synthetic-child-custom-token');
+    return _Credential(
+      auth: this,
+      user: currentUser = _User(this, uid: 'synthetic-child'),
+    );
+  }
+
+  @override
+  Future<void> signOut() async => currentUser = null;
+}
+
+class _Credential extends UserCredentialPlatform {
+  _Credential({required super.auth, super.user});
+}
+
+class _Mfa extends MultiFactorPlatform {
+  _Mfa(super.auth);
+}
+
+class _User extends UserPlatform {
+  _User(FirebaseAuthPlatform auth, {String uid = 'synthetic-parent'})
+    : super(
+        auth,
+        _Mfa(auth),
+        InternalUserDetails(
+          userInfo: InternalUserInfo(
+            uid: uid,
+            isAnonymous: false,
+            isEmailVerified: true,
+          ),
+          providerData: [],
+        ),
+      );
+
+  @override
+  Future<String?> getIdToken(bool forceRefresh) async =>
+      uid == 'synthetic-child'
+      ? 'synthetic-child-id-token'
+      : 'synthetic-firebase-token';
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test(
+    'native Google and paired child sessions restore after sign-in',
+    () async {
+      TestFirebaseCoreHostApi.setUp(_Core());
+      TestFirebaseAppHostApi.setUp(_App());
+      final auth = FirebaseAuthPlatform.instance;
+      final google = GoogleSignInPlatform.instance;
+      final preferences = SharedPreferencesAsyncPlatform.instance;
+      FirebaseAuthPlatform.instance = _Auth();
+      GoogleSignInPlatform.instance = _Google();
+      SharedPreferencesAsyncPlatform.instance =
+          InMemorySharedPreferencesAsync.empty();
+      addTearDown(() {
+        FirebaseAuthPlatform.instance = auth;
+        GoogleSignInPlatform.instance = google;
+        SharedPreferencesAsyncPlatform.instance = preferences;
+      });
+
+      final config = ServiceConfig.fromJson({
+        'projectId': 'synthetic-tutor',
+        'messagingSenderId': '123',
+        'authDomain': 'synthetic-tutor.firebaseapp.com',
+        'android': {'appId': '1:123:android:abc', 'apiKey': 'synthetic-key'},
+        'googleWebClientId': 'synthetic-web-client',
+      }, platform: TargetPlatform.android);
+      const key = 'aitutor.google-app.synthetic-tutor';
+      final storage = SharedPreferencesAsync();
+      final service = FirebaseIdentityService(config);
+
+      final pending = Completer<void>();
+      final authorization = Completer<bool>();
+      final cancelled = service.googleSignIn((_) {
+        pending.complete();
+        return authorization.future;
+      });
+      await pending.future;
+      cancelled.cancel();
+      authorization.complete(true);
+      expect(await cancelled.result, isNull);
+      expect(await storage.getString(key), isNull);
+
+      final accepted = service.googleSignIn((token) async {
+        expect(token, 'synthetic-firebase-token');
+        return true;
+      });
+      expect(await accepted.result, isTrue);
+      expect(await storage.getString(key), startsWith('ai-tutor-google-'));
+
+      final restored = FirebaseIdentityService(config);
+      expect(await restored.restore(), isTrue);
+      expect(await restored.token(), 'synthetic-firebase-token');
+      await restored.signOut();
+      expect(await storage.getString(key), isNull);
+      expect(await FirebaseIdentityService(config).restore(), isFalse);
+
+      await restored.exchange('synthetic-child-custom-token');
+      final child = FirebaseIdentityService(config);
+      expect(await child.restore(), isTrue);
+      expect(await child.token(), 'synthetic-child-id-token');
+    },
+  );
+}

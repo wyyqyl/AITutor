@@ -30,7 +30,7 @@ from app.practice_sets.contracts import GeneratedSet
 from app.practice_sets.provider import GatewayDraftProvider
 from app.runtime import default_runtime
 from app.settings import Settings
-from app.speech import VOICES, AzureSpeech
+from app.speech import VOICES, AzureSpeech, speak_punctuation
 from app.tasks.audio import run_one as prepare_audio
 from app.tutor.external import EvaluationError, EvaluationRoute, complete
 
@@ -351,18 +351,40 @@ def test_english_dictation_counts_code_points_including_spaces_and_punctuation()
         validate_words(["Word.", "word."], "english")
 
 
+def test_dictation_speech_keeps_separators_inside_numbers():
+    assert speak_punctuation("en", "It is 1,000.50, at 9:30.") == (
+        "It is 1,000.50, comma at 9:30. full stop"
+    )
+    assert speak_punctuation("cmn", "有3．5公升，夠嗎？") == "有3．5公升， 逗號 夠嗎？ 問號"
+
+
+@pytest.mark.parametrize("voice", ["en", "uk"])
+def test_english_dictation_speaks_parentheses(voice):
+    assert speak_punctuation(voice, "Turn left (after the bridge).") == (
+        "Turn left ( open parenthesis after the bridge) close parenthesis . full stop"
+    )
+
+
+@pytest.mark.parametrize("voice", ["cmn", "yue"])
+def test_chinese_dictation_speaks_full_width_parentheses(voice):
+    assert speak_punctuation(voice, "轉左（過橋後）。") == "轉左（ 左括號 過橋後） 右括號 。 句號"
+
+
 @pytest.mark.parametrize(
-    ("subject", "voice", "words"),
+    ("subject", "voice", "words", "spoken_first"),
     [
-        ("chinese", "yue", ["下雨時，我帶雨傘。", "晴朗"]),
+        ("chinese", "yue", ["下雨時，我帶雨傘。", "晴朗"], "下雨時， 逗號 我帶雨傘。 句號"),
         (
             "english",
             "en",
             ["Take an umbrella with you when you walk to the café, because it might rain.", "sun"],
+            "Take an umbrella with you when you walk to the café, comma because it might rain. full stop",
         ),
     ],
 )
-def test_dictation_modes_keep_exam_words_private(world, monkeypatch, subject, voice, words):
+def test_dictation_modes_keep_exam_words_private(
+    world, monkeypatch, subject, voice, words, spoken_first
+):
     client, provider, (uid, other_uid) = world
     parent = provider.credential(uid)
     calls = []
@@ -383,7 +405,7 @@ def test_dictation_modes_keep_exam_words_private(world, monkeypatch, subject, vo
         name = element.attrib["name"]
         assert name in (VOICES[voice][1], VOICES[other_voice][1])
         calls.append((name, element.text))
-        if not failed and (name, element.text) == (VOICES[other_voice][1], words[0]):
+        if not failed and (name, element.text) == (VOICES[other_voice][1], spoken_first):
             failed = True
             return httpx.Response(503)
         return httpx.Response(
@@ -438,7 +460,8 @@ def test_dictation_modes_keep_exam_words_private(world, monkeypatch, subject, vo
     )
     assert client.portal.call(prepare_audio, engine, speech, provider.clock)
     assert not client.portal.call(prepare_audio, engine, speech, provider.clock)
-    assert calls.count((VOICES[other_voice][1], words[0])) == 2
+    assert calls.count((VOICES[other_voice][1], spoken_first)) == 2
+    assert calls.count((VOICES[voice][1], spoken_first)) == 1
     assigned = client.post(endpoint + "/assignments", headers=parent, json=selection).json()[0]
     assert assigned["due_on"] == "2026-12-05"
     assert assigned["dictation_date"] == "2026-12-04"
@@ -687,6 +710,32 @@ def test_dictation_modes_keep_exam_words_private(world, monkeypatch, subject, vo
     assert client.get(parent_clip, headers=parent).status_code == 404
     assert not client.portal.call(prepare_audio, engine, speech, provider.clock)
     assert len(calls) == 5
+
+    async def mark_old_recordings():
+        async with engine.begin() as db:
+            await db.execute(
+                text("""
+                    UPDATE dictation_audio SET punctuation_names=false
+                    WHERE task_id=:task AND word=:word
+                """),
+                {"task": task["id"], "word": words[0]},
+            )
+
+    client.portal.call(mark_old_recordings)
+    edited["version"] = 2
+    refreshed = client.put(endpoint, headers=parent, json=edited)
+    assert refreshed.status_code == 200, refreshed.text
+    assert (refreshed.json()["version"], refreshed.json()["audio_ready"]) == (3, 2)
+    assert client.put(endpoint, headers=parent, json=edited).json()["version"] == 3
+    assert client.get(base, headers=profile).json()["words"] == words
+    for _ in range(2):
+        assert client.portal.call(prepare_audio, engine, speech, provider.clock)
+    assert not client.portal.call(prepare_audio, engine, speech, provider.clock)
+    assert set(calls[-2:]) == {
+        (VOICES[voice][1], spoken_first),
+        (VOICES[other_voice][1], spoken_first),
+    }
+    assert client.get(f"{endpoint}/audio/3/0/{other_voice}", headers=parent).content == second_clip
 
 
 def test_mixed_exam_uses_typed_questions_private_keys_and_weighted_marks(world):
