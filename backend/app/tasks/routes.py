@@ -484,6 +484,24 @@ async def select_word(
         return await dictation.select_word(db, current, spec, body.position, service.clock.now())
 
 
+@router.put(
+    "/children/{child}/tasks/{assignment}/dictation/{run}/options",
+    operation_id="setDictationOptions",
+)
+async def set_dictation_options(
+    child: UUID,
+    assignment: UUID,
+    run: UUID,
+    body: dto.DictationUpdateOptions,
+    actor: SignedIn,
+    service: Service,
+) -> dto.DictationView:
+    async with service.engine.begin() as db:
+        saved = await child_assignment(db, service, actor, child, assignment)
+        current, spec = await dictation.current(db, saved, run)
+        return await dictation.set_options(db, saved, current, spec, body, service.clock.now())
+
+
 async def move_word(child, assignment, run, body, actor, service, *, previous=False, manual=False):
     async with service.engine.begin() as db:
         saved = await child_assignment(db, service, actor, child, assignment)

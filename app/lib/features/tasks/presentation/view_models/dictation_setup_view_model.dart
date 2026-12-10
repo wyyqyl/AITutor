@@ -36,9 +36,19 @@ class DictationSetupViewModel extends _$DictationSetupViewModel {
         : const {'learn', 'practice', 'exam'}.contains(saved.mode)
         ? saved.mode
         : 'learn';
+    final voice =
+        saved.voice ??
+        saved.modes[saved.mode]?.voice ??
+        saved.modes.values.map((options) => options.voice).nonNulls.firstOrNull;
     return (
       list: list,
-      preferences: saved.copyWith(mode: mode),
+      preferences: saved.copyWith(
+        mode: mode,
+        voice: task.voices.contains(voice) ? voice : task.voices.firstOrNull,
+        rate: dictationPlaybackRates.contains(saved.rate)
+            ? saved.rate
+            : dictationNormalRate,
+      ),
       selection: selection == null ? null : List<int>.unmodifiable(selection),
     );
   }
@@ -57,6 +67,9 @@ class DictationSetupViewModel extends _$DictationSetupViewModel {
       ),
     );
   }
+
+  void setAudio({required String? voice, required double rate}) =>
+      _preferences(state.value!.preferences.copyWith(voice: voice, rate: rate));
 
   void _preferences(DictationPreferences preferences) {
     final current = state.value!;

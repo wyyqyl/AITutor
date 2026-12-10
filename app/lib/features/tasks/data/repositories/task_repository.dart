@@ -34,6 +34,12 @@ abstract interface class TaskRepository {
     String assignment,
     StartDictation body,
   );
+  Future<DictationTurn> setDictationOptions(
+    String child,
+    String assignment,
+    String run,
+    UpdateDictationOptions body,
+  );
   Future<DictationTurn> next(
     String child,
     String assignment,
@@ -160,6 +166,15 @@ class ApiTaskRepository implements TaskRepository {
     'dictation:$assignment',
     (key) => api.start(child, assignment, key, body),
     body: body,
+  );
+  @override
+  Future<DictationTurn> setDictationOptions(
+    String child,
+    String assignment,
+    String run,
+    UpdateDictationOptions body,
+  ) => transport.read(
+    () => api.setDictationOptions(child, assignment, run, body),
   );
   @override
   Future<DictationTurn> next(

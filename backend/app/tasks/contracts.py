@@ -277,11 +277,14 @@ class DictationSetup(BaseModel):
     exam_active: bool
 
 
-class DictationStart(practice.Input):
-    mode: Mode
+class DictationOptions(practice.Input):
     voice: Voice | None = None
     repetitions: Annotated[int, Field(strict=True, ge=1, le=5)] = 2
     seconds_per_character: Annotated[int, Field(strict=True, ge=1, le=30)] = 2
+
+
+class DictationStart(DictationOptions):
+    mode: Mode
     positions: (
         Annotated[list[DictationIndex], Field(min_length=1, max_length=practice.MAX_QUESTIONS)]
         | None
@@ -290,6 +293,10 @@ class DictationStart(practice.Input):
 
 class DictationPosition(practice.Input):
     position: DictationIndex
+
+
+class DictationUpdateOptions(DictationOptions, DictationPosition):
+    pass
 
 
 class DictationPause(DictationPosition):

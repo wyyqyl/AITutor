@@ -108,6 +108,14 @@ abstract class TaskApi {
     @Body() StartDictation body,
   );
 
+  @PUT('children/{child}/tasks/{assignment}/dictation/{run}/options')
+  Future<DictationTurn> setDictationOptions(
+    @Path() String child,
+    @Path() String assignment,
+    @Path() String run,
+    @Body() UpdateDictationOptions body,
+  );
+
   @POST('children/{child}/tasks/{assignment}/dictation/{run}/next')
   Future<DictationTurn> next(
     @Path() String child,

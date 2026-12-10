@@ -3044,6 +3044,10 @@ void main() {
   testWidgets('Today opens assigned dictation with adaptive Back', (
     tester,
   ) async {
+    final preferences = SharedPreferencesAsyncPlatform.instance;
+    SharedPreferencesAsyncPlatform.instance =
+        InMemorySharedPreferencesAsync.empty();
+    addTearDown(() => SharedPreferencesAsyncPlatform.instance = preferences);
     final session = _Session()..signedIn((isParent: false, childId: 'child'));
     final tasks = _Tasks()
       ..assignment = const AssignedTask(
@@ -3072,8 +3076,8 @@ void main() {
     await tester.ensureVisible(find.text('Weather words'));
     await tester.tap(find.text('Weather words'));
     await tester.pumpAndSettle();
-    expect(find.widgetWithText(Tab, 'Learn'), findsOneWidget);
-    expect(find.widgetWithText(Tab, 'Exam'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, 'Learn'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, 'Exam'), findsOneWidget);
     expect(find.byType(BackButton), findsOneWidget);
     expect(find.text('Today'), findsNothing);
 
@@ -3086,7 +3090,7 @@ void main() {
     }
     await tester.tap(find.byType(Switch));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Start dictation'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Start learning'));
     await tester.pumpAndSettle();
     final list = find.byKey(const ValueKey('dictation-learn-word-list'));
     final layout = find.byKey(const ValueKey('dictation-learn-layout'));
@@ -3120,16 +3124,16 @@ void main() {
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsNothing);
-    expect(find.byTooltip('Start dictation'), findsOneWidget);
-    await tester.tap(find.widgetWithText(Tab, 'Practice'));
+    expect(find.widgetWithText(FilledButton, 'Start learning'), findsOneWidget);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Practice'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Start dictation'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Start practice'));
     await tester.pumpAndSettle();
     expect(find.text('Show answer'), findsOneWidget);
     router.go(WorkspaceScreen.today.path);
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsNothing);
-    expect(find.byTooltip('Start dictation'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Start practice'), findsOneWidget);
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
     expect(find.byType(BackButton), findsNothing);

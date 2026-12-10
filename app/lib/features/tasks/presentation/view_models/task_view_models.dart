@@ -7,6 +7,7 @@ import 'package:ai_tutor/features/learning/data/services/audio_playback.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../data/models/task_models.dart';
+import '../../data/repositories/dictation_preferences.dart';
 import '../../data/repositories/stroke_repository.dart';
 import '../../data/repositories/task_repository.dart';
 import '../../data/services/exercise_push.dart';
@@ -231,6 +232,7 @@ class TaskCommands {
 
 typedef DictationState = ({
   DictationTurn? turn,
+  double rate,
   bool busy,
   bool playing,
   int? writing,
@@ -239,12 +241,10 @@ typedef DictationState = ({
 
 @riverpod
 class DictationViewModel extends _$DictationViewModel {
-  static const _playbackRate = 0.8;
   final _audio = AudioPlayback();
   Timer? _advanceTimer;
   Timer? _writingTimer;
-  bool _autoplay = true;
-  bool _automaticNext = false;
+  DictationModeOptions _options = const DictationModeOptions();
   bool _retryingNext = false;
   bool _repeatOnResume = false;
   int _playGeneration = 0;
@@ -252,6 +252,7 @@ class DictationViewModel extends _$DictationViewModel {
 
   bool get retryingNext => _retryingNext;
   List<String> get learnWords => _learnWords;
+  DictationModeOptions get options => _options;
 
   @override
   DictationState build(
@@ -267,6 +268,7 @@ class DictationViewModel extends _$DictationViewModel {
     });
     return (
       turn: null,
+      rate: dictationNormalRate,
       busy: false,
       playing: false,
       writing: null,
@@ -281,16 +283,86 @@ class DictationViewModel extends _$DictationViewModel {
     StartDictation body, {
     required bool autoplay,
     required bool automaticNext,
+    required double rate,
     List<String> learnWords = const [],
   }) async {
     if (state.busy) return;
-    _autoplay = autoplay || body.mode != 'learn';
-    _automaticNext = body.mode == 'practice' && automaticNext;
+    _setPlaybackRate(rate);
+    _options = DictationModeOptions(
+      voice: body.voice,
+      autoplay: autoplay || body.mode != 'learn',
+      automaticNext: body.mode == 'practice' && automaticNext,
+      repetitions: body.repetitions,
+      secondsPerCharacter: body.secondsPerCharacter,
+    );
     _learnWords = List.unmodifiable(learnWords);
     await _change(
       (repo) => repo.start(child, assignment, body),
       playOnArrival: true,
     );
+  }
+
+  void _setPlaybackRate(double rate) {
+    if (!dictationPlaybackRates.contains(rate) || rate == state.rate) return;
+    state = (
+      turn: state.turn,
+      rate: rate,
+      busy: state.busy,
+      playing: state.playing,
+      writing: state.writing,
+      error: state.error,
+    );
+  }
+
+  Future<void> setOptions(
+    String subject,
+    DictationModeOptions options,
+    double rate,
+  ) async {
+    final turn = state.turn;
+    if (turn == null) return;
+    final changeRound = turn.mode != 'exam' && options != _options;
+    if (changeRound) {
+      if (turn.finished || state.busy) return;
+      stop(clearWriting: true);
+      await _change((repo) async {
+        final updated = await repo.setDictationOptions(
+          child,
+          assignment,
+          turn.id,
+          UpdateDictationOptions(
+            position: turn.position,
+            voice: options.voice,
+            repetitions: options.repetitions,
+            secondsPerCharacter: options.secondsPerCharacter,
+          ),
+        );
+        return updated.copyWith(word: updated.word ?? turn.word);
+      });
+      if (!ref.mounted || state.error != null) return;
+      _options = options;
+    }
+    _setPlaybackRate(rate);
+    if (changeRound && options.autoplay) unawaited(play());
+    final appliedRate = state.rate;
+    final store = ref.read(dictationPreferencesRepositoryProvider);
+    final saved = await store.read(child, subject);
+    await store
+        .write(
+          child,
+          subject,
+          changeRound
+              ? saved.copyWith(
+                  voice: options.voice ?? saved.voice,
+                  rate: appliedRate,
+                  modes: {
+                    ...saved.modes,
+                    turn.mode: options.copyWith(voice: null),
+                  },
+                )
+              : saved.copyWith(rate: appliedRate),
+        )
+        .onError((_, _) {});
   }
 
   Future<void> next({bool manual = false}) =>
@@ -362,6 +434,7 @@ class DictationViewModel extends _$DictationViewModel {
     if (turn != null && turn.mode == 'exam' && !turn.finished) {
       state = (
         turn: turn,
+        rate: state.rate,
         busy: true,
         playing: false,
         writing: state.writing,
@@ -373,6 +446,7 @@ class DictationViewModel extends _$DictationViewModel {
         if (ref.mounted) {
           state = (
             turn: turn,
+            rate: state.rate,
             busy: false,
             playing: false,
             writing: state.writing,
@@ -385,6 +459,7 @@ class DictationViewModel extends _$DictationViewModel {
     if (ref.mounted) {
       state = (
         turn: null,
+        rate: state.rate,
         busy: false,
         playing: false,
         writing: null,
@@ -418,7 +493,7 @@ class DictationViewModel extends _$DictationViewModel {
         !(turn.word?.contains(character) ?? false)) {
       return false;
     }
-    if (!_automaticNext || state.writing == null) stop();
+    if (!_options.automaticNext || state.writing == null) stop();
     final generation = _playGeneration;
     try {
       final clips = await ref.read(pronunciationClipsProvider(language).future);
@@ -427,7 +502,7 @@ class DictationViewModel extends _$DictationViewModel {
       if (clip == null) return false;
       await _audio.play(
         clip.content,
-        rate: _playbackRate,
+        rate: state.rate,
         mediaType: 'audio/mpeg',
       );
       return true;
@@ -450,6 +525,7 @@ class DictationViewModel extends _$DictationViewModel {
     if (turn == null || turn.mode != 'practice' || state.busy) return;
     state = (
       turn: turn.copyWith(word: null),
+      rate: state.rate,
       busy: state.busy,
       playing: state.playing,
       writing: state.writing,
@@ -466,6 +542,7 @@ class DictationViewModel extends _$DictationViewModel {
     if (before.busy) return;
     state = (
       turn: before.turn,
+      rate: state.rate,
       busy: true,
       playing: before.playing,
       writing: before.writing,
@@ -476,6 +553,7 @@ class DictationViewModel extends _$DictationViewModel {
       if (!ref.mounted) return;
       state = (
         turn: turn,
+        rate: state.rate,
         busy: false,
         playing: state.playing,
         writing: preserveWriting ? state.writing : null,
@@ -483,7 +561,7 @@ class DictationViewModel extends _$DictationViewModel {
       );
       if (turn.finished) {
         ref.invalidate(childTasksProvider(session, child));
-      } else if (playOnArrival && _autoplay) {
+      } else if (playOnArrival && _options.autoplay) {
         unawaited(play());
       }
     } on Object catch (error) {
@@ -492,6 +570,7 @@ class DictationViewModel extends _$DictationViewModel {
         _advanceAfter(const Duration(milliseconds: 250));
         state = (
           turn: before.turn,
+          rate: state.rate,
           busy: false,
           playing: false,
           writing: before.writing,
@@ -500,6 +579,7 @@ class DictationViewModel extends _$DictationViewModel {
       } else {
         state = (
           turn: before.turn,
+          rate: state.rate,
           busy: false,
           playing: state.playing,
           writing: before.writing,
@@ -524,6 +604,7 @@ class DictationViewModel extends _$DictationViewModel {
     _writingTimer?.cancel();
     state = (
       turn: state.turn,
+      rate: state.rate,
       busy: state.busy,
       playing: false,
       writing: seconds,
@@ -535,6 +616,7 @@ class DictationViewModel extends _$DictationViewModel {
         if (remaining <= 0) timer.cancel();
         state = (
           turn: state.turn,
+          rate: state.rate,
           busy: state.busy,
           playing: false,
           writing: remaining,
@@ -545,16 +627,17 @@ class DictationViewModel extends _$DictationViewModel {
     _advanceAfter(Duration(seconds: seconds));
   }
 
-  void stop() {
+  void stop({bool clearWriting = false}) {
     _advanceTimer?.cancel();
     _writingTimer?.cancel();
     _playGeneration++;
     _audio.stop();
     state = (
       turn: state.turn,
+      rate: state.rate,
       busy: state.busy,
       playing: false,
-      writing: state.writing,
+      writing: clearWriting ? null : state.writing,
       error: state.error,
     );
   }
@@ -573,7 +656,7 @@ class DictationViewModel extends _$DictationViewModel {
     _writingTimer?.cancel();
     _audio.stop();
     final exam = turn.mode == 'exam';
-    final timed = exam || _automaticNext;
+    final timed = exam || _options.automaticNext;
     if (exam && turn.secondsLeft == 0) {
       _advanceAfter(Duration.zero);
       return;
@@ -581,6 +664,7 @@ class DictationViewModel extends _$DictationViewModel {
     final generation = ++_playGeneration;
     state = (
       turn: turn,
+      rate: state.rate,
       busy: false,
       playing: true,
       writing: null,
@@ -589,18 +673,25 @@ class DictationViewModel extends _$DictationViewModel {
     try {
       final wav = await _request((repo) => repo.audio(child, assignment, turn));
       if (!ref.mounted || generation != _playGeneration) return;
+      final rate = state.rate;
       if (exam) {
         // Let the server's playback and writing window cover a missing media event.
+        final window = turn.secondsLeft ?? turn.pauseSeconds;
         _advanceAfter(
           Duration(
-            milliseconds: ((turn.secondsLeft ?? turn.pauseSeconds) * 1000)
-                .ceil(),
+            milliseconds:
+                (window *
+                        (rate < dictationNormalRate
+                            ? dictationNormalRate / rate
+                            : 1) *
+                        1000)
+                    .ceil(),
           ),
         );
       }
       for (var i = 0; i < (timed ? turn.repetitions : 1); i++) {
         if (!ref.mounted || generation != _playGeneration) return;
-        await _audio.play(wav, rate: _playbackRate);
+        await _audio.play(wav, rate: rate);
       }
       if (ref.mounted && generation == _playGeneration && timed) {
         _writeFor(turn.pauseSeconds);
@@ -610,6 +701,7 @@ class DictationViewModel extends _$DictationViewModel {
         _advanceTimer?.cancel();
         state = (
           turn: state.turn,
+          rate: state.rate,
           busy: false,
           playing: false,
           writing: null,
@@ -620,6 +712,7 @@ class DictationViewModel extends _$DictationViewModel {
       if (ref.mounted && generation == _playGeneration) {
         state = (
           turn: state.turn,
+          rate: state.rate,
           busy: state.busy,
           playing: false,
           writing: state.writing,

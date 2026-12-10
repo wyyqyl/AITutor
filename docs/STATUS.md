@@ -1,6 +1,6 @@
 # AI Tutor project status
 
-**Updated** · 2026-12-09
+**Updated** · 2026-12-10
 
 AI Tutor is a self-hosted family learning app for Android, iOS and web. Flutter serves the client, Firebase handles sign-in, and a shared FastAPI image runs the API and worker with PostgreSQL. Fresh households start with an empty library. [Setup](DEPLOYMENT.md)
 
@@ -11,7 +11,7 @@ AI Tutor is a self-hosted family learning app for Android, iOS and web. Flutter 
 | Family | The first verified parent becomes administrator. Settings manages child profiles, parent PIN, pairing, invitations and child-scoped access. |
 | Library | Parents create, review and assign practice, timed papers and dictation. Background drafting supports partial results and retries. Parents can export separate question and answer PDFs. |
 | Today | Children open assignments and due reviews. The player saves drafts, and timed papers support review flags, an unanswered-question summary and separate retakes. |
-| Dictation | Chinese and English lists support Learn, Practice and Exam with Azure Speech. New audio speaks punctuation names. Saved lists support row and multiline editing. Photo imports use a confirmed crop and detect the list language. |
+| Dictation | Chinese and English lists support Learn, Practice and Exam with large, labeled controls. Setup shows word selection first, then shared Voice and playback speed, then one panel for the mode choices, mode settings and Start button. A checkmark highlights the chosen mode and the Start button names it. The speed slider uses the labels Slow, Normal and Fast. Children can change voice and round options during Learn and Practice and adjust speed in any mode. Azure Speech audio speaks punctuation names. Saved lists support row and multiline editing. Photo imports use a confirmed crop and detect the list language. |
 | Tutor | Children ask questions and follow-ups. The server processes attachments locally, and the AI provider receives the confirmed question text. Tutor pauses access during timed papers. |
 | Progress | Families track answers, accuracy, review and Tutor time. Parents can correct assessments and start practice from mistakes or skills. |
 
@@ -19,6 +19,13 @@ Tutor, exercise and dictation uploads support photo library selection on Android
 
 ## Local verification
 
+- Regenerated the OpenAPI snapshot for the dictation options endpoint after reproducing the CI contract test failure. All 107 tests from the backend workflow passed on a fresh disposable PostgreSQL database, along with Ruff and the snapshot check.
+- The round header places Settings immediately before word progress in Learn, Practice and Exam. Dart analysis and all nine task workflow tests passed, including alignment at phone, tablet and desktop widths.
+- The simplified dictation speed labels passed Dart analysis and all nine task workflow tests.
+- Dictation setup ordering and mode settings passed Dart analysis, nine task workflow tests and 42 gallery tests. The layout checks covered 320, 390, 768 and 1440 pixels.
+- The dictation mode selector and mode-specific Start labels passed the Flutter suite and Dart analysis. Tests covered phone, tablet and desktop widths, large text, and the locked mode selector for an unfinished exam.
+- The shared Playback speed row passed layout checks at 320, 390, 768 and 1440 pixels. All 51 workflow and gallery tests and Dart analysis passed.
+- Dictation passed 101 Flutter tests, Dart analysis and 28 family-task tests on disposable PostgreSQL. Synthetic fixtures covered phone, tablet and desktop layouts, saved voice migration, the shared speed slider before the first word and during rounds, and changes to an active Learn or Practice round. The options route preserves the current word and is restricted to the assigned child’s Learn and Practice rounds. Exam stays forward-only with server-controlled timing and private answers. The Chrome gallery runner stalled during initialization, and the reload recompiled with no browser client attached. Physical-device audio and live Azure playback remain unverified.
 - Native Google and paired child sessions restore on reopening while valid. Fresh parent authentication blocks only the protected action and relocks temporary parent workspaces when required. All 100 Flutter tests and Dart analysis passed, including mocked child restoration and the dictation editor at phone, tablet and desktop widths. Edge hot reload passed for the editor changes.
 - Spoken punctuation passed 24 family-task tests with mocked Azure requests. Six targeted checks passed after adding parentheses for all four voices. Fresh migration and a revision 7 upgrade passed on disposable PostgreSQL. Saving a list with older punctuation clips prepares a new audio version and preserves prior assignments. Live Azure playback still needs verification.
 - All app builds accept a configured private IPv4 HTTP origin. Eleven Flutter configuration and transport tests, Dart analysis, Firebase exporter checks and Android hot reload passed. The local Compose override publishes `192.168.33.176:8781` alongside loopback. The installed Android debug build previously received HTTP 200 through its own API client over Wi-Fi. [Native setup](DEPLOYMENT.md#build-android-and-ios)

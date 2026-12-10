@@ -244,10 +244,27 @@ abstract class DictationModeOptions with _$DictationModeOptions {
 abstract class DictationPreferences with _$DictationPreferences {
   const factory DictationPreferences({
     @Default('learn') String mode,
+    String? voice,
+    @Default(dictationNormalRate) double rate,
     @Default({}) Map<String, DictationModeOptions> modes,
   }) = _DictationPreferences;
   factory DictationPreferences.fromJson(Map<String, dynamic> json) =>
       _$DictationPreferencesFromJson(json);
+  @override
+  Map<String, dynamic> toJson();
+}
+
+const dictationNormalRate = 0.8;
+const dictationPlaybackRates = [0.6, dictationNormalRate, 1.0];
+
+@Freezed(toJson: true)
+abstract class UpdateDictationOptions with _$UpdateDictationOptions {
+  const factory UpdateDictationOptions({
+    required int position,
+    required String? voice,
+    required int repetitions,
+    required int secondsPerCharacter,
+  }) = _UpdateDictationOptions;
   @override
   Map<String, dynamic> toJson();
 }

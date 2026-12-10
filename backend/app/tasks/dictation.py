@@ -275,6 +275,28 @@ async def select_word(db, run, spec, position, now):
     return show(run, spec, now)
 
 
+async def set_options(db, assigned, run, spec, body, now):
+    if run["mode"] == "exam" or run["finished_at"]:
+        raise Failure.NOT_FOUND.error()
+    if run["position"] != body.position:
+        raise Failure.VERSION_CONFLICT.error()
+    voice = body.voice or run["voice"]
+    if voice != run["voice"] and voice not in await audio.voices_for(db, assigned):
+        raise Failure.DICTATION_AUDIO_REQUIRED.error()
+    updated = await row(
+        db,
+        """
+        UPDATE dictation_runs SET voice=:voice,repetitions=:reps,seconds_per_character=:pace
+        WHERE id=:run RETURNING *
+        """,
+        voice=voice,
+        reps=body.repetitions,
+        pace=body.seconds_per_character,
+        run=run["id"],
+    )
+    return show(updated, spec, now)
+
+
 async def discard_exam(db, assigned, run_id):
     await execute(
         db,

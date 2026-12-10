@@ -1539,6 +1539,53 @@
         "title": "DictationStart",
         "type": "object"
       },
+      "DictationUpdateOptions": {
+        "additionalProperties": false,
+        "properties": {
+          "position": {
+            "exclusiveMaximum": 50.0,
+            "minimum": 0.0,
+            "title": "Position",
+            "type": "integer"
+          },
+          "repetitions": {
+            "default": 2,
+            "maximum": 5.0,
+            "minimum": 1.0,
+            "title": "Repetitions",
+            "type": "integer"
+          },
+          "seconds_per_character": {
+            "default": 2,
+            "maximum": 30.0,
+            "minimum": 1.0,
+            "title": "Seconds Per Character",
+            "type": "integer"
+          },
+          "voice": {
+            "anyOf": [
+              {
+                "enum": [
+                  "cmn",
+                  "yue",
+                  "en",
+                  "uk"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voice"
+          }
+        },
+        "required": [
+          "position"
+        ],
+        "title": "DictationUpdateOptions",
+        "type": "object"
+      },
       "DictationView": {
         "properties": {
           "finished": {
@@ -13994,6 +14041,84 @@
           }
         ],
         "summary": "Advance",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
+    "/api/v1/children/{child}/tasks/{assignment}/dictation/{run}/options": {
+      "put": {
+        "operationId": "setDictationOptions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "child",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Child",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "assignment",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Assignment",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "run",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DictationUpdateOptions"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DictationView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Set Dictation Options",
         "tags": [
           "tasks"
         ]

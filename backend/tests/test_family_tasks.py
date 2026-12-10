@@ -562,6 +562,7 @@ def test_dictation_modes_keep_exam_words_private(
     assert (
         client.get(f"{base}/{practice['id']}/reveal/0", headers=profile).json()["word"] == words[0]
     )
+    _, _, sibling, _, _ = enrolled_child(client, provider, parent, "Synthetic sibling")
     for run in (learn, practice):
         is_learn = run["mode"] == "learn"
         start_body = learn_body if is_learn else practice_body
@@ -575,6 +576,32 @@ def test_dictation_modes_keep_exam_words_private(
         )
         advanced = client.post(path + "/next", headers=profile, json={"position": 0}).json()
         assert (advanced["position"], advanced["word"]) == (1, second_word)
+        settings = {
+            "position": 1,
+            "voice": voice if is_learn else other_voice,
+            "repetitions": 4,
+            "seconds_per_character": 6,
+        }
+        options = path + "/options"
+        assert client.put(options, headers=parent, json=settings).status_code == 403
+        assert client.put(options, headers=sibling, json=settings).status_code == 404
+        assert (
+            client.put(options, headers=profile, json={**settings, "position": 0}).status_code
+            == 409
+        )
+        assert (
+            client.put(options, headers=profile, json={**settings, "repetitions": 6}).status_code
+            == 422
+        )
+        changed = client.put(options, headers=profile, json=settings)
+        assert changed.status_code == 200, changed.text
+        assert changed.json() == {
+            **advanced,
+            "voice": settings["voice"],
+            "repetitions": 4,
+            "pause_seconds": 6 * sum(character.isalnum() for character in words[1]),
+        }
+        assert client.put(options, headers=profile, json=settings).json() == changed.json()
         assert (
             client.post(path + "/previous", headers=parent, json={"position": 1}).status_code == 403
         )
@@ -608,6 +635,15 @@ def test_dictation_modes_keep_exam_words_private(
         json={"mode": "exam", "repetitions": 3, "seconds_per_character": 30},
     ).json()
     exam_path = f"{base}/{exam['id']}"
+    assert (
+        client.put(exam_path + "/options", headers=profile, json={"position": 0}).status_code == 404
+    )
+    assert (
+        client.put(
+            f"{base}/{practice['id']}/options", headers=profile, json={"position": 0}
+        ).status_code
+        == 409
+    )
     assert (
         exam["word"] is None
         and exam["pause_seconds"] == 30 * sum(character.isalnum() for character in words[0])
