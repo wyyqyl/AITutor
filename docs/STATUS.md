@@ -1,6 +1,6 @@
 # AI Tutor project status
 
-**Updated** · 2026-12-10
+**Updated** · 2026-12-14
 
 AI Tutor is a self-hosted family learning app for Android, iOS and web. Flutter serves the client, Firebase handles sign-in, and a shared FastAPI image runs the API and worker with PostgreSQL. Fresh households start with an empty library. [Setup](DEPLOYMENT.md)
 
@@ -8,16 +8,19 @@ AI Tutor is a self-hosted family learning app for Android, iOS and web. Flutter 
 
 | Area | Workflow |
 | --- | --- |
-| Family | The first verified parent becomes administrator. Settings manages child profiles, parent PIN, pairing, invitations and child-scoped access. |
+| Family | The first verified parent becomes administrator. Family owners can add the first child directly from Progress. Settings manages child profiles, parent PIN, pairing, invitations and child-scoped access. |
 | Library | Parents create, review and assign practice, timed papers and dictation. Background drafting supports partial results and retries. Parents can export separate question and answer PDFs. |
-| Today | Children open assignments and due reviews. The player saves drafts, and timed papers support review flags, an unanswered-question summary and separate retakes. |
+| Today | Today highlights the next unfinished assignment. When none are due today and other work remains, it opens Pending. A child’s manual filter choice survives switching to Reviews and back. The player saves drafts, and timed papers support review flags, an unanswered-question summary and separate retakes. |
 | Dictation | Chinese and English lists support Learn, Practice and Exam with large, labeled controls. Setup shows word selection first, then shared Voice and playback speed, then one panel for the mode choices, mode settings and Start button. A checkmark highlights the chosen mode and the Start button names it. The speed slider uses the labels Slow, Normal and Fast. Children can change voice and round options during Learn and Practice and adjust speed in any mode. Azure Speech audio speaks punctuation names. Saved lists support row and multiline editing. Photo imports use a confirmed crop and detect the list language. |
 | Tutor | Children ask questions and follow-ups. The server processes attachments locally, and the AI provider receives the confirmed question text. Tutor pauses access during timed papers. |
-| Progress | Families track answers, accuracy, review and Tutor time. Parents can correct assessments and start practice from mistakes or skills. |
+| Progress | Families track answers, accuracy, review and Tutor time. Parents can open all assignments or switch to a child from this screen. Parents can correct assessments and start practice from mistakes or skills. |
 
 Tutor, exercise and dictation uploads support photo library selection on Android and iOS. The app compresses photos before applying the upload budget. [Attachments](DEPLOYMENT.md#parent-reference-attachments)
 
 ## Local verification
+
+- The family interface now uses an illustrated sign-in screen, separate registration and pairing forms, labeled assignment actions and updated light and dark themes. Switching roles clears the sign-in fields. Profile creation still requires the family owner and switching back to a parent uses the existing access checks. The app bundles Nunito and its SIL Open Font License alongside the existing Chinese fonts.
+- All 105 Flutter tests, Dart analysis and the release web build passed. The gallery covered task filtering, review navigation, registration, owner and invited-parent access, assignment editing and timed-paper confirmation. Thirteen Chromium checks used synthetic sessions at 320, 390, 768 and 1440 pixels in English and zh-HK, with external requests blocked. Physical devices and live sign-in remain unverified for this redesign.
 
 - Regenerated the OpenAPI snapshot for the dictation options endpoint after reproducing the CI contract test failure. All 107 tests from the backend workflow passed on a fresh disposable PostgreSQL database, along with Ruff and the snapshot check.
 - The round header places Settings immediately before word progress in Learn, Practice and Exam. Dart analysis and all nine task workflow tests passed, including alignment at phone, tablet and desktop widths.

@@ -47,20 +47,13 @@ class ChildHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final identity = Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
+      padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         spacing: 8,
         children: [
           ChildAvatar(child.avatar),
-          Flexible(
-            child: Text(
-              child.alias,
-              style: context.type.titleMedium,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
+          Flexible(child: Text(child.alias, style: context.type.titleLarge)),
           if (picker != null) const Icon(Icons.expand_more, size: 18),
         ],
       ),
@@ -78,13 +71,21 @@ class ChildHeader extends StatelessWidget {
               DateTime.now().toUtc().add(const Duration(hours: 8)),
             ),
             textAlign: TextAlign.end,
-            style: context.type.titleMedium,
+            style: context.type.titleMedium?.copyWith(
+              color: context.color.onSurfaceVariant,
+            ),
           ),
         ),
       ],
     );
   }
 }
+
+Future<void> showAddChild(BuildContext context, IdentitySession session) =>
+    showSelectableSheet<void>(
+      context: context,
+      builder: (_) => _EditChildDialog(session: session),
+    );
 
 class ChildrenList extends ConsumerWidget {
   const ChildrenList({super.key, required this.session, this.canAdd = true});
@@ -96,10 +97,6 @@ class ChildrenList extends ConsumerWidget {
     final copy = context.copy;
     final provider = familyChildrenProvider(session);
     final children = ref.watch(provider);
-    Future<void> add() => showSelectableSheet<void>(
-      context: context,
-      builder: (_) => _EditChildDialog(session: session),
-    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 6,
@@ -108,10 +105,12 @@ class ChildrenList extends ConsumerWidget {
           children: [
             Expanded(child: SectionTitle(copy.identityChildren)),
             if (canAdd)
-              IconButton(
-                tooltip: copy.identityAddChild,
-                onPressed: add,
-                icon: const Icon(Icons.person_add_alt),
+              Flexible(
+                child: TextButton.icon(
+                  onPressed: () => showAddChild(context, session),
+                  icon: const Icon(Icons.person_add_alt),
+                  label: Text(copy.identityAddChild),
+                ),
               ),
           ],
         ),
@@ -233,10 +232,12 @@ class _EditChildDialogState extends ConsumerState<_EditChildDialog> {
                       tooltip: copy.childAvatarName(avatar.key),
                       isSelected: _avatar == avatar.key,
                       icon: Icon(avatar.value),
-                      selectedIcon: Icon(
-                        avatar.value,
-                        color: context.color.primary,
-                      ),
+                      style: _avatar == avatar.key
+                          ? IconButton.styleFrom(
+                              foregroundColor: context.color.onPrimary,
+                              backgroundColor: context.color.primary,
+                            )
+                          : null,
                       onPressed: state.busy
                           ? null
                           : () => setState(() => _avatar = avatar.key),

@@ -42,6 +42,20 @@ class ChildToday extends HookConsumerWidget {
             if (index == 1) hasOpenedReviews.value = true;
           },
         ),
+        Visibility(
+          visible: tabs.index == 0,
+          maintainState: true,
+          child: ChildAssignments(
+            openReviews: due == 0
+                ? null
+                : () {
+                    hasOpenedReviews.value = true;
+                    tabs.animateTo(1);
+                  },
+            assigned: assigned,
+            refresh: () => ref.invalidate(assignments),
+          ),
+        ),
         if (hasOpenedReviews.value)
           Visibility(
             visible: tabs.index == 1,
@@ -52,12 +66,6 @@ class ChildToday extends HookConsumerWidget {
               active: tabs.index == 1,
             ),
           ),
-        if (tabs.index == 0) ...[
-          ChildAssignments(
-            assigned: assigned,
-            refresh: () => ref.invalidate(assignments),
-          ),
-        ],
       ],
     );
   }

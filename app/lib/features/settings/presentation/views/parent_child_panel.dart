@@ -1,9 +1,8 @@
-import 'package:ai_tutor/core/navigation/paths.dart';
+import 'package:ai_tutor/features/auth/presentation/view_models/workspace_view_model.dart';
 import 'package:ai_tutor/core/session/identity_session.dart';
 import 'package:ai_tutor/core/ui/design.dart';
 import 'package:ai_tutor/features/auth/presentation/views/identity_components.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/models/family.dart';
@@ -33,19 +32,30 @@ class ParentChildPanel extends ConsumerWidget {
           ),
           data: (children) {
             if (children.isEmpty) {
-              return Panel(
-                child: Wrap(
-                  spacing: 12,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text(context.copy.identityNoProfiles),
-                    TextButton(
-                      onPressed: () => context.push(identitySettingsPath),
-                      child: Text(context.copy.identityChildren),
+              final options = workspaceOptionsProvider(session);
+              return ref
+                  .watch(options)
+                  .when(
+                    loading: () => const LoadingSkeleton.profile(),
+                    error: (error, _) => IdentityLoadError(
+                      error: error,
+                      retry: () => ref.invalidate(options),
                     ),
-                  ],
-                ),
-              );
+                    data: (access) => access.isFamilyOwner
+                        ? EmptyPanel(
+                            Icons.family_restroom,
+                            context.copy.identityNoProfiles,
+                            action: FilledButton.icon(
+                              onPressed: () => showAddChild(context, session),
+                              icon: const Icon(Icons.person_add_alt),
+                              label: Text(context.copy.identityAddChild),
+                            ),
+                          )
+                        : EmptyPanel(
+                            Icons.family_restroom,
+                            context.copy.noSharedChildren,
+                          ),
+                  );
             }
             if (savedSelection.isLoading && !savedSelection.hasValue) {
               return const LoadingSkeleton.profile();

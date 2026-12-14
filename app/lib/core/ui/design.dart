@@ -4,6 +4,7 @@ import 'package:ai_tutor/l10n/generated/app_localizations.dart';
 
 part 'loading.dart';
 
+const readingArt = AssetImage('assets/reading.webp');
 const compactWidth = 600.0;
 const desktopWidth = 1024.0;
 
@@ -11,13 +12,16 @@ const subjectCodes = ['math', 'chinese', 'english', 'science', 'other'];
 
 enum Subject { chinese, english, maths, science, other }
 
-String subjectLabel(BuildContext context, String subject) => switch (subject) {
-  'math' => Subject.maths.label(context),
-  'english' => Subject.english.label(context),
-  'chinese' => Subject.chinese.label(context),
-  'science' => Subject.science.label(context),
-  _ => Subject.other.label(context),
+Subject subjectFor(String subject) => switch (subject) {
+  'math' => Subject.maths,
+  'english' => Subject.english,
+  'chinese' => Subject.chinese,
+  'science' => Subject.science,
+  _ => Subject.other,
 };
+
+String subjectLabel(BuildContext context, String subject) =>
+    subjectFor(subject).label(context);
 
 extension GalleryContext on BuildContext {
   AppLocalizations get copy => AppLocalizations.of(this);
@@ -187,27 +191,28 @@ ThemeData tutorTheme(Brightness brightness) {
   final dark = brightness == Brightness.dark;
   final palette =
       ColorScheme.fromSeed(
-        seedColor: const Color(0xFF19685E),
+        seedColor: const Color(0xFF365AC5),
         brightness: brightness,
       ).copyWith(
-        primary: Color(dark ? 0xFF84DBCA : 0xFF19685E),
-        onPrimary: Color(dark ? 0xFF082D27 : 0xFFFFFFFF),
-        primaryContainer: Color(dark ? 0xFF294459 : 0xFFD8EFEA),
-        onPrimaryContainer: Color(dark ? 0xFFDAF5ED : 0xFF164841),
-        secondaryContainer: Color(dark ? 0xFF294459 : 0xFFD8EFEA),
-        onSecondaryContainer: Color(dark ? 0xFFDAF5ED : 0xFF164841),
-        surface: Color(dark ? 0xFF192633 : 0xFFFFFFFF),
-        surfaceContainerHigh: Color(dark ? 0xFF1C2A38 : 0xFFFFFFFF),
-        onSurface: Color(dark ? 0xFFE8EEF6 : 0xFF172333),
-        onSurfaceVariant: Color(dark ? 0xFFABB8C8 : 0xFF4B5A6B),
-        outlineVariant: Color(dark ? 0xFF394657 : 0xFFD9E0E8),
-        outline: Color(dark ? 0xFF8799AE : 0xFF6A7A8C),
+        primary: Color(dark ? 0xFFABC5FF : 0xFF365AC5),
+        onPrimary: Color(dark ? 0xFF082765 : 0xFFFFFFFF),
+        primaryContainer: Color(dark ? 0xFF2A406F : 0xFFE1EAFF),
+        onPrimaryContainer: Color(dark ? 0xFFE4EDFF : 0xFF193F9B),
+        secondaryContainer: Color(dark ? 0xFF2A406F : 0xFFE1EAFF),
+        onSecondaryContainer: Color(dark ? 0xFFE4EDFF : 0xFF193F9B),
+        surface: Color(dark ? 0xFF192338 : 0xFFFFFFFF),
+        surfaceContainerHigh: Color(dark ? 0xFF202D46 : 0xFFFFFFFF),
+        onSurface: Color(dark ? 0xFFF2F5FF : 0xFF172748),
+        onSurfaceVariant: Color(dark ? 0xFFB7C4DD : 0xFF53627D),
+        outlineVariant: Color(dark ? 0xFF33435F : 0xFFDCE3F1),
+        outline: Color(dark ? 0xFF93A5C5 : 0xFF72829D),
         error: Color(dark ? 0xFFFFB4AB : 0xFFB3261E),
       );
   final base = ThemeData(
     useMaterial3: true,
     colorScheme: palette,
-    scaffoldBackgroundColor: Color(dark ? 0xFF111C27 : 0xFFF3F7F6),
+    scaffoldBackgroundColor: Color(dark ? 0xFF10182A : 0xFFF3F6FD),
+    fontFamily: 'Nunito',
     fontFamilyFallback: const [
       'NotoSansHKFixture',
       'Microsoft JhengHei',
@@ -216,36 +221,56 @@ ThemeData tutorTheme(Brightness brightness) {
     visualDensity: VisualDensity.standard,
   );
   final font = base.textTheme;
-  final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(10));
+  final buttonText = font.labelLarge?.copyWith(
+    fontWeight: FontWeight.w800,
+    fontSize: 15,
+  );
+  final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(12));
   return base.copyWith(
     appBarTheme: base.appBarTheme.copyWith(
       backgroundColor: palette.surface,
       foregroundColor: palette.onSurface,
       scrolledUnderElevation: 0,
-      titleTextStyle: font.titleLarge?.copyWith(color: palette.onSurface),
+      centerTitle: false,
+      titleTextStyle: font.titleLarge?.copyWith(
+        fontSize: 20,
+        color: palette.onSurface,
+        fontWeight: FontWeight.w800,
+      ),
     ),
     textTheme: font.copyWith(
       headlineLarge: font.headlineLarge?.copyWith(
-        fontWeight: FontWeight.w700,
+        fontWeight: FontWeight.w800,
         letterSpacing: -0.7,
       ),
       headlineMedium: font.headlineMedium?.copyWith(
-        fontWeight: FontWeight.w700,
+        fontWeight: FontWeight.w800,
         letterSpacing: -0.4,
       ),
-      titleLarge: font.titleLarge?.copyWith(fontWeight: FontWeight.w700),
-      titleMedium: font.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+      headlineSmall: font.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
+      labelLarge: font.labelLarge?.copyWith(fontWeight: FontWeight.w700),
+      titleLarge: font.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+      titleMedium: font.titleMedium?.copyWith(fontWeight: FontWeight.w700),
       bodyMedium: font.bodyMedium?.copyWith(height: 1.4),
+    ),
+    dividerTheme: DividerThemeData(color: palette.outlineVariant),
+    chipTheme: base.chipTheme.copyWith(
+      side: BorderSide(color: palette.outlineVariant),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      backgroundColor: palette.surface,
+      selectedColor: palette.primaryContainer,
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         minimumSize: const Size(48, 48),
+        textStyle: buttonText,
         shape: shape,
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         minimumSize: const Size(48, 48),
+        textStyle: buttonText,
         shape: shape,
       ),
     ),
@@ -256,6 +281,10 @@ ThemeData tutorTheme(Brightness brightness) {
       filled: true,
       fillColor: palette.surfaceContainerHigh,
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+      enabledBorder: OutlineInputBorder(
+        borderSide: BorderSide(color: palette.outline),
+        borderRadius: BorderRadius.circular(12),
+      ),
       floatingLabelBehavior: FloatingLabelBehavior.always,
       contentPadding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
     ),
@@ -278,15 +307,41 @@ class Panel extends StatelessWidget {
     color: tinted ? context.color.primaryContainer : context.color.surface,
     shape: RoundedRectangleBorder(
       side: BorderSide(color: context.color.outlineVariant),
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(18),
     ),
     clipBehavior: Clip.antiAlias,
     child: Padding(padding: padding, child: child),
   );
 }
 
+class TutorBrand extends StatelessWidget {
+  const TutorBrand({super.key});
+  @override
+  Widget build(BuildContext context) => Row(
+    spacing: 10,
+    children: [
+      Image.asset(
+        'assets/brand/icon.png',
+        width: 36,
+        height: 36,
+        excludeFromSemantics: true,
+      ),
+      Flexible(
+        child: Text(
+          context.copy.title,
+          style: context.type.titleLarge?.copyWith(fontWeight: FontWeight.w900),
+        ),
+      ),
+    ],
+  );
+}
+
 class IconTile extends StatelessWidget {
   const IconTile(this.icon, {super.key, this.accent, this.size = 40});
+  factory IconTile.subject(BuildContext context, String code) {
+    final subject = subjectFor(code);
+    return IconTile(subject.icon, accent: subject.accent(context));
+  }
   final IconData icon;
   final Color? accent;
   final double size;
@@ -303,12 +358,37 @@ class IconTile extends StatelessWidget {
             ink.withValues(alpha: 0.12),
             context.color.surface,
           ),
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(12),
         ),
         child: Icon(icon, color: ink, size: 22),
       ),
     );
   }
+}
+
+class EmptyPanel extends StatelessWidget {
+  const EmptyPanel(this.icon, this.message, {super.key, this.action});
+
+  final IconData icon;
+  final String message;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) => Panel(
+    padding: const EdgeInsets.all(24),
+    child: Column(
+      spacing: 12,
+      children: [
+        IconTile(icon, size: 48),
+        Text(
+          message,
+          style: context.type.titleMedium,
+          textAlign: TextAlign.center,
+        ),
+        ?action,
+      ],
+    ),
+  );
 }
 
 class StatusLabel extends StatelessWidget {

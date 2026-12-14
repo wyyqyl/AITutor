@@ -51,12 +51,16 @@ flutter:
   assets:
     - assets/
     - assets/brand/icon.png
+    - assets/fonts/Nunito-OFL.txt
     - assets/fonts/OFL.txt
     - assets/fonts/FreeHKKai-LICENSE.txt
     - assets/strokes/
   generate: true
   uses-material-design: true
   fonts:
+    - family: Nunito
+      fonts:
+        - asset: assets/fonts/Nunito.ttf
     - family: NotoSansHKFixture
       fonts:
         - asset: assets/fonts/GalleryHK-Regular.ttf

@@ -11,7 +11,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../data/models/task_models.dart';
 import '../view_models/task_view_models.dart';
 import 'task_audio_status.dart';
-import 'task_editor.dart';
 import 'task_assignment_sheet.dart';
 import 'task_library_filters.dart';
 
@@ -170,125 +169,156 @@ class _TaskLibraryState extends ConsumerState<TaskLibrary> {
               ),
             ),
           if (tasks.value?.where(_filter.matches).toList() case final list?)
-            Panel(
-              padding: list.isEmpty
-                  ? const EdgeInsets.all(16)
-                  : const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-              child: list.isEmpty
-                  ? Text(c.exerciseEmpty)
-                  : Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        for (final (index, task) in list.indexed) ...[
-                          if (index > 0) const Divider(height: 1),
-                          ListTile(
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 4,
-                              vertical: 2,
-                            ),
-                            leading: IconTile(taskSubjectIcon(task.subject)),
-                            title: Text(task.title),
-                            subtitle: _activityDetails(
-                              [
-                                subjectLabel(context, task.subject),
-                                if (task.kind == 'dictation') c.dictation,
-                                if (task.dictationDate case final date?)
-                                  MaterialLocalizations.of(context)
-                                      .formatShortDate(DateTime.parse(date)),
-                                if (indexedJobs[task.id] case final job?
-                                    when job.active)
-                                  job.state == 'queued'
-                                      ? c.exerciseQueued
-                                      : c.exerciseGenerating,
-                                if (indexedJobs[task.id] case final job?
-                                    when job.saved < job.requested)
-                                  c.exerciseReadyCount(job.saved, job.requested)
-                                else if (task.kind == 'practice')
-                                  c.exerciseCount(task.questions.length),
-                                if (task.examMinutes case final minutes?)
-                                  c.timedPaperMinutes(minutes),
-                                if (task.audioTotal > task.audioReady)
-                                  taskAudioStatus(context, task),
-                                if (!task.enabled) c.childDisabled,
-                                if (!task.reviewed) c.planDraft,
-                              ].join(' · '),
-                              [
-                                if (indexedJobs[task.id] case final job?)
-                                  ?_jobAction(job, commands),
-                                if (task.readyToAssign)
-                                  IconButton(
-                                    tooltip: c.taskAssign,
-                                    icon: const Icon(
-                                      Icons.assignment_ind_outlined,
-                                    ),
-                                    onPressed: _busy || !task.readyToAssign
-                                        ? null
-                                        : () => showModalBottomSheet<void>(
-                                            context: context,
-                                            isScrollControlled: true,
-                                            builder: (_) => TaskAssignmentSheet(
-                                              session: _session,
-                                              task: task,
-                                            ),
-                                          ),
-                                  ),
-                                if (task.canEdit)
-                                  PopupMenuButton<String>(
-                                    enabled: !_busy,
-                                    icon: _busy && _busyId == task.id
-                                        ? const ActionSpinner(size: 20)
-                                        : null,
-                                    onSelected: (action) {
-                                      switch (action) {
-                                        case 'state':
-                                          _mutate(task.id!, () async {
-                                            await commands.save(
-                                              task.copyWith(
-                                                enabled: !task.enabled,
-                                              ),
-                                            );
-                                          });
-                                        case 'delete':
-                                          _delete(task, commands);
-                                      }
-                                    },
-                                    itemBuilder: (_) => [
-                                      if (task.reviewed)
-                                        PopupMenuItem(
-                                          value: 'state',
-                                          child: Text(
-                                            task.enabled
-                                                ? c.childDisable
-                                                : c.childEnable,
-                                          ),
+            if (list.isEmpty)
+              EmptyPanel(
+                _filter.active ? Icons.search_off : Icons.auto_stories_outlined,
+                _filter.active ? c.libraryNoMatches : c.exerciseEmpty,
+                action: _filter.active
+                    ? OutlinedButton(
+                        onPressed: () =>
+                            setState(() => _filter = const LibraryFilter()),
+                        child: Text(c.libraryClearFilters),
+                      )
+                    : FilledButton.icon(
+                        onPressed: _open,
+                        icon: const Icon(Icons.add),
+                        label: Text(c.exerciseCreate),
+                      ),
+              )
+            else
+              Panel(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 4,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final (index, task) in list.indexed) ...[
+                      if (index > 0) const Divider(height: 1),
+                      ListTile(
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 2,
+                        ),
+                        leading: IconTile.subject(context, task.subject),
+                        title: Text(
+                          task.title,
+                          style: context.type.titleMedium,
+                        ),
+                        subtitle: _activityDetails(
+                          [
+                            subjectLabel(context, task.subject),
+                            if (task.kind == 'dictation') c.dictation,
+                            if (task.dictationDate case final date?)
+                              MaterialLocalizations.of(context)
+                                  .formatShortDate(DateTime.parse(date)),
+                            if (indexedJobs[task.id] case final job?
+                                when job.active)
+                              job.state == 'queued'
+                                  ? c.exerciseQueued
+                                  : c.exerciseGenerating,
+                            if (indexedJobs[task.id] case final job?
+                                when job.saved < job.requested)
+                              c.exerciseReadyCount(job.saved, job.requested)
+                            else if (task.kind == 'practice')
+                              c.exerciseCount(task.questions.length),
+                            if (task.examMinutes case final minutes?)
+                              c.timedPaperMinutes(minutes),
+                            if (task.audioTotal > task.audioReady)
+                              taskAudioStatus(context, task),
+                            if (!task.enabled) c.childDisabled,
+                            if (!task.reviewed) c.planDraft,
+                          ].join(' · '),
+                          [
+                            if (indexedJobs[task.id] case final job?)
+                              ?_jobAction(job, commands),
+                            if (task.readyToAssign)
+                              TextButton.icon(
+                                label: Text(c.taskAssign),
+                                icon: const Icon(Icons.assignment_ind_outlined),
+                                onPressed: _busy
+                                    ? null
+                                    : () => showModalBottomSheet<void>(
+                                        context: context,
+                                        isScrollControlled: true,
+                                        builder: (_) => TaskAssignmentSheet(
+                                          session: _session,
+                                          task: task,
                                         ),
-                                      PopupMenuItem(
-                                        value: 'delete',
-                                        child: Text(c.taskDelete),
                                       ),
-                                    ],
+                              ),
+                            if (task.canEdit)
+                              PopupMenuButton<String>(
+                                enabled: !_busy,
+                                icon: _busy && _busyId == task.id
+                                    ? const ActionSpinner(size: 20)
+                                    : null,
+                                onSelected: (action) {
+                                  switch (action) {
+                                    case 'state':
+                                      _mutate(task.id!, () async {
+                                        await commands.save(
+                                          task.copyWith(enabled: !task.enabled),
+                                        );
+                                      });
+                                    case 'delete':
+                                      _delete(task, commands);
+                                  }
+                                },
+                                itemBuilder: (_) => [
+                                  if (task.reviewed)
+                                    PopupMenuItem(
+                                      value: 'state',
+                                      child: Text(
+                                        task.enabled
+                                            ? c.childDisable
+                                            : c.childEnable,
+                                      ),
+                                    ),
+                                  PopupMenuItem(
+                                    value: 'delete',
+                                    child: Text(c.taskDelete),
                                   ),
-                              ],
-                            ),
-                            onTap: _busy || indexedJobs[task.id]?.active == true
-                                ? null
-                                : () => _open(task),
-                          ),
-                        ],
-                      ],
-                    ),
-            ),
+                                ],
+                              ),
+                          ],
+                        ),
+                        onTap: _busy || indexedJobs[task.id]?.active == true
+                            ? null
+                            : () => _open(task),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
         ],
       ),
     );
   }
 
-  Widget _activityDetails(String details, List<Widget> actions) => Row(
-    children: [
-      Expanded(child: Text(details)),
-      ...actions,
-    ],
-  );
+  Widget _activityDetails(String details, List<Widget> actions) =>
+      LayoutBuilder(
+        builder: (context, constraints) {
+          final text = Text(details);
+          if (constraints.maxWidth <
+              MediaQuery.textScalerOf(context).scale(440)) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                text,
+                if (actions.isNotEmpty) Wrap(children: actions),
+              ],
+            );
+          }
+          return Row(
+            children: [
+              Expanded(child: text),
+              ...actions,
+            ],
+          );
+        },
+      );
 
   Widget? _jobAction(ExerciseDraftJob job, TaskCommands commands) {
     final c = context.copy;

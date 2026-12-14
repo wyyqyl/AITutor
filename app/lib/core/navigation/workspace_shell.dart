@@ -26,6 +26,8 @@ import 'package:ai_tutor/core/ui/workspace_content.dart';
 
 import 'workspace_actions.dart';
 
+import 'package:ai_tutor/features/auth/presentation/views/workspace_controls.dart';
+
 import 'package:ai_tutor/features/settings/presentation/views/parent_child_panel.dart';
 import 'package:ai_tutor/features/tasks/presentation/views/parent_tasks.dart';
 
@@ -192,12 +194,22 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                       ref.read(tutor.notifier),
                     ),
             ),
+          if (screen == WorkspaceScreen.overview &&
+              identity.workspaceIsParent == true)
+            WorkspaceSwitchControl(session: identity, compact: true),
           if (screen == WorkspaceScreen.today)
-            IconButton(
-              tooltip: c.myProgress,
-              icon: const Icon(Icons.insights_outlined),
-              onPressed: () => context.push(WorkspaceScreen.progress.path),
-            ),
+            if (width < MediaQuery.textScalerOf(context).scale(350))
+              IconButton(
+                tooltip: c.myProgress,
+                icon: const Icon(Icons.insights_outlined),
+                onPressed: () => context.push(WorkspaceScreen.progress.path),
+              )
+            else
+              TextButton.icon(
+                icon: const Icon(Icons.insights_outlined),
+                label: Text(c.myProgress),
+                onPressed: () => context.push(WorkspaceScreen.progress.path),
+              ),
           if (screen == WorkspaceScreen.dictation ||
               screen == WorkspaceScreen.exercise ||
               screen == WorkspaceScreen.tasks ||
@@ -212,7 +224,8 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
           if (screen == WorkspaceScreen.tasks)
             Padding(
               padding: const EdgeInsetsDirectional.only(end: 12),
-              child: phone || width < desktopWidth
+              child:
+                  width < MediaQuery.textScalerOf(context).scale(compactWidth)
                   ? IconButton(
                       tooltip: c.exerciseCreate,
                       onPressed: () =>
@@ -335,7 +348,7 @@ class WorkspacePage extends StatelessWidget {
     }
     final phone = MediaQuery.sizeOf(context).width < compactWidth;
     final inset = phone ? 16.0 : 32.0;
-    final top = screen == WorkspaceScreen.today ? 8.0 : 24.0;
+    final top = phone ? 12.0 : 24.0;
     return SingleChildScrollView(
       key: PageStorageKey(screen.path),
       padding: EdgeInsets.fromLTRB(inset, top, inset, 40),
@@ -539,6 +552,11 @@ class _Navigation extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      if (expanded)
+                        const Padding(
+                          padding: EdgeInsets.only(left: 8, bottom: 28),
+                          child: TutorBrand(),
+                        ),
                       for (final item in items)
                         Padding(
                           padding: const EdgeInsets.only(bottom: 4),
@@ -578,7 +596,11 @@ class _NavItem extends StatelessWidget {
       textAlign: horizontal ? TextAlign.start : TextAlign.center,
       maxLines: horizontal ? null : 2,
       overflow: horizontal ? null : TextOverflow.ellipsis,
-      style: context.type.labelLarge?.copyWith(color: ink),
+      style: (horizontal ? context.type.titleMedium : context.type.labelLarge)
+          ?.copyWith(
+            color: ink,
+            fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+          ),
     );
     return Semantics(
       button: true,

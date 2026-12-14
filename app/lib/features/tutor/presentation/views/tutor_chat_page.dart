@@ -322,7 +322,9 @@ class _TutorWelcome extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Center(child: IconTile(Icons.school_outlined, size: 54)),
+          const Center(
+            child: CircleAvatar(radius: 40, backgroundImage: readingArt),
+          ),
           const SizedBox(height: 14),
           Text(
             c.tutorChatWelcome,

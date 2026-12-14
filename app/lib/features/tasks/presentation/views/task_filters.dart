@@ -12,6 +12,24 @@ String familyToday() => DateTime.now()
 String dateValue(DateTime value) =>
     '${value.year}-${value.month.toString().padLeft(2, '0')}-${value.day.toString().padLeft(2, '0')}';
 
+String assignmentDetails(BuildContext context, AssignedTask task) {
+  final c = context.copy;
+  return [
+    subjectLabel(context, task.subject),
+    if (task.examMinutes case final minutes?)
+      c.timedPaperMinutes(minutes)
+    else
+      task.kind == 'dictation' ? c.dictation : c.practice,
+    if (task.dueOn case final date?)
+      date == familyToday()
+          ? c.taskDueToday
+          : c.taskDueOn(
+              MaterialLocalizations.of(context)
+                  .formatShortDate(DateTime.parse(date)),
+            ),
+  ].join(' · ');
+}
+
 enum TaskPeriod { all, today, pending }
 
 List<AssignedTask> filterTasks(List<AssignedTask> tasks, TaskPeriod period) {

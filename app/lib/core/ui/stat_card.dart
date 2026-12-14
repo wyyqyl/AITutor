@@ -23,11 +23,10 @@ class StatCard extends StatelessWidget {
     width: 164,
     child: Card(
       margin: EdgeInsets.zero,
-      color: selected
-          ? context.color.primaryContainer
-          : context.color.surfaceContainerHigh,
+      elevation: 0,
+      color: selected ? context.color.primary : context.color.surface,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(16),
         side: BorderSide(
           color: selected
               ? context.color.primary
@@ -35,12 +34,12 @@ class StatCard extends StatelessWidget {
         ),
       ),
       child: InkWell(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(16),
         onTap: onTap,
         child: Semantics(
           selected: selected,
           child: Padding(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.all(10),
             child: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: 60),
               child: Column(
@@ -53,18 +52,32 @@ class StatCard extends StatelessWidget {
                         child: FittedBox(
                           fit: BoxFit.scaleDown,
                           alignment: AlignmentDirectional.centerStart,
-                          child: Text(value, style: context.type.titleLarge),
+                          child: Text(
+                            value,
+                            style: context.type.headlineSmall?.copyWith(
+                              color: selected
+                                  ? context.color.onPrimary
+                                  : context.color.onSurface,
+                            ),
+                          ),
                         ),
                       ),
-                      Icon(icon, size: 16, color: context.color.primary),
+                      Icon(
+                        icon,
+                        size: 19,
+                        color: selected
+                            ? context.color.onPrimary
+                            : context.color.primary,
+                      ),
                     ],
                   ),
                   Text(
                     label,
                     style: context.type.bodySmall?.copyWith(
+                      fontWeight: FontWeight.w700,
                       color: selected
-                          ? context.color.onPrimaryContainer
-                          : context.color.onSurface,
+                          ? context.color.onPrimary
+                          : context.color.onSurfaceVariant,
                     ),
                   ),
                 ],
@@ -81,32 +94,30 @@ class StatCards extends StatelessWidget {
   const StatCards({super.key, required this.children});
   final List<StatCard> children;
   @override
-  Widget build(BuildContext context) => Align(
-    alignment: AlignmentDirectional.centerStart,
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 560),
-      child: LayoutBuilder(
-        builder: (context, size) {
-          final capacity = math.min(
-            children.length,
-            math.max(
-              1,
-              (size.maxWidth / (90 * MediaQuery.textScalerOf(context).scale(1)))
-                  .floor(),
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, size) {
+      final capacity =
+          (size.maxWidth / MediaQuery.textScalerOf(context).scale(96)).floor();
+      final columns = math.max(
+        1,
+        capacity >= children.length
+            ? children.length
+            : math.min(capacity, (children.length / 2).ceil()),
+      );
+      return Column(
+        spacing: 8,
+        children: [
+          for (var start = 0; start < children.length; start += columns)
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 8,
+              children: [
+                for (final card in children.skip(start).take(columns))
+                  Expanded(child: card),
+              ],
             ),
-          );
-          final columns = children.length == 4 && capacity == 3 ? 2 : capacity;
-          final width = (size.maxWidth - (columns - 1) * 8) / columns;
-          return Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final child in children)
-                SizedBox(width: width, child: child),
-            ],
-          );
-        },
-      ),
-    ),
+        ],
+      );
+    },
   );
 }

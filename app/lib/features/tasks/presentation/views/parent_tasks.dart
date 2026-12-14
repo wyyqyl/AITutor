@@ -10,7 +10,6 @@ import '../../data/models/task_models.dart';
 import '../view_models/task_view_models.dart';
 import 'task_assignment_sheet.dart';
 import 'task_filters.dart';
-import 'task_editor.dart';
 
 class ParentTasks extends ConsumerStatefulWidget {
   const ParentTasks({
@@ -94,12 +93,39 @@ class _ParentTasksState extends ConsumerState<ParentTasks> {
                   widget.pendingOnly ? TaskPeriod.pending : _period,
                 );
                 if (tasks.isEmpty) {
-                  return Text(context.copy.tasksNoneInView);
+                  return EmptyPanel(
+                    Icons.assignment_turned_in_outlined,
+                    context.copy.tasksNoneInView,
+                    action: FilledButton.tonalIcon(
+                      onPressed: () => context.go(WorkspaceScreen.tasks.path),
+                      icon: const Icon(Icons.folder_open_outlined),
+                      label: Text(context.copy.libraryOpen),
+                    ),
+                  );
                 }
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: 6,
+                  spacing: 10,
                   children: [
+                    if (widget.pendingOnly)
+                      Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            context.copy.tasksToDo,
+                            style: context.type.titleMedium,
+                          ),
+                          TextButton.icon(
+                            onPressed: () => context.go(
+                              WorkspaceScreen.libraryAssignments.path,
+                            ),
+                            icon: const Icon(Icons.arrow_forward),
+                            iconAlignment: IconAlignment.end,
+                            label: Text(context.copy.tasksSeeAll),
+                          ),
+                        ],
+                      ),
                     for (final task in tasks)
                       Panel(
                         padding: const EdgeInsetsDirectional.only(
@@ -119,6 +145,43 @@ class _ParentTasksState extends ConsumerState<ParentTasks> {
   Widget _row(BuildContext context, AssignedTask task) {
     final c = context.copy;
     final done = task.completedAt != null;
+    final details = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 4,
+      children: [
+        Text(task.title, style: context.type.titleMedium),
+        Text(
+          assignmentDetails(context, task),
+          style: context.type.bodyMedium?.copyWith(
+            color: context.color.onSurfaceVariant,
+          ),
+        ),
+      ],
+    );
+    final actions = Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        TextButton.icon(
+          label: Text(c.taskEditAssignment),
+          icon: const Icon(Icons.edit_outlined),
+          onPressed: _busy
+              ? null
+              : () => showModalBottomSheet<void>(
+                  context: context,
+                  isScrollControlled: true,
+                  builder: (_) => TaskAssignmentSheet(
+                    session: widget.session,
+                    assignment: task,
+                  ),
+                ),
+        ),
+        IconButton(
+          tooltip: c.taskUnassign,
+          icon: const Icon(Icons.link_off_outlined),
+          onPressed: _busy ? null : () => _remove(task),
+        ),
+      ],
+    );
     return InkWell(
       onTap: () => context.push(
         Uri(
@@ -126,25 +189,21 @@ class _ParentTasksState extends ConsumerState<ParentTasks> {
           queryParameters: {'id': task.taskId},
         ).toString(),
       ),
-      child: Row(
-        spacing: 12,
-        children: [
-          IconTile(taskSubjectIcon(task.subject)),
-          Expanded(
-            child: Column(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: LayoutBuilder(
+          builder: (context, bounds) {
+            final inline =
+                bounds.maxWidth >= MediaQuery.textScalerOf(context).scale(560);
+            return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Padding(
-                  padding: const EdgeInsets.only(top: 10, right: 12),
-                  child: Row(
-                    spacing: 8,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          task.title,
-                          style: context.type.titleMedium,
-                        ),
-                      ),
+                Row(
+                  spacing: 12,
+                  children: [
+                    IconTile.subject(context, task.subject),
+                    Expanded(child: details),
+                    if (!widget.pendingOnly)
                       Tooltip(
                         message: done ? c.done : c.tasksPending,
                         child: Icon(
@@ -157,49 +216,18 @@ class _ParentTasksState extends ConsumerState<ParentTasks> {
                           size: 20,
                         ),
                       ),
-                    ],
-                  ),
-                ),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        [
-                          task.examMinutes == null
-                              ? taskType(context, task.kind)
-                              : c.timedPaper,
-                          if (task.dueOn case final due?)
-                            MaterialLocalizations.of(context)
-                                .formatShortMonthDay(DateTime.parse(due)),
-                        ].join(' · '),
-                        style: context.type.bodySmall,
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: c.taskEditAssignment,
-                      icon: const Icon(Icons.edit_outlined),
-                      onPressed: _busy
-                          ? null
-                          : () => showModalBottomSheet<void>(
-                              context: context,
-                              isScrollControlled: true,
-                              builder: (_) => TaskAssignmentSheet(
-                                session: widget.session,
-                                assignment: task,
-                              ),
-                            ),
-                    ),
-                    IconButton(
-                      tooltip: c.taskUnassign,
-                      icon: const Icon(Icons.link_off_outlined),
-                      onPressed: _busy ? null : () => _remove(task),
-                    ),
+                    if (inline) actions,
                   ],
                 ),
+                if (!inline)
+                  Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: actions,
+                  ),
               ],
-            ),
-          ),
-        ],
+            );
+          },
+        ),
       ),
     );
   }

@@ -292,7 +292,8 @@ class ProgressOverview extends HookConsumerWidget {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         spacing: 12,
                         children: [
-                          if (report.dueBySubject.isEmpty) Text(c.reviewEmpty),
+                          if (report.dueBySubject.isEmpty)
+                            EmptyPanel(Icons.task_alt, c.reviewEmpty),
                           for (final row in report.dueBySubject.entries)
                             _DetailCard(
                               title: subjectLabel(context, row.key),
@@ -315,6 +316,16 @@ class ProgressOverview extends HookConsumerWidget {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         spacing: metric == _Metric.accuracy ? 12 : 6,
                         children: [
+                          if (metric == _Metric.answers &&
+                              report.subjects.isEmpty)
+                            EmptyPanel(Icons.edit_note, c.progressNoAnswers),
+                          if (metric == _Metric.accuracy &&
+                              report.independent == 0 &&
+                              (!parent || report.skills.isEmpty))
+                            EmptyPanel(
+                              Icons.task_alt,
+                              c.progressIndependentEmpty,
+                            ),
                           for (final row in report.subjects)
                             if (metric == _Metric.answers ||
                                 row.independent > 0)

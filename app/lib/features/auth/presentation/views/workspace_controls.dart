@@ -96,6 +96,14 @@ class _WorkspaceSwitchControlState
         : copy.workspaceToParent;
     const icon = Icons.swap_horiz;
     if (widget.compact) {
+      if (MediaQuery.sizeOf(context).width >=
+          MediaQuery.textScalerOf(context).scale(350)) {
+        return TextButton.icon(
+          label: Text(label),
+          icon: const Icon(icon),
+          onPressed: _opening ? null : _switch,
+        );
+      }
       return IconButton(
         tooltip: label,
         icon: const Icon(icon),

@@ -39,6 +39,7 @@ import 'package:ai_tutor/features/tasks/data/repositories/task_repository.dart';
 import 'package:ai_tutor/features/tasks/presentation/view_models/task_view_models.dart';
 import 'package:ai_tutor/features/tasks/presentation/views/dictation_paper_page.dart';
 import 'package:ai_tutor/features/tasks/presentation/views/task_editor.dart';
+import 'package:ai_tutor/features/tasks/presentation/views/task_filters.dart';
 import 'package:ai_tutor/l10n/generated/app_localizations.dart';
 import 'package:ai_tutor/features/tutor/data/models/tutor_contract.dart';
 import 'package:ai_tutor/core/navigation/workspace_shell.dart';
@@ -68,6 +69,25 @@ class _Repository
   String? chosenChild;
   String? approvedRequest;
   final profiles = <Child>[];
+  String? registeredEmail;
+
+  @override
+  Future<void> registerParent(String email, String password) async {
+    registeredEmail = email;
+  }
+
+  @override
+  Future<Child> createChild(String alias, int grade, String avatar) async {
+    final child = Child(
+      id: 'created',
+      alias: alias,
+      grade: grade,
+      avatar: avatar,
+    );
+    profiles.add(child);
+    return child;
+  }
+
   final childDevices = <PairedDevice>[];
   String? revokedDevice;
   final registrations = <ParentAccessDto>[];
@@ -1011,10 +1031,12 @@ void main() {
         router.routeInformationProvider.value.uri.path,
         WorkspaceScreen.overview.path,
       );
+      expect(find.text('Add child'), findsNothing);
+      expect(find.textContaining('Ask the family owner'), findsOneWidget);
       router.go(identitySettingsPath);
       await tester.pumpAndSettle();
       expect(find.text('Parents & access'), findsNothing);
-      expect(find.byTooltip('Add child'), findsNothing);
+      expect(find.widgetWithText(TextButton, 'Add child'), findsNothing);
     },
   );
 
@@ -1138,7 +1160,7 @@ void main() {
     final activity = find.widgetWithText(ListTile, 'Reviewed addition');
     final assign = find.descendant(
       of: activity,
-      matching: find.byTooltip('Assign'),
+      matching: find.widgetWithText(TextButton, 'Assign'),
     );
     final title = find.text('Reviewed addition');
     for (final width in [320.0, 768.0, 1440.0]) {
@@ -1202,7 +1224,7 @@ void main() {
     );
     await tap(find.text('Cancel'));
     expect(tasks.assignment!.childId, 'child');
-    await tap(find.byTooltip('Edit assignment'));
+    await tap(find.widgetWithText(TextButton, 'Edit assignment'));
     await tap(find.widgetWithText(FilterChip, 'Sample Sibling'));
     await tap(find.widgetWithText(FilledButton, 'Save'));
     expect(tasks.assignment!.childId, 'sibling');
@@ -1212,17 +1234,19 @@ void main() {
     expect(find.text('Reviewed addition'), findsOneWidget);
     await tap(find.text('Pending'));
     expect(find.text('Reviewed addition'), findsOneWidget);
-    await tap(find.byTooltip('Edit assignment'));
+    await tap(find.widgetWithText(TextButton, 'Edit assignment'));
     await tap(find.widgetWithText(FilterChip, 'Sample Child'));
     await tap(find.widgetWithText(FilledButton, 'Save'));
     expect(tasks.assignment!.childId, 'child');
 
-    tasks.assignment = tasks.assignment!.copyWith(examMinutes: 20);
+    tasks.assignment = tasks.assignment!.copyWith(examMinutes: 20, dueOn: null);
     session.signedIn((isParent: false, childId: 'child'));
     router.go(WorkspaceScreen.today.path);
     await tester.pumpAndSettle();
     final pending = find.widgetWithText(ChoiceChip, 'Pending');
     final today = find.widgetWithText(ChoiceChip, 'Today');
+    expect(tester.widget<ChoiceChip>(pending).selected, isTrue);
+    await tap(today);
     expect(tester.widget<ChoiceChip>(today).selected, isTrue);
     expect(
       find.ancestor(of: pending, matching: find.byType(Panel)),
@@ -2845,6 +2869,146 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets(
+    'registration starts separately and clears the password on return',
+    (tester) async {
+      final session = _Session();
+      await _pumpApp(tester, session, width: 1440);
+      await tester.tap(find.text('Create an account'));
+      await tester.pumpAndSettle();
+      expect(session.repository.registeredEmail, isNull);
+      expect(find.text('Welcome back'), findsNothing);
+      await tester.enterText(
+        find.byType(TextField).first,
+        'parent@example.test',
+      );
+      await tester.enterText(find.byType(TextField).last, 'example-password');
+      await tester.tap(find.widgetWithText(FilledButton, 'Create an account'));
+      await tester.pumpAndSettle();
+      expect(session.repository.registeredEmail, 'parent@example.test');
+      expect(find.text('Welcome back'), findsOneWidget);
+      expect(
+        tester.widget<TextField>(find.byType(TextField).last).controller!.text,
+        isEmpty,
+      );
+      await tester.tap(find.text('Child'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Parent'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(find.byType(TextField).first).controller!.text,
+        isEmpty,
+      );
+      expect(session.actor, isNull);
+    },
+  );
+
+  testWidgets('an owner can add the first child directly from Progress', (
+    tester,
+  ) async {
+    final session = _Session()..signedIn((isParent: true, childId: null));
+    final container = await _pumpApp(tester, session);
+    container.read(appRouterProvider).go(WorkspaceScreen.overview.path);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Add child'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField), 'Jamie');
+    await tester.tap(find.text('Save profile'));
+    await tester.pumpAndSettle();
+    expect(find.text('Jamie'), findsOneWidget);
+    await tester.tap(find.text('Switch to child'));
+    await tester.pumpAndSettle();
+    expect(find.text('Choose a child'), findsOneWidget);
+    expect(session.actor?.isParent, isTrue);
+  });
+
+  testWidgets('Library lets parents clear an empty search in one tap', (
+    tester,
+  ) async {
+    final session = _Session()..signedIn((isParent: true, childId: null));
+    final tasks = _Tasks()
+      ..current = const HouseholdTask(
+        id: 'book',
+        title: 'Book club',
+        subject: 'english',
+        kind: 'dictation',
+      );
+    final container = await _pumpApp(tester, session, tasks: tasks);
+    container.read(appRouterProvider).go(WorkspaceScreen.tasks.path);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Filters'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, 'No match');
+    await tester.tap(find.text('Apply filters'));
+    await tester.pumpAndSettle();
+    expect(find.text('Book club'), findsNothing);
+    await tester.tap(find.text('Clear filters'));
+    await tester.pumpAndSettle();
+    expect(find.text('Book club'), findsOneWidget);
+  });
+
+  testWidgets(
+    'Today highlights unfinished work and keeps the filter across reviews',
+    (tester) async {
+      final session = _Session()..signedIn((isParent: false, childId: 'child'));
+      session.repository.reviewCount = 1;
+      final today = AssignedTask(
+        id: 'a',
+        taskId: 'exercise',
+        taskVersion: 1,
+        childId: 'child',
+        kind: 'practice',
+        practiceId: 'private-set',
+        subject: 'science',
+        title: 'The planets in our solar system',
+        dueOn: familyToday(),
+      );
+      final tasks = _Tasks()
+        ..assignmentResponse = Future.value([
+          today.copyWith(
+            id: 'b',
+            title: 'Stars',
+            completedAt: DateTime.utc(2026),
+          ),
+          today,
+          today.copyWith(id: 'c', title: 'Moons', dueOn: null),
+        ]);
+      final scope = await _pumpApp(tester, session, width: 320, tasks: tasks);
+      expect(find.text('1 of 2 completed'), findsOneWidget);
+      expect(find.text('Moons'), findsNothing);
+      expect(find.widgetWithText(ListTile, 'Open task'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text(today.title)).dy,
+        lessThan(tester.getTopLeft(find.text('Stars')).dy),
+      );
+      await tester.tap(find.widgetWithText(ChoiceChip, 'All'));
+      await tester.pumpAndSettle();
+      expect(find.text('Moons'), findsOneWidget);
+      await tester.tap(find.text('Reviews · 1'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Tasks'));
+      await tester.pumpAndSettle();
+      expect(find.text('Moons'), findsOneWidget);
+      for (final width in [320.0, 390.0, 600.0, 768.0, 1440.0]) {
+        tester.view.physicalSize = Size(width, 944);
+        tester.platformDispatcher.textScaleFactorTestValue = width == 320
+            ? 2
+            : 1;
+        scope
+            .read(displayPreferencesProvider.notifier)
+            .setChinese(width == 768);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      }
+      tasks.assignmentResponse = Future.value([]);
+      scope.invalidate(childTasksProvider(session, 'child'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Open reviews'));
+      await tester.pumpAndSettle();
+      expect(find.text('No reviews are due.'), findsOneWidget);
+    },
+  );
+
   testWidgets('sign-in role tabs and display settings need no session', (
     tester,
   ) async {
@@ -3066,11 +3230,17 @@ void main() {
 
     expect(
       tester
-          .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Today'))
+          .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Pending'))
           .selected,
       isTrue,
     );
+    expect(find.text('Weather words'), findsOneWidget);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Today'));
+    await tester.pumpAndSettle();
     expect(find.text('Weather words'), findsNothing);
+    await tester.tap(find.text('See pending tasks'));
+    await tester.pumpAndSettle();
+    expect(find.text('Weather words'), findsOneWidget);
     await tester.tap(find.widgetWithText(ChoiceChip, 'All'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Weather words'));
@@ -3150,7 +3320,7 @@ void main() {
     final container = await _pumpApp(tester, session);
     container.read(appRouterProvider).go(identitySettingsPath);
     await tester.pumpAndSettle();
-    expect(find.byTooltip('Add child'), findsOneWidget);
+    expect(find.widgetWithText(TextButton, 'Add child'), findsOneWidget);
     expect(find.text('Sample Child'), findsOneWidget);
     final child = find.widgetWithText(ListTile, 'Sample Child');
     final grade = find.descendant(of: child, matching: find.text('Grade 5'));

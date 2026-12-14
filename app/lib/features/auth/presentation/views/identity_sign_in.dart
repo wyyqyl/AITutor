@@ -41,6 +41,7 @@ class IdentitySignIn extends HookConsumerWidget {
       password: useTextEditingController(),
       code: useTextEditingController(),
       showPassword: useState(false),
+      registering: useState(false),
       invitation: invitation,
     );
   }
@@ -55,6 +56,7 @@ class _EntryForm extends StatelessWidget {
     required this._password,
     required this._code,
     required this.showPassword,
+    required this.registering,
     this.invitation,
   });
 
@@ -62,14 +64,20 @@ class _EntryForm extends StatelessWidget {
   final SignInState state;
   final SignInViewModel model;
   final TextEditingController _email, _password, _code;
-  final ValueNotifier<bool> showPassword;
+  final ValueNotifier<bool> showPassword, registering;
   final String? invitation;
 
   bool get _enabled => session.connected && state.idle;
 
   void _selectEntryRole(EntryRole role) {
     if (state.role == role) return;
+    _email.clear();
+    _changeForm(role);
+  }
+
+  void _changeForm(EntryRole role, {bool create = false}) {
     _endEditing();
+    registering.value = create;
     showPassword.value = false;
     _password.clear();
     _code.clear();
@@ -97,51 +105,104 @@ class _EntryForm extends StatelessWidget {
   }
 
   Future<void> _createAccount(BuildContext context) async {
+    _endEditing();
+    showPassword.value = false;
     if (await model.createAccount(_email.text.trim(), _password.text) &&
         context.mounted) {
       _password.clear();
+      registering.value = false;
     }
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      automaticallyImplyLeading: false,
-      title: Text(
-        state.role == EntryRole.parent
-            ? context.copy.identityParentSignIn
-            : context.copy.identityPairDevice,
+  Widget build(BuildContext context) {
+    final wide = MediaQuery.sizeOf(context).width >= 900;
+    final form = Padding(
+      padding: EdgeInsets.all(wide ? 40 : 18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        spacing: 14,
+        children: [
+          if (state.busy && !session.connected)
+            const LoadingSkeleton.form()
+          else if (invitation != null && session.actor != null)
+            ..._signedInInvitation(context)
+          else
+            ..._entry(context),
+          if (!session.connected && !state.busy)
+            OutlinedButton(
+              onPressed: model.connect,
+              child: Text(context.copy.retry),
+            ),
+        ],
       ),
-      actions: const [IdentityDisplayActions(), SizedBox(width: 8)],
-    ),
-    body: SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
+    );
+    const illustration = Image(
+      image: readingArt,
+      fit: BoxFit.cover,
+      alignment: Alignment(0, .12),
+      excludeFromSemantics: true,
+    );
+    return Scaffold(
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        backgroundColor: Colors.transparent,
+        title: const TutorBrand(),
+        actions: const [IdentityDisplayActions(), SizedBox(width: 8)],
+      ),
+      body: SafeArea(
         child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 432),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 12,
-              children: [
-                if (state.busy && !session.connected)
-                  const LoadingSkeleton.form()
-                else if (invitation != null && session.actor != null)
-                  ..._signedInInvitation(context)
-                else
-                  ..._entry(context),
-                if (!session.connected && !state.busy)
-                  OutlinedButton(
-                    onPressed: model.connect,
-                    child: Text(context.copy.retry),
-                  ),
-              ],
+          child: SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(14, 10, 14, wide ? 56 : 24),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: wide ? 1040 : 464),
+              child: Material(
+                color: context.color.surface,
+                shape: RoundedRectangleBorder(
+                  side: BorderSide(color: context.color.outlineVariant),
+                  borderRadius: BorderRadius.circular(24),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: wide
+                    ? Stack(
+                        children: [
+                          const Positioned.fill(
+                            right: 460,
+                            child: illustration,
+                          ),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: SizedBox(
+                              width: 460,
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  minHeight: 580,
+                                ),
+                                child: Center(child: form),
+                              ),
+                            ),
+                          ),
+                        ],
+                      )
+                    : Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const AspectRatio(
+                            aspectRatio: 2.45,
+                            child: illustration,
+                          ),
+                          form,
+                        ],
+                      ),
+              ),
             ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 
   List<Widget> _signedInInvitation(BuildContext context) => [
     Text(context.copy.familyInviteHeading, style: context.type.headlineSmall),
@@ -167,6 +228,7 @@ class _EntryForm extends StatelessWidget {
   List<Widget> _entry(BuildContext context) {
     final copy = context.copy;
     final parent = state.role == EntryRole.parent;
+    final create = parent && registering.value;
     final showRoleIcons = MediaQuery.textScalerOf(context).scale(14) < 24;
     return [
       if (invitation == null)
@@ -174,7 +236,23 @@ class _EntryForm extends StatelessWidget {
           expandedInsets: EdgeInsets.zero,
           showSelectedIcon: false,
           style: ButtonStyle(
-            minimumSize: const WidgetStatePropertyAll(Size(48, 36)),
+            minimumSize: const WidgetStatePropertyAll(Size(48, 48)),
+            shape: WidgetStatePropertyAll(
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            ),
+            side: WidgetStatePropertyAll(
+              BorderSide(color: context.color.outlineVariant),
+            ),
+            backgroundColor: WidgetStateProperty.resolveWith(
+              (states) => states.contains(WidgetState.selected)
+                  ? context.color.primary
+                  : context.color.surface,
+            ),
+            foregroundColor: WidgetStateProperty.resolveWith(
+              (states) => states.contains(WidgetState.selected)
+                  ? context.color.onPrimary
+                  : context.color.onSurfaceVariant,
+            ),
             visualDensity: VisualDensity.standard,
             tapTargetSize: MaterialTapTargetSize.padded,
           ),
@@ -198,12 +276,14 @@ class _EntryForm extends StatelessWidget {
       Semantics(
         header: true,
         child: Text(
-          invitation != null
+          create
+              ? copy.identityCreateAccount
+              : invitation != null
               ? copy.familyInviteHeading
               : parent
               ? copy.identityParentHeading
               : copy.identityChildHeading,
-          style: context.type.headlineMedium?.copyWith(fontSize: 27),
+          style: context.type.headlineMedium,
         ),
       ),
       if (invitation != null) Text(copy.familyInviteMatchAccount),
@@ -217,28 +297,30 @@ class _EntryForm extends StatelessWidget {
           }),
         ),
       if (parent) ...[
-        _googleButton(context),
-        LayoutBuilder(
-          builder: (context, constraints) => Row(
-            children: [
-              const Expanded(child: Divider()),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxWidth: constraints.maxWidth * 0.65,
-                  ),
-                  child: Text(
-                    copy.identityOrEmail,
-                    style: context.type.bodySmall,
-                    textAlign: TextAlign.center,
+        if (!create) ...[
+          _googleButton(context),
+          LayoutBuilder(
+            builder: (context, constraints) => Row(
+              children: [
+                const Expanded(child: Divider()),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: constraints.maxWidth * 0.65,
+                    ),
+                    child: Text(
+                      copy.identityOrEmail,
+                      style: context.type.bodySmall,
+                      textAlign: TextAlign.center,
+                    ),
                   ),
                 ),
-              ),
-              const Expanded(child: Divider()),
-            ],
+                const Expanded(child: Divider()),
+              ],
+            ),
           ),
-        ),
+        ],
         _field(
           copy.identityEmail,
           _email,
@@ -250,7 +332,7 @@ class _EntryForm extends StatelessWidget {
           _password,
           secret: true,
           obscured: !showPassword.value,
-          onSubmit: _signIn,
+          onSubmit: create ? () => _createAccount(context) : _signIn,
           suffix: IconButton(
             tooltip: showPassword.value
                 ? copy.identityHidePassword
@@ -276,25 +358,37 @@ class _EntryForm extends StatelessWidget {
       FilledButton(
         onPressed: !_enabled
             ? null
+            : create
+            ? () => _createAccount(context)
             : parent
             ? _signIn
             : _pair,
         child: ActionLabel(
-          parent ? copy.identityParentSignIn : copy.identityPairDevice,
-          busy: state.action == EntryAction.signIn,
+          create
+              ? copy.identityCreateAccount
+              : parent
+              ? copy.identityParentSignIn
+              : copy.identityPairDevice,
+          busy:
+              state.action == EntryAction.signIn ||
+              state.action == EntryAction.register,
         ),
       ),
-      if (parent)
+      if (create)
+        TextButton(
+          onPressed: _enabled ? () => _changeForm(EntryRole.parent) : null,
+          child: Text(copy.identityParentSignIn),
+        )
+      else if (parent)
         Wrap(
           alignment: WrapAlignment.spaceBetween,
           spacing: 8,
           children: [
             TextButton(
-              onPressed: !_enabled ? null : () => _createAccount(context),
-              child: ActionLabel(
-                copy.identityCreateAccount,
-                busy: state.action == EntryAction.register,
-              ),
+              onPressed: _enabled
+                  ? () => _changeForm(EntryRole.parent, create: true)
+                  : null,
+              child: Text(copy.identityCreateAccount),
             ),
             TextButton(
               onPressed: !_enabled

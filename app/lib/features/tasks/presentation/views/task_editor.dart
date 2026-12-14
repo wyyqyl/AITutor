@@ -26,17 +26,6 @@ import 'word_list_input.dart';
 import 'task_audio_status.dart';
 import 'task_filters.dart';
 
-IconData taskSubjectIcon(String subject) => switch (subject) {
-  'chinese' => Icons.translate,
-  'english' => Icons.abc,
-  'math' => Icons.calculate_outlined,
-  'science' => Icons.science_outlined,
-  _ => Icons.public_outlined,
-};
-
-String taskType(BuildContext context, String kind) =>
-    kind == 'dictation' ? context.copy.dictation : context.copy.practice;
-
 IconData taskIcon(String kind) =>
     kind == 'dictation' ? Icons.hearing_outlined : Icons.edit_note_outlined;
 
