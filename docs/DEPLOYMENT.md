@@ -71,15 +71,20 @@ To start an independent installation on the same machine, choose a different Com
 
 ## Self-host with HTTPS
 
-### Deploy to the existing VPS from Windows
+### Deploy to the existing VPS from Windows or macOS
 
-From the repository root, run the deployment script with Git, Flutter and key-based SSH access to `ubuntu@v1.stephen.bid` available. It deploys the current commit. Commit changes under `app/` and `backend/` first and make sure the local public Firebase configuration matches the server's Firebase project.
+Run [the Python deployment script](../scripts/deploy_vps.py) from the repository root. It uses Python 3’s standard library. Install Git, Flutter with Dart, OpenSSH (`ssh` and `scp`) and curl on the build machine. Set up key-based SSH access to `ubuntu@v1.stephen.bid` and verify the host key before the first deployment. The script deploys the current commit. Commit changes under `app/` and `backend/` first and make sure the local public Firebase configuration matches the server's Firebase project.
 
-```powershell
-.\scripts\deploy_vps.ps1
-```
+| Action | Windows | macOS |
+| --- | --- | --- |
+| Prepare and check on the VPS | `py -3 scripts/deploy_vps.py --prepare-only` | `python3 scripts/deploy_vps.py --prepare-only` |
+| Deploy to production | `py -3 scripts/deploy_vps.py` | `python3 scripts/deploy_vps.py` |
 
-The script builds Flutter locally and the backend on the VPS. It uses the server's existing configuration and Firebase credentials, tests pending migrations on an isolated database copy, saves a pre-deployment backup on the VPS, and verifies the public site and web bundle. The script prints the backup path. An update briefly stops the AI Tutor API and worker. Run `.\scripts\deploy_vps.ps1 -PrepareOnly` to build and check the release while the running services stay up.
+If your Python 3 executable is named `python`, use it in place of `py -3` or `python3`. The existing PowerShell commands `.\scripts\deploy_vps.ps1` and `.\scripts\deploy_vps.ps1 -PrepareOnly` also launch the Python script.
+
+Both modes build Flutter locally, upload the release, build the backend on the VPS and test pending migrations on an isolated database copy. The server uses its existing configuration and Firebase credentials. With `--prepare-only`, the live services stay up. A full deployment briefly stops the API and worker, saves a backup on the VPS, prints the backup path, and verifies the public site and web bundle.
+
+For an offline check of the deployment client, run `python3 -m unittest scripts.test_deploy_vps` on macOS or `py -3 -m unittest scripts.test_deploy_vps` on Windows. These tests use a temporary Git repository and simulate the build, upload and public checks.
 
 If startup fails at the original database revision, the script restarts the previous release. If a migration has already changed the revision, the script retains the database backup for a separate recovery decision.
 
@@ -188,6 +193,8 @@ uv run --locked --env-file .env python -m app.tutor.evaluate --case addition --s
 After configuring an AI provider, open **Library → Create exercises** and enter a teaching brief. The worker generates the draft in the background. Review and save the questions, then choose **Assign** from the saved activity.
 
 Set `AZURE_TTS_REGION` and `AZURE_TTS_KEY` in `backend/.env`, then restart Compose. Save a word list from **Library → Create exercises → Dictation**. The worker submits saved vocabulary to the matching regional Azure Speech endpoint and caches the clips by task version. Child voice tutoring uses device speech where available and offers typed input. [Azure Speech TTS](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/rest-text-to-speech)
+
+Word review on Android, iOS and web uses Azure Speech and requires the API update and database revision 9. The API uses the same Azure Speech settings. A review request sends the sentence index, word boundaries and voice to the server. The server checks the child’s assignment and exam status, reuses matching audio or sends only the selected vocabulary to Azure, and caches the clip by task version and voice. New clips can incur Azure charges. The per-voice character budget for distinct clips is twice the length of the assigned list. A failed clip can be tried once more after one minute. If a clip is unavailable, the app hides the audio button and shows a written clue. Word review never switches to a device voice.
 
 To add spoken punctuation to an existing dictation list, open it in the Library and save it. Assign the new version when its audio is ready.
 

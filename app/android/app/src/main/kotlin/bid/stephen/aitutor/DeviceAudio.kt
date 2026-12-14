@@ -128,7 +128,7 @@ internal class DeviceAudio(private val activity: Activity) {
     }
 
     private fun speak(locale: String?, text: String?, reply: Result) {
-        if (locale !in locales || text.isNullOrBlank() || text.length > 4000) {
+        if ((locale !in locales && locale != "en-GB") || text.isNullOrBlank() || text.length > 4000) {
             reply.success(false)
             return
         }

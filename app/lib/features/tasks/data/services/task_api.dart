@@ -164,6 +164,14 @@ abstract class TaskApi {
     @Path() int position,
   );
 
+  @POST('children/{child}/tasks/{assignment}/dictation/review-audio')
+  @DioResponseType(ResponseType.bytes)
+  Future<Uint8List> reviewAudio(
+    @Path() String child,
+    @Path() String assignment,
+    @Body() ReviewAudio body,
+  );
+
   @GET('children/{child}/tasks/{assignment}/dictation/{run}/audio/{position}')
   @DioResponseType(ResponseType.bytes)
   Future<Uint8List> audio(

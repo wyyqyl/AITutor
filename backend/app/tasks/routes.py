@@ -598,3 +598,50 @@ async def play_audio(
             db, saved, dictation.audio_position(current, position), current["voice"]
         )
         return Response(clip["wav"], media_type="audio/wav", headers={"Cache-Control": "no-store"})
+
+
+@router.post(
+    "/children/{child}/tasks/{assignment}/dictation/review-audio",
+    operation_id="playReviewWord",
+    response_class=Response,
+    responses={200: {"content": {"audio/wav": {"schema": {"type": "string", "format": "binary"}}}}},
+)
+async def review_audio(
+    child: UUID,
+    assignment: UUID,
+    body: dto.ReviewAudio,
+    actor: SignedIn,
+    service: Service,
+    request: Request,
+) -> Response:
+    async def source(db):
+        saved = await child_assignment(db, service, actor, child, assignment)
+        setup = await dictation.setup(db, saved)
+        if setup.exam_active:
+            raise Failure.EXAM_IN_PROGRESS.error()
+        return saved, setup.words
+
+    state = request.app.state
+    speech = state.review_speech
+    async with state.review_speech_slots:
+        async with service.engine.begin() as db:
+            saved, words = await source(db)
+            wav, job = await audio.reserve_review(
+                db, saved, words, body, service.clock.now(), speech is not None
+            )
+        if job:
+            wav, _ = await audio.render_clip(speech, job["voice"], job["word"])
+            async with service.engine.begin() as db:
+                current, _ = await source(db)
+                if (current["task_id"], current["task_version"]) != (job["task"], job["version"]):
+                    raise Failure.VERSION_CONFLICT.error()
+                await execute(
+                    db,
+                    """
+                    UPDATE dictation_review_audio SET wav=:wav WHERE task_id=:task AND task_version=:version
+                        AND voice=:voice AND word=:word AND attempts=:attempts AND wav IS NULL
+                """,
+                    **job,
+                    wav=wav,
+                )
+    return Response(wav, media_type="audio/wav", headers={"Cache-Control": "no-store"})

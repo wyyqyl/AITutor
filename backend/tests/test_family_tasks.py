@@ -9,6 +9,7 @@ from dataclasses import replace
 from datetime import timedelta
 from functools import partial
 from io import BytesIO
+from unittest.mock import AsyncMock
 from uuid import uuid4
 from wave import open as wave_open
 from xml.etree.ElementTree import fromstring
@@ -474,6 +475,49 @@ def test_dictation_modes_keep_exam_words_private(
     assert setup.json() == {"words": words, "total": 2, "exam_active": False}
     assert setup.headers["cache-control"] == "no-store"
     assert client.get(base, headers=parent).status_code == 403
+    review = f"{base}/review-audio"
+    picked = "雨傘" if subject == "chinese" else "umbrella"
+    span = dict(voice=voice, position=0, start=words[0].index(picked), length=len(picked))
+    assert client.post(review, headers=parent, json=span).status_code == 403
+    assert client.post(review, headers=profile, json=span).status_code == 503
+    whole = dict(voice=voice, position=1, start=0, length=len(words[1]))
+    assert client.post(review, headers=profile, json=whole).content == second_clip
+    client.app.state.review_speech = speech
+    for invalid in (
+        {"position": 2},
+        {"length": len(picked) + 1},
+        {"voice": "en" if subject == "chinese" else "cmn"},
+        {"word": "anything"},
+    ):
+        assert client.post(review, headers=profile, json={**span, **invalid}).status_code == 422
+    for _ in range(2):
+        response = client.post(review, headers=profile, json=span)
+        assert response.status_code == 200 and response.content == wave.getvalue()
+        assert response.headers["cache-control"] == "no-store"
+    assert calls[5:] == [(VOICES[voice][1], picked)]
+    other = review.replace(assigned["id"], str(uuid4()))
+    assert client.post(other, headers=profile, json=span).status_code == 404
+    broken = AsyncMock()
+    broken.synthesize.return_value = b"invalid wave"
+    client.app.state.review_speech = broken
+    retry = {**span, "voice": other_voice}
+    before = provider.clock.instant
+    for seconds in (0, 10, 61, 122):
+        provider.clock.instant = before + timedelta(seconds=seconds)
+        assert client.post(review, headers=profile, json=retry).status_code == 503
+    provider.clock.instant = before
+    assert broken.synthesize.await_count == 2
+    if subject == "chinese":
+        # Overlapping words share a character budget, even if synthesis fails.
+        broken.synthesize.return_value = wave.getvalue()
+        for word in ("下雨時", "我帶雨傘", "我帶雨", "帶雨傘", "下雨", "雨時", "我帶"):
+            body = dict(span, start=words[0].index(word), length=len(word))
+            assert client.post(review, headers=profile, json=body).status_code == 200
+        over = dict(span, start=words[0].index("帶雨"), length=2)
+        assert client.post(review, headers=profile, json=over).status_code == 503
+        assert broken.synthesize.await_count == 9
+    assert client.post(review, headers=profile, json=span).content == wave.getvalue()
+    client.app.state.review_speech = speech
     for mode, positions in (("exam", []), ("learn", [2]), ("practice", [0, 0])):
         response = client.post(
             base, headers=key(profile), json={"mode": mode, "positions": positions}
@@ -505,6 +549,7 @@ def test_dictation_modes_keep_exam_words_private(
     subset_exam = client.post(
         base, headers=key(profile), json={"mode": "exam", "positions": [1]}
     ).json()
+    assert client.post(review, headers=profile, json=span).status_code == 409
     assert (subset_exam["total"], subset_exam["word"]) == (1, None)
     assert subset_exam["seconds_left"] == pytest.approx(
         2 * sum(character.isalnum() for character in words[1]) + 2 * clip_seconds / 0.8
@@ -745,7 +790,7 @@ def test_dictation_modes_keep_exam_words_private(
     assert client.get(f"{endpoint}/audio/2/0/{other_voice}", headers=parent).content == second_clip
     assert client.get(parent_clip, headers=parent).status_code == 404
     assert not client.portal.call(prepare_audio, engine, speech, provider.clock)
-    assert len(calls) == 5
+    assert len(calls) == 6
 
     async def mark_old_recordings():
         async with engine.begin() as db:

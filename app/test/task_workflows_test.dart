@@ -9,16 +9,33 @@ import 'package:ai_tutor/features/tasks/data/models/task_models.dart';
 import 'package:ai_tutor/features/tasks/data/repositories/dictation_preferences.dart';
 import 'package:ai_tutor/features/tasks/data/repositories/task_repository.dart';
 import 'package:ai_tutor/features/tasks/data/repositories/stroke_repository.dart';
+import 'package:ai_tutor/features/tasks/presentation/view_models/dictation_review_view_model.dart';
 import 'package:ai_tutor/features/tasks/presentation/view_models/task_view_models.dart';
 import 'package:ai_tutor/features/tasks/presentation/views/dictation_player.dart';
 import 'package:ai_tutor/features/tasks/presentation/views/exercise_exit_guard.dart';
 import 'package:ai_tutor/features/tasks/presentation/views/task_editor.dart';
 import 'package:ai_tutor/l10n/generated/app_localizations.dart';
 import 'package:archive/archive.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+// ignore: depend_on_referenced_packages
+import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
+// ignore: depend_on_referenced_packages
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
+
+void _mockPlayback() {
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  messenger.setMockMethodCallHandler(
+    deviceAudio,
+    (call) async => call.method == 'playWave',
+  );
+  addTearDown(() => messenger.setMockMethodCallHandler(deviceAudio, null));
+}
 
 class _Tasks implements TaskRepository {
   HouseholdTask? saved;
@@ -27,7 +44,21 @@ class _Tasks implements TaskRepository {
   int played = 0;
   Future<Uint8List>? firstAudio;
   String firstWord = '必雨';
+  String secondWord = '雨';
   bool examActive = false;
+  final clips = <ReviewAudio>[];
+  bool noClip = false;
+
+  @override
+  Future<Uint8List> reviewAudio(
+    String child,
+    String assignment,
+    ReviewAudio body,
+  ) async {
+    clips.add(body);
+    if (noClip) throw StateError('no audio');
+    return Uint8List.fromList([1, 2]);
+  }
 
   @override
   Future<List<HouseholdTask>> tasks() async => [?saved];
@@ -41,7 +72,7 @@ class _Tasks implements TaskRepository {
     String child,
     String assignment,
   ) async => DictationSetup(
-    words: examActive ? [] : [firstWord, '雨'],
+    words: examActive ? [] : [firstWord, secondWord],
     total: 2,
     examActive: examActive,
   );
@@ -160,6 +191,13 @@ class _Tasks implements TaskRepository {
 class _Preferences implements DictationPreferencesRepository {
   DictationPreferences saved = const DictationPreferences();
   List<int>? selection;
+  ReviewPicks picks = (join: false, offsets: const {});
+  @override
+  Future<ReviewPicks> readReview(AssignedTask task) async => picks;
+  @override
+  Future<void> writeReview(AssignedTask task, ReviewPicks value) async {
+    picks = value;
+  }
 
   @override
   Future<DictationPreferences> read(String child, String subject) async =>
@@ -250,6 +288,303 @@ void _expectSettingsBeforeProgress(WidgetTester tester) {
 }
 
 void main() {
+  test('word review keeps punctuation out and masks whole words only', () {
+    final words = sentenceWords("“Don’t,” said Éva's well-known friend.")
+        .toList();
+    expect(words.map((word) => word.text), [
+      'Don’t',
+      'said',
+      "Éva's",
+      'well-known',
+      'friend',
+    ]);
+    expect(
+      reviewClue(sentenceWords('In winter, come in!').first),
+      '____ winter, come ____!',
+    );
+    expect(
+      reviewWords(sentenceWords('rain, rain!'), join: false),
+      hasLength(1),
+    );
+    expect(reviewClue(sentenceWords('Rain!').first), 'R • • •');
+    final chinese = sentenceWords('下雨，雨傘。').toList();
+    expect(reviewWords(chinese, join: false).map((w) => w.text), [
+      '下',
+      '雨',
+      '傘',
+    ]);
+    expect(reviewWords(chinese, join: true).map((w) => w.text), ['下雨', '雨傘']);
+    expect(reviewClue(reviewWords(chinese, join: true).last), '下雨，____。');
+  });
+
+  const reviewTask = AssignedTask(
+    id: 'assignment',
+    taskId: 'list',
+    taskVersion: 1,
+    childId: 'child',
+    kind: 'dictation',
+    subject: 'english',
+    title: 'Sentences',
+    voices: ['uk', 'en'],
+  );
+
+  testWidgets('only picked words play, and Try later repeats the hard ones', (
+    tester,
+  ) async {
+    final session = IdentitySession(() async => throw StateError('unused'))
+      ..signedIn((isParent: false, childId: 'child'));
+    addTearDown(session.dispose);
+    final tasks = _Tasks()
+      ..firstWord = "I can't find the umbrella."
+      ..secondWord = 'Bring your raincoat!';
+    final preferences = _Preferences()..selection = [0];
+    _mockPlayback();
+    await _open(
+      tester,
+      tasks,
+      DictationPlayer(session: session, task: reviewTask),
+      preferences: preferences,
+    );
+    Future<void> tap(String label) async {
+      final target = find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.text(label),
+      );
+      await tester.ensureVisible(target);
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    await tester.tap(find.text('Pick words to review'));
+    await tester.pumpAndSettle();
+    final start = find.widgetWithText(FilledButton, 'Review selected words');
+    expect(tester.widget<FilledButton>(start).onPressed, isNull);
+    await tap('raincoat');
+    await tap('umbrella');
+    await tap("can't");
+    await tap("can't");
+    expect(find.text('Selected · 2'), findsOneWidget);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    for (final width in [320.0, 390.0, 768.0, 1440.0]) {
+      tester.view.physicalSize = Size(width, 840);
+      tester.platformDispatcher.textScaleFactorTestValue = width == 320 ? 2 : 1;
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+    await tap('Review selected words');
+    const umbrella = ReviewAudio(
+      position: 0,
+      start: 17,
+      length: 8,
+      voice: 'uk',
+    );
+    const raincoat = ReviewAudio(
+      position: 1,
+      start: 11,
+      length: 8,
+      voice: 'uk',
+    );
+    expect(tasks.clips, [umbrella]);
+    expect(find.text('umbrella'), findsNothing);
+    await tap('Hint');
+    expect(find.text("I can't find the ____."), findsOneWidget);
+    await tap('Show answer');
+    expect(find.text('umbrella'), findsOneWidget);
+    await tap('Try later');
+    expect(tasks.clips.last, raincoat);
+    await tap('Show answer');
+    await tap('Got it');
+    expect(find.text('Words to try again · 1'), findsOneWidget);
+    tasks.noClip = true;
+    await tap('Review tricky words');
+    expect(find.text('Word 1 of 1'), findsOneWidget);
+    expect(tasks.clips, [umbrella, raincoat, umbrella]);
+    expect(find.text("I can't find the ____."), findsOneWidget);
+    expect(find.text('Play audio'), findsNothing);
+    await tap('Show answer');
+    await tap('Got it');
+    await tap('Done');
+    expect(tasks.started, isNull);
+    expect(preferences.selection, [0]);
+  });
+
+  testWidgets(
+    'Chinese review joins chosen neighbours and rechecks for a new exam',
+    (tester) async {
+      final session = IdentitySession(() async => throw StateError('unused'))
+        ..signedIn((isParent: false, childId: 'child'));
+      addTearDown(session.dispose);
+      final tasks = _Tasks()..firstWord = '我帶了雨傘。';
+      _mockPlayback();
+      await _open(
+        tester,
+        tasks,
+        DictationPlayer(
+          session: session,
+          task: reviewTask.copyWith(subject: 'chinese', voices: ['cmn', 'yue']),
+        ),
+      );
+      await tester.tap(find.text('Pick words to review'));
+      await tester.pumpAndSettle();
+      Future<void> tap(String label) async {
+        final target = find
+            .descendant(
+              of: find.byType(BottomSheet),
+              matching: find.text(label),
+            )
+            .first;
+        await tester.ensureVisible(target);
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+      }
+
+      await tap('傘');
+      await tap('雨');
+      await tap('Read neighbouring characters as one word');
+      expect(find.text('Selected · 1'), findsOneWidget);
+      expect(find.text('雨傘'), findsOneWidget);
+      await tap('Review selected words');
+      expect(
+        tasks.clips.single,
+        const ReviewAudio(position: 0, start: 3, length: 2, voice: 'cmn'),
+      );
+      await tap('Show answer');
+      expect(find.text('雨傘'), findsOneWidget);
+      expect(find.text('Change words'), findsNothing);
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Pick words to review'));
+      await tester.pumpAndSettle();
+      expect(find.text('雨傘'), findsOneWidget);
+      tasks.examActive = true;
+      await tap('Review selected words');
+      expect(tasks.clips, hasLength(1));
+      expect(find.text('傘'), findsNothing);
+      expect(find.text('Restart exam'), findsOneWidget);
+      expect(find.text('Pick words to review'), findsNothing);
+    },
+  );
+
+  test(
+    'review offsets persist separately per child, assignment and version',
+    () async {
+      final original = SharedPreferencesAsyncPlatform.instance;
+      SharedPreferencesAsyncPlatform.instance =
+          InMemorySharedPreferencesAsync.empty();
+      addTearDown(() => SharedPreferencesAsyncPlatform.instance = original);
+      final preferences = LocalDictationPreferences(SharedPreferencesAsync.new);
+      await preferences.writeSelection(reviewTask, [1]);
+      await preferences.writeReview(reviewTask, (
+        offsets: {'1.4', '0.3'},
+        join: true,
+      ));
+      final reopened = LocalDictationPreferences(SharedPreferencesAsync.new);
+      final saved = await reopened.readReview(reviewTask);
+      expect(saved.offsets, {'1.4', '0.3'});
+      expect(saved.join, isTrue);
+      expect(await reopened.readSelection(reviewTask), [1]);
+      for (final other in [
+        reviewTask.copyWith(childId: 'sibling'),
+        reviewTask.copyWith(id: 'other'),
+        reviewTask.copyWith(taskVersion: 2),
+      ]) {
+        expect((await reopened.readReview(other)).offsets, isEmpty);
+      }
+    },
+  );
+
+  testWidgets(
+    'Review reopens edited picks, navigates without grading and hides missing Azure audio',
+    (tester) async {
+      final session = IdentitySession(() async => throw StateError('unused'))
+        ..signedIn((isParent: false, childId: 'child'));
+      addTearDown(session.dispose);
+      final tasks = _Tasks()
+        ..firstWord = 'Under the umbrella.'
+        ..secondWord = 'Bring raincoats.';
+      final calls = <String>[];
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(deviceAudio, (call) async {
+        calls.add(call.method);
+        return true;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(deviceAudio, null));
+      await _open(
+        tester,
+        tasks,
+        DictationPlayer(session: session, task: reviewTask),
+      );
+      Future<void> tap(Finder target) async {
+        await tester.ensureVisible(target);
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+      }
+
+      final open = find.text('Pick words to review');
+      await tap(open);
+      await tap(find.text('Under'));
+      await tap(find.text('umbrella'));
+      await tap(find.byTooltip('Close'));
+      await tap(open);
+      expect(find.text('Under · umbrella'), findsOneWidget);
+      await tap(find.text('Under'));
+      await tap(find.text('raincoats'));
+      await tap(find.byTooltip('Close'));
+      await tap(open);
+      expect(find.text('umbrella · raincoats'), findsOneWidget);
+      await tap(find.text('Review selected words'));
+      expect(
+        tasks.clips.single,
+        const ReviewAudio(position: 0, start: 10, length: 8, voice: 'uk'),
+      );
+      expect(calls, contains('playWave'));
+      expect(find.text('Play audio'), findsOneWidget);
+      tasks.noClip = true;
+      await tap(find.byTooltip('Next word'));
+      expect(find.text('Word 2 of 2'), findsOneWidget);
+      expect(find.text('Play audio'), findsNothing);
+      expect(find.text('Bring ____.'), findsOneWidget);
+      await tap(find.text('Show answer'));
+      await tap(find.text('Try later'));
+      expect(find.text('Word 1 of 2'), findsOneWidget);
+      await tap(find.byTooltip('Next word'));
+      await tap(find.byTooltip('Previous word'));
+      expect(find.text('umbrella'), findsNothing);
+      await tap(find.text('Show answer'));
+      await tap(find.text('Got it'));
+      expect(find.text('Words to try again · 1'), findsOneWidget);
+      expect(calls, isNot(contains('speak')));
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
+  );
+
+  testWidgets('switching child closes access to an open word review', (
+    tester,
+  ) async {
+    final session = IdentitySession(() async => throw StateError('unused'))
+      ..signedIn((isParent: false, childId: 'child'));
+    addTearDown(session.dispose);
+    await _open(
+      tester,
+      _Tasks()..firstWord = 'Bring the umbrella.',
+      DictationPlayer(session: session, task: reviewTask),
+    );
+    await tester.tap(find.text('Pick words to review'));
+    await tester.pumpAndSettle();
+    expect(find.text('umbrella'), findsOneWidget);
+    session.signedIn((isParent: false, childId: 'sibling'));
+    await tester.pumpAndSettle();
+    expect(find.text('umbrella'), findsNothing);
+    expect(find.text('Review selected words'), findsNothing);
+  });
+
   testWidgets('Dictation setup shares audio and word selection across modes', (
     tester,
   ) async {
@@ -406,6 +741,7 @@ void main() {
     expect(tester.widget<ChoiceChip>(practiceMode).onSelected, isNull);
     expect(find.widgetWithText(FilledButton, 'Restart exam'), findsOneWidget);
     expect(word, findsNothing);
+    expect(find.text('Pick words to review'), findsNothing);
   });
 
   testWidgets('A parent saves a dictation list before selecting any child', (
@@ -932,8 +1268,15 @@ void main() {
             .dy,
       ),
     );
+    expect(find.text('Pick words to review'), findsNothing);
     await tester.tap(find.text('Show answer'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Pick words to review'));
+    await tester.pumpAndSettle();
+    expect(find.byType(FilterChip), findsNWidgets(2));
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    expect(find.text('Word 1 of 2'), findsOneWidget);
     expect(find.widgetWithText(ChoiceChip, '必'), findsNothing);
     expect(find.widgetWithText(TextButton, '必'), findsOneWidget);
     await tester.tap(find.widgetWithText(TextButton, '雨'));

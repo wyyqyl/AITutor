@@ -295,6 +295,12 @@ class DictationPosition(practice.Input):
     position: DictationIndex
 
 
+class ReviewAudio(DictationPosition):
+    start: Annotated[int, Field(strict=True, ge=0, lt=160)]
+    length: Annotated[int, Field(strict=True, ge=1, le=160)]
+    voice: Voice
+
+
 class DictationUpdateOptions(DictationOptions, DictationPosition):
     pass
 

@@ -1,4 +1,5 @@
 import json
+import re
 from datetime import timedelta
 from io import BytesIO
 from wave import Error as WaveError
@@ -10,7 +11,7 @@ from app.focus.ledger import execute, row
 from app.identity.errors import Failure, IdentityError
 from app.practice_sets.rules import brief_allowed
 from app.speech import MAX_SPEECH_BYTES, MAX_SPEECH_SECONDS, PUNCTUATION, speak_punctuation
-from app.tasks.contracts import DICTATION_VOICES
+from app.tasks.contracts import DICTATION_LETTERS, DICTATION_VOICES, ReviewAudio
 
 AUDIO_STATUS = """
     LEFT JOIN LATERAL (
@@ -142,12 +143,8 @@ async def run_one(engine, speech, clock):
         try:
             voice, word = job["voice"], job["word"]
             spoken = speak_punctuation(voice, word) if job["punctuation_names"] else word
-            rendered = await speech.synthesize(voice, spoken)
-            with wave_open(BytesIO(rendered), "rb") as clip:
-                length = clip.getnframes() / clip.getframerate()
-            if 0 < length <= MAX_SPEECH_SECONDS and 44 <= len(rendered) <= MAX_SPEECH_BYTES:
-                wav, seconds = rendered, length
-        except (IdentityError, WaveError, EOFError, ZeroDivisionError, ValueError):
+            wav, seconds = await render_clip(speech, voice, spoken)
+        except IdentityError:
             pass
     async with engine.begin() as db:
         await execute(
@@ -207,3 +204,89 @@ async def stored_clip(db, item, voice):
     if saved is None:
         raise Failure.NOT_FOUND.error()
     return bytes(saved["wav"])
+
+
+async def render_clip(speech, voice, spoken):
+    try:
+        rendered = await speech.synthesize(voice, spoken)
+        with wave_open(BytesIO(rendered), "rb") as clip:
+            length = clip.getnframes() / clip.getframerate()
+        if 0 < length <= MAX_SPEECH_SECONDS and 44 <= len(rendered) <= MAX_SPEECH_BYTES:
+            return rendered, length
+    except (WaveError, EOFError, ZeroDivisionError, ValueError):
+        pass
+    raise Failure.SPEECH_UNAVAILABLE.error()
+
+
+def review_word(words, subject, request: ReviewAudio):
+    if request.voice not in DICTATION_VOICES[subject] or request.position >= len(words):
+        raise Failure.DICTATION_WORD_INVALID.error()
+    sentence = words[request.position]
+    start = request.start
+    end = start + request.length
+    word = sentence[start:end]
+    if len(word) == request.length:
+        if subject == "chinese":
+            if re.fullmatch(rf"({DICTATION_LETTERS['chinese']}|[0-9０-９])+", word):
+                return word
+            raise Failure.DICTATION_WORD_INVALID.error()
+        # The client can ask for a token, never an arbitrary fragment of an English word.
+        if any(
+            m.span() == (start, end) for m in re.finditer(r"[^\W_]+(?:['’＇-][^\W_]+)*", sentence)
+        ):
+            return word
+    raise Failure.DICTATION_WORD_INVALID.error()
+
+
+async def reserve_review(db, saved, words, body, now, configured):
+    word = review_word(words, saved["snapshot"]["subject"], body)
+    scope = dict(task=saved["task_id"], version=saved["task_version"], voice=body.voice, word=word)
+    # Serialize reservations per published voice and require its approved source clip.
+    source = await row(
+        db,
+        """
+        SELECT 1 FROM dictation_audio WHERE task_id=:task AND task_version=:version
+        AND voice=:voice AND position=0 AND wav IS NOT NULL FOR UPDATE
+    """,
+        **scope,
+    )
+    if not source:
+        raise Failure.SPEECH_UNAVAILABLE.error()
+    cached = await row(
+        db,
+        """
+        SELECT wav FROM dictation_audio WHERE task_id=:task AND task_version=:version
+            AND voice=:voice AND word=:word AND wav IS NOT NULL
+        UNION ALL
+        SELECT wav FROM dictation_review_audio WHERE task_id=:task AND task_version=:version
+            AND voice=:voice AND word=:word AND wav IS NOT NULL
+        LIMIT 1
+    """,
+        **scope,
+    )
+    if cached:
+        return bytes(cached["wav"]), None
+    if not configured or not await allowed_words(db, saved["household_id"], [word]):
+        raise Failure.SPEECH_UNAVAILABLE.error()
+    # Bound overlapping Chinese selections to two passes over the original text per voice.
+    reservation = await row(
+        db,
+        """
+        INSERT INTO dictation_review_audio AS r(task_id,task_version,voice,word,retry_after)
+        SELECT :task,:version,CAST(:voice AS text),CAST(:word AS text),:retry
+        WHERE (SELECT coalesce(sum(length(word)),0) FROM dictation_review_audio
+               WHERE task_id=:task AND task_version=:version AND voice=:voice AND word<>:word)
+              + length(:word) <= :budget
+        ON CONFLICT (task_id,task_version,voice,word) DO UPDATE
+        SET attempts=r.attempts+1, retry_after=:retry
+        WHERE r.wav IS NULL AND r.attempts<2 AND r.retry_after<=:now
+        RETURNING attempts
+    """,
+        **scope,
+        now=now,
+        retry=now + timedelta(minutes=1),
+        budget=2 * sum(map(len, words)),
+    )
+    if not reservation:
+        raise Failure.SPEECH_UNAVAILABLE.error()
+    return None, dict(**scope, attempts=reservation["attempts"])

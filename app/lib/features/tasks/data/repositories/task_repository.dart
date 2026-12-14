@@ -69,6 +69,11 @@ abstract interface class TaskRepository {
     String assignment,
     DictationTurn current,
   );
+  Future<Uint8List> reviewAudio(
+    String child,
+    String assignment,
+    ReviewAudio body,
+  );
   Future<Uint8List> audio(
     String child,
     String assignment,
@@ -243,6 +248,13 @@ class ApiTaskRepository implements TaskRepository {
   ) => transport.read(
     () => api.reveal(child, assignment, current.id, current.position),
   );
+  @override
+  Future<Uint8List> reviewAudio(
+    String child,
+    String assignment,
+    ReviewAudio body,
+  ) => transport.read(() => api.reviewAudio(child, assignment, body));
+
   @override
   Future<Uint8List> audio(
     String child,

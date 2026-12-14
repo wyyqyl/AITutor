@@ -30,6 +30,7 @@ from app.practice_sets.routes import router as practice_sets_router
 from app.privacy.routes import router as privacy_router
 from app.runtime import IdentityUnavailable, Runtime, default_runtime
 from app.settings import Settings
+from app.speech import AzureSpeech
 from app.tasks.routes import router as tasks_router
 from app.tutor.homework import configured_homework
 from app.tutor.routes import router as tutor_router
@@ -94,6 +95,8 @@ def create_app(
         route = configured_route() if runtime is None else None
         application.state.practice_draft_provider = GatewayDraftProvider(route) if route else None
         application.state.exercise_assessment_model = AssessmentModel(route) if route else None
+        application.state.review_speech = AzureSpeech.configured() if runtime is None else None
+        application.state.review_speech_slots = asyncio.Semaphore(2)
         application.state.practice_draft_slots = asyncio.Semaphore(2)
         application.state.ink_recognition_slots = asyncio.Semaphore(1)
         if readiness_check is not None:

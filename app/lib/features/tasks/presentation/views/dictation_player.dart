@@ -5,7 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/models/task_models.dart';
+import '../view_models/dictation_review_view_model.dart';
 import '../view_models/task_view_models.dart';
+import 'dictation_review_sheet.dart';
 import 'dictation_setup_view.dart';
 import 'exercise_browser_exit.dart';
 import 'exercise_exit_guard.dart';
@@ -321,6 +323,15 @@ class _DictationPlayerState extends ConsumerState<DictationPlayer> {
               ),
             ],
           ),
+          LinearProgressIndicator(
+            value: (turn.position + 1) / turn.total,
+            borderRadius: BorderRadius.circular(6),
+            minHeight: 6,
+            semanticsLabel: c.dictationWordProgress(
+              turn.position + 1,
+              turn.total,
+            ),
+          ),
           _lesson(context, turn, state, actions, chinese),
         ],
       ],
@@ -567,6 +578,26 @@ class _DictationPlayerState extends ConsumerState<DictationPlayer> {
             Text(
               c.dictationTimeLeft(state.writing!),
               style: context.type.titleLarge,
+            ),
+          if (!exam && word != null && sentenceWords(word).skip(1).isNotEmpty)
+            TextButton.icon(
+              icon: const Icon(Icons.spellcheck_rounded),
+              label: Text(c.dictationPickWords),
+              onPressed: state.busy
+                  ? null
+                  : () async {
+                      final restore = actions.holdForExit();
+                      await showDictationReview(
+                        context,
+                        widget.session,
+                        widget.task,
+                        turn.voice,
+                        sentence: word,
+                      );
+                      if (mounted && ref.read(_provider).turn == turn) {
+                        restore();
+                      }
+                    },
             ),
           if (turn.mode == 'practice')
             TextButton.icon(

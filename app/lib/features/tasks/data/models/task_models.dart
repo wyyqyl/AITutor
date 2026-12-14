@@ -270,6 +270,18 @@ abstract class UpdateDictationOptions with _$UpdateDictationOptions {
 }
 
 @Freezed(toJson: true)
+abstract class ReviewAudio with _$ReviewAudio {
+  const factory ReviewAudio({
+    required int position,
+    required int start,
+    required int length,
+    required String voice,
+  }) = _ReviewAudio;
+  @override
+  Map<String, dynamic> toJson();
+}
+
+@Freezed(toJson: true)
 abstract class WordPosition with _$WordPosition {
   const factory WordPosition({required int position}) = _WordPosition;
   @override

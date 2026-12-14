@@ -5208,6 +5208,47 @@
         "title": "ReviewAnswer",
         "type": "object"
       },
+      "ReviewAudio": {
+        "additionalProperties": false,
+        "properties": {
+          "length": {
+            "maximum": 160.0,
+            "minimum": 1.0,
+            "title": "Length",
+            "type": "integer"
+          },
+          "position": {
+            "exclusiveMaximum": 50.0,
+            "minimum": 0.0,
+            "title": "Position",
+            "type": "integer"
+          },
+          "start": {
+            "exclusiveMaximum": 160.0,
+            "minimum": 0.0,
+            "title": "Start",
+            "type": "integer"
+          },
+          "voice": {
+            "enum": [
+              "cmn",
+              "yue",
+              "en",
+              "uk"
+            ],
+            "title": "Voice",
+            "type": "string"
+          }
+        },
+        "required": [
+          "position",
+          "start",
+          "length",
+          "voice"
+        ],
+        "title": "ReviewAudio",
+        "type": "object"
+      },
       "ReviewItemView": {
         "properties": {
           "answer_format": {
@@ -13812,6 +13853,75 @@
           }
         ],
         "summary": "Start",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
+    "/api/v1/children/{child}/tasks/{assignment}/dictation/review-audio": {
+      "post": {
+        "operationId": "playReviewWord",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "child",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Child",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "assignment",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Assignment",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewAudio"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "audio/wav": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Review Audio",
         "tags": [
           "tasks"
         ]

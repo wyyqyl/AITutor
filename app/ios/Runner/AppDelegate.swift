@@ -175,7 +175,7 @@ private final class DeviceAudio: NSObject, AVAudioPlayerDelegate {
   }
 
   private func speak(_ locale: String?, _ text: String?) -> Bool {
-    guard let locale, locales.contains(locale), let text, !text.isEmpty, text.count <= 4000,
+    guard let locale, locales.contains(locale) || locale == "en-GB", let text, !text.isEmpty, text.count <= 4000,
           let voice = AVSpeechSynthesisVoice.speechVoices().first(where: { $0.language == locale }) else { return false }
     try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
     synthesizer.stopSpeaking(at: .immediate)

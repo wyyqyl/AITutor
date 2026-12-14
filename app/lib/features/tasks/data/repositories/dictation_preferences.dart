@@ -7,9 +7,13 @@ import '../models/task_models.dart';
 
 part 'dictation_preferences.g.dart';
 
+typedef ReviewPicks = ({Set<String> offsets, bool join});
+
 abstract interface class DictationPreferencesRepository {
   Future<DictationPreferences> read(String child, String subject);
   Future<void> write(String child, String subject, DictationPreferences value);
+  Future<ReviewPicks> readReview(AssignedTask task);
+  Future<void> writeReview(AssignedTask task, ReviewPicks picks);
   Future<List<int>?> readSelection(AssignedTask task);
   Future<void> writeSelection(AssignedTask task, List<int> indices);
 }
@@ -44,6 +48,29 @@ class LocalDictationPreferences implements DictationPreferencesRepository {
     }
     return const DictationPreferences();
   }
+
+  @override
+  Future<ReviewPicks> readReview(AssignedTask task) async {
+    try {
+      await _pending;
+      final saved = await preferences.getStringList(
+        '${_selectionKey(task)}.review',
+      );
+      final offsets = saved?.toSet() ?? <String>{};
+      final join = offsets.remove('join');
+      return (offsets: offsets, join: join);
+    } on Object {
+      return (offsets: const <String>{}, join: false);
+    }
+  }
+
+  @override
+  Future<void> writeReview(AssignedTask task, ReviewPicks picks) => _write(
+    () => preferences.setStringList('${_selectionKey(task)}.review', [
+      if (picks.join) 'join',
+      ...picks.offsets,
+    ]),
+  );
 
   @override
   Future<List<int>?> readSelection(AssignedTask task) async {

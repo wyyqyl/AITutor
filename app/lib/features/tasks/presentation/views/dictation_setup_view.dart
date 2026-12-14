@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../data/models/task_models.dart';
 import '../view_models/dictation_setup_view_model.dart';
 import '../view_models/task_view_models.dart';
+import 'dictation_review_sheet.dart';
 
 class DictationSetupView extends ConsumerWidget {
   const DictationSetupView({
@@ -72,30 +73,59 @@ class DictationSetupView extends ConsumerWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
+                        Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 8,
+                          runSpacing: 4,
                           children: [
-                            Expanded(
-                              child: Text(
-                                c.dictationWordsSelected(
-                                  selected.length,
-                                  count,
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    c.dictationWordsSelected(
+                                      selected.length,
+                                      count,
+                                    ),
+                                    style: context.type.titleSmall,
+                                  ),
                                 ),
-                                style: context.type.titleSmall,
-                              ),
+                                IconButton(
+                                  tooltip: all
+                                      ? c.dictationClearWords
+                                      : c.exerciseSelectAll,
+                                  icon: Icon(
+                                    all ? Icons.deselect : Icons.select_all,
+                                  ),
+                                  onPressed: busy || count == 0
+                                      ? null
+                                      : setup.toggleAll,
+                                ),
+                              ],
                             ),
-                            IconButton(
-                              tooltip: all
-                                  ? c.dictationClearWords
-                                  : c.exerciseSelectAll,
-                              icon: Icon(
-                                all ? Icons.deselect : Icons.select_all,
+                            if (state.list.words.isNotEmpty)
+                              TextButton.icon(
+                                style: TextButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                  ),
+                                  textStyle: context.type.labelLarge,
+                                ),
+                                onPressed: busy
+                                    ? null
+                                    : () => showDictationReview(
+                                        context,
+                                        session,
+                                        task,
+                                        voice,
+                                      ),
+                                icon: const Icon(Icons.spellcheck_rounded),
+                                label: Text(c.dictationPickWords),
                               ),
-                              onPressed: busy || count == 0
-                                  ? null
-                                  : setup.toggleAll,
-                            ),
                           ],
                         ),
+                        const SizedBox(height: 6),
                         Wrap(
                           spacing: 6,
                           runSpacing: 5,
