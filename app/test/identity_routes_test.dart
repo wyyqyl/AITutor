@@ -44,6 +44,7 @@ void main() {
     expect(redirect('$identityChildrenPath/other-child'), identitySignInPath);
     expect(redirect('/library'), identitySignInPath);
     expect(redirect('/today'), '$identitySignInPath?role=child');
+    expect(redirect('/characters'), '$identitySignInPath?role=child');
   });
 
   test('parent sign-in opens Home and allows family settings', () {
@@ -51,6 +52,7 @@ void main() {
     expect(redirect(identitySignInPath), '/progress');
     expect(redirect('/library'), isNull);
     expect(redirect('/today/practice'), '/progress');
+    expect(redirect('/characters'), '/progress');
     expect(redirect(identitySettingsPath), isNull);
     expect(redirect('$identityChildrenPath/child-id'), isNull);
   });
@@ -61,6 +63,7 @@ void main() {
     expect(redirect('$identitySignInPath?child=target'), '/today');
     expect(redirect('/today/practice'), isNull);
     expect(redirect('/tutor'), isNull);
+    expect(redirect('/characters'), isNull);
     expect(redirect('/library'), '/today');
     expect(redirect(identitySettingsPath), isNull);
     expect(redirect('$identityChildrenPath/other-child'), identitySettingsPath);

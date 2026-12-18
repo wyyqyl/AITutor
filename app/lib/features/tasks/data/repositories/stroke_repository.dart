@@ -19,7 +19,10 @@ typedef StrokeOrder = ({
 
 abstract interface class StrokeRepository {
   Future<StrokeOrder?> read(String character);
+  Future<List<CharacterMatch>> find(String query, String language);
 }
+
+typedef CharacterMatch = ({String character, String reading, String? example});
 
 @Riverpod(keepAlive: true)
 StrokeRepository strokeRepository(Ref ref) => AssetStrokeRepository(rootBundle);
@@ -39,6 +42,48 @@ class AssetStrokeRepository implements StrokeRepository {
 
   final AssetBundle _bundle;
   late final _characters = _bundle.load('assets/strokes/characters.bin');
+  late final _readings = _bundle
+      .load('assets/strokes/readings.json.gz')
+      .then((data) => compute(_decode, Uint8List.sublistView(data)));
+
+  @override
+  Future<List<CharacterMatch>> find(String query, String language) async {
+    final entries = await _readings;
+    final column = language == 'yue' ? 1 : 0;
+    final direct = query.runes
+        .map(String.fromCharCode)
+        .where(entries.containsKey)
+        .toSet();
+    final exact = <String>{};
+    final similar = <String>{};
+    final target = direct.isEmpty
+        ? query.trim().toLowerCase()
+        : entries[direct.first][column] as String?;
+    if (target != null && target.isNotEmpty) {
+      final sound = _syllable(target);
+      for (final entry in entries.entries) {
+        final reading = entry.value[column] as String?;
+        if (reading == target) {
+          exact.add(entry.key);
+        } else if (reading != null && _syllable(reading) == sound) {
+          similar.add(entry.key);
+        }
+        if (similar.length >= 12 && (sound == target || exact.length >= 8)) {
+          break;
+        }
+      }
+    }
+    final matches = {...direct, ...exact.take(8), ...similar.take(12)};
+    return [
+      for (final char in matches.take(16))
+        (
+          character: char,
+          reading: entries[char][column] as String? ?? '',
+          example: entries[char][2] as String?,
+        ),
+    ];
+  }
+
   int? _blockNumber;
   Future<Map<String, dynamic>>? _lastBlock;
 
@@ -82,6 +127,19 @@ class AssetStrokeRepository implements StrokeRepository {
     }
     return const {};
   }
+}
+
+String _syllable(String reading) {
+  const accents = 'āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ';
+  return String.fromCharCodes([
+    for (final rune in reading.runes)
+      if (rune < 48 || rune > 57)
+        if (accents.indexOf(String.fromCharCode(rune)) case final index
+            when index >= 0)
+          'aeiouü'.codeUnitAt(index ~/ 4)
+        else
+          rune,
+  ]);
 }
 
 Map<String, dynamic> _decode(Uint8List bytes) => jsonDecode(

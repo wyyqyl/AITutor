@@ -938,9 +938,14 @@ def test_mixed_exam_uses_typed_questions_private_keys_and_weighted_marks(world):
     )
     for route, body in (
         (tutor, homework),
+        (tutor, {"mode": "homework", "subject": "chinese", "character_lookup": True}),
+        (root + "/homework", {"subject": "chinese", "goal": "understand"}),
         (turn, {"command": "ask", "text": "Can you help?", "expected_version": chat["version"]}),
     ):
         denied = client.post(route, headers=key(profile), json=body)
+        assert denied.status_code == 409 and denied.json()["code"] == "EXAM_TUTOR_UNAVAILABLE"
+    for route in (tutor + "/active", root + "/tutor/conversations", turn.removesuffix("/turns")):
+        denied = client.get(route, headers=profile)
         assert denied.status_code == 409 and denied.json()["code"] == "EXAM_TUTOR_UNAVAILABLE"
     assert (
         client.post(

@@ -28,7 +28,7 @@ abstract interface class MaterialRepository {
     String id, {
     int? page,
   });
-  Future<void> confirmCapture(
+  Future<SchoolMaterial> confirmCapture(
     String child,
     String session,
     SchoolReview review,
@@ -86,7 +86,7 @@ class ApiMaterialRepository implements MaterialRepository {
   );
 
   @override
-  Future<void> confirmCapture(
+  Future<SchoolMaterial> confirmCapture(
     String child,
     String session,
     SchoolReview review,

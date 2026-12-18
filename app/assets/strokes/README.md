@@ -8,6 +8,8 @@ The file starts with a big-endian unsigned 32-bit block count, then one `(block 
 
 ## Related words
 
+`readings.json.gz` is a local index of the same primary readings and first related word for each character. Tutor uses it to suggest similar sounds before opening a stroke block. Rebuild just the index from the bundled data with `python -c "from scripts.build_dictation_assets import build_readings, OUTPUT; build_readings(OUTPUT)"`.
+
 The `_words` index contains up to six two-to-four-character Traditional examples per character. AI Tutor extracts the word forms from HSK levels 1–6 and uses the dataset’s frequency ranking to place familiar words first. It includes words such as 必須、下雨 and 我們. The bundle includes the vocabulary project’s license and credits its upstream sources. [Complete HSK Vocabulary](https://github.com/drkameleon/complete-hsk-vocabulary/tree/7ac65bf1a6387d35f1ade478906172a19311c7f9) · [CC-CEDICT](https://www.mdbg.net/chinese/dictionary?page=cc-cedict) · [Vocabulary license](Vocabulary-MIT.txt)
 
 ## Pronunciation recordings

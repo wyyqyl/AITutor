@@ -43,7 +43,7 @@ abstract class MaterialApi {
   );
 
   @POST('children/{child}/homework/{session}/captures/{id}/confirm')
-  Future<void> confirm(
+  Future<SchoolMaterial> confirm(
     @Path() String child,
     @Path() String session,
     @Path() String id,

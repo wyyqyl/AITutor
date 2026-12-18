@@ -19,6 +19,7 @@ abstract interface class TutorRepository {
     String goal,
   );
   Future<TutorLesson?> activeTutorLesson(String child);
+  Future<TutorLesson> startCharacterLookup(String child);
   Future<TutorLesson> startTutorLesson(
     String child, {
     required String mode,
@@ -80,6 +81,22 @@ class ApiTutorRepository implements TutorRepository {
   @override
   Future<TutorLesson?> activeTutorLesson(String child) =>
       _transport.read(() => _tutor.active(child));
+
+  @override
+  Future<TutorLesson> startCharacterLookup(String child) {
+    const body = StartLesson(
+      mode: 'homework',
+      subject: 'chinese',
+      language: 'zh-HK',
+      characterLookup: true,
+      startWithHelp: false,
+    );
+    return _transport.write(
+      'lesson:$child',
+      (key) => _tutor.start(child, key, body),
+      body: body,
+    );
+  }
 
   @override
   Future<TutorLesson> startTutorLesson(

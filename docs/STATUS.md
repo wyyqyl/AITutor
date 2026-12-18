@@ -1,6 +1,6 @@
 # AI Tutor project status
 
-**Updated** · 2026-12-14
+**Updated** · 2026-12-18
 
 AI Tutor is a self-hosted family learning app for Android, iOS and web. Flutter serves the client, Firebase handles sign-in, and a shared FastAPI image runs the API and worker with PostgreSQL. Fresh households start with an empty library. [Setup](DEPLOYMENT.md)
 
@@ -12,12 +12,18 @@ AI Tutor is a self-hosted family learning app for Android, iOS and web. Flutter 
 | Library | Parents create, review and assign practice, timed papers and dictation. Background drafting supports partial results and retries. Parents can export separate question and answer PDFs. |
 | Today | Today highlights the next unfinished assignment. When none are due today and other work remains, it opens Pending. A child’s manual filter choice survives switching to Reviews and back. The player saves drafts, and timed papers support review flags, an unanswered-question summary and separate retakes. |
 | Dictation | Chinese and English lists support Learn, Practice and Exam with large, labeled controls. Children can pick individual words from the list header or the current sentence in Learn and revealed Practice. Picks reopen for editing on the same device. Previous and Next move between cards without marking them. They can join adjacent Chinese characters, reveal a hint, check their answer and repeat only the words marked Try later. Android, iOS and web use cached or on-demand Azure Speech for word review. Unavailable audio controls stay hidden. Setup shows word selection first, then shared Voice and playback speed, then one panel for the mode choices, mode settings and Start button. A checkmark highlights the chosen mode and the Start button names it. The speed slider uses the labels Slow, Normal and Fast. Children can change voice and round options during Learn and Practice and adjust speed in any mode. Azure Speech audio speaks punctuation names. Saved lists support row and multiline editing. Photo imports use a confirmed crop and detect the list language. |
-| Tutor | Children ask questions and follow-ups. The server processes attachments locally, and the AI provider receives the confirmed question text. Tutor pauses access during timed papers. |
+| Tutor | Children ask questions and follow-ups. They can choose a worksheet subject and review the combined note and extracted text before sending. Tutor and conversation previews pause during timed papers. |
+| Chinese characters | Children open Characters (查字) from their navigation at `/characters`. They can say a word in Cantonese or Mandarin, or type Chinese, Jyutping or pinyin. They can choose a character by example, hear readings, watch strokes, trace, write from memory and compare. Lookups use on-device speech and bundled data, with server access and voice limits. |
 | Progress | Families track answers, accuracy, review and Tutor time. Parents can open all assignments or switch to a child from this screen. Parents can correct assessments and start practice from mistakes or skills. |
 
 Tutor, exercise and dictation uploads support photo library selection on Android and iOS. The app compresses photos before applying the upload budget. [Attachments](DEPLOYMENT.md#parent-reference-attachments)
 
 ## Local verification
+
+- Child Tutor fixes cover exam history access, checked attempts before parent-enabled solutions, stable worksheet subjects and notes, retries after successful confirmation and typing focus during background updates. The earlier study support test conflicted with the timed-paper restriction. It now checks denial during a paper and restored access after submission or timeout.
+- Characters opens independently of Tutor and preserves chat drafts. It reuses an active Chinese homework session when questions are allowed. For another subject at that stage it pauses homework to respect the single active session limit. It closes its own lookup session on exit. No audio or search text goes to Tutor. A local index covers 27,468 characters with at least one reading. Stroke outlines and recordings have narrower coverage. Writing from memory uses visual comparison without grading.
+- All 118 Flutter tests passed, including child-only routing, exam denial and retry, chat draft retention, session cleanup, synthetic voice and layout checks at 320, 768 and 1440 pixels. Flutter analysis and the release web build passed. Headless Chrome opened the standalone page with a synthetic session, loaded 晴 from cing4 with 12 outlines and completed hot reload. Physical microphones, audio playback and live providers remain unverified.
+- Earlier Tutor checks passed Ruff, the OpenAPI check and 95 targeted backend tests on disposable PostgreSQL 18 configured for UTC. Moving the page required no further backend changes.
 
 - The VPS client now runs in Python on Windows and macOS. PowerShell forwards to it. The original remote Bash procedure is unchanged. Three offline deployment tests passed on macOS. Both CLI modes also passed with real Git archives, Windows line endings, paths containing spaces and simulated build and network commands. Native Windows and a live deployment remain unverified.
 

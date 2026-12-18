@@ -17,6 +17,7 @@ from app.materials import retrieval
 from app.materials.admission import require_capture
 from app.materials.files import MAX_BYTES, SIGNATURES, TYPES
 from app.materials.service import MaterialService
+from app.practice_sets.player import active_exam
 
 router = APIRouter(
     prefix="/api/v1/children/{child_id}/materials",
@@ -124,9 +125,10 @@ async def start_homework(
         raise Failure.CHILD_REQUIRED.error()
     async with service.engine.begin() as db:
         child = await service.child(db, actor, child_id, lock=True)
-        return await sessions.open_session(
-            db, child, actor, body, key, service.identity.clock.now()
-        )
+        now = service.identity.clock.now()
+        if await active_exam(db, {"child": child_id, "household": actor.household_id}, now):
+            raise Failure.EXAM_TUTOR_UNAVAILABLE.error()
+        return await sessions.open_session(db, child, actor, body, key, now)
 
 
 @homework_router.post(

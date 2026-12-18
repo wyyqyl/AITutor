@@ -220,7 +220,10 @@ async def open_session(db, profile, actor, request, key, now, *, tutor=False):
         raise Failure.NOT_FOUND.error()
     config = await policy.current(db, child)
     limits = config.limits
-    if homework:
+    if homework and tutor:
+        # A standalone lookup must not claim a child's unfinished worksheet.
+        current = None
+    elif homework:
         current = await row(
             db,
             """SELECT * FROM focus_sessions f WHERE child_id=:s AND homework_subject=:sub

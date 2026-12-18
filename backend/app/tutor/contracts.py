@@ -49,9 +49,19 @@ class StartLesson(BaseModel):
         | None
     ) = None
     start_with_help: bool = False
+    character_lookup: bool = False
 
     @model_validator(mode="after")
     def objective(self):
+        if self.character_lookup:
+            if (
+                self.mode != "homework"
+                or self.subject != "chinese"
+                or self.start_with_help
+                or any((self.question, self.topic, self.capture_id, self.session_id))
+            ):
+                raise ValueError("Character lookup requires a separate Chinese session")
+            return self
         if self.mode == "homework":
             capture = (
                 self.session_id is not None

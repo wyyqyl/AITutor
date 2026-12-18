@@ -31,6 +31,7 @@ abstract class StartLesson with _$StartLesson {
     String? sessionId,
     String? captureId,
     String? question,
+    bool? characterLookup,
     required bool startWithHelp,
   }) = _StartLesson;
   @override

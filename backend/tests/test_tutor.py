@@ -338,6 +338,53 @@ def test_homework_method_example_and_fresh_check_in_each_subject(
     assert entry["subject"] == subject and entry["review_status"] == "needs_review"
 
 
+def test_only_checked_answers_unlock_solutions(world):
+    client, _, parent, child, root = _child(world)
+    assert (
+        client.put(
+            root + "/policy",
+            headers=key(parent),
+            json={"expected_version": 0, "limits": {"homework_solutions": True}},
+        ).status_code
+        == 200
+    )
+    initial = _post(
+        client,
+        root + "/tutor/lessons",
+        child,
+        {"mode": "homework", "subject": "math", "question": "27 + 38"},
+    )
+    path = _turn_path(root, initial)
+    asked = _turn(client, path, child, initial, "ask", "Can you give me another example?")
+    assert "solution" not in asked["actions"]
+    checked = _turn(client, path, child, asked, "answer", "64")
+    assert "solution" in checked["actions"]
+
+
+def test_local_character_lookup_has_voice_but_no_chat_or_model_turns(world):
+    client, _, parent, child, root = _child(world)
+    path = root + "/tutor/lessons"
+    body = {"mode": "homework", "subject": "chinese", "character_lookup": True}
+    assert client.post(path, headers=key(parent), json=body).status_code == 403
+    for extra in ({"question": "hello"}, {"subject": "math"}, {"start_with_help": True}):
+        assert client.post(path, headers=key(child), json={**body, **extra}).status_code == 422
+    request = key(child)
+    lesson = _post(client, path, child, body, request)
+    assert _post(client, path, child, body, request) == lesson
+    assert not lesson["actions"] and not lesson["question"] and not lesson["feedback"]
+    assert client.get(path + "/active", headers=child).json() is None
+    assert client.get(root + "/tutor/conversations", headers=child).json() == []
+    item = _turn_path(root, lesson)
+    assert client.post(item + "/voice", headers=key(child)).json()["seconds"] == 10
+    assert client.post(item + "/voice", headers=key(child)).status_code == 409
+    denied = client.post(
+        item + "/turns",
+        headers=key(child),
+        json={"command": "ask", "text": "Hi", "expected_version": 1},
+    )
+    assert denied.json()["code"] == "INVALID_REQUEST"
+
+
 def test_authorized_homework_call_and_solution_fence(world, monkeypatch):
     client, _, parent, child, root = _child(world)
     path = root + "/tutor/lessons"

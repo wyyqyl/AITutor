@@ -18,6 +18,7 @@ enum WorkspaceScreen {
   ),
   today('/today', Icons.today_outlined),
   tutor('/tutor', Icons.school_outlined),
+  characters('/characters', Icons.translate),
   exercise(
     '/library/exercise',
     Icons.edit_outlined,
@@ -69,5 +70,6 @@ enum WorkspaceScreen {
     progress => context.copy.myProgress,
     player => context.copy.practice,
     tutor => context.copy.tutor,
+    characters => context.copy.charactersTab,
   };
 }

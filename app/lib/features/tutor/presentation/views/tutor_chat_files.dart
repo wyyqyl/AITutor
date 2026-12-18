@@ -234,10 +234,12 @@ class TutorQuestionPicker extends StatefulWidget {
   const TutorQuestionPicker({
     super.key,
     required this.review,
+    required this.note,
     required this.load,
     required this.confirm,
   });
   final SchoolReview review;
+  final String note;
   final Future<Uint8List> Function(int) load;
   final void Function(int page, String question) confirm;
 
@@ -246,16 +248,25 @@ class TutorQuestionPicker extends StatefulWidget {
 }
 
 class _TutorQuestionPickerState extends State<TutorQuestionPicker> {
-  int _index = 0;
-  late final _question = TextEditingController(
-    text: _page.text.substring(0, _page.text.length.clamp(0, 1200)),
-  );
+  late int _index = widget.review.material.confirmed == null
+      ? 0
+      : widget.review.pages
+            .indexWhere((page) => page.text.isNotEmpty)
+            .clamp(0, widget.review.pages.length - 1);
+  late final _question = TextEditingController(text: _initialText());
   SchoolPage get _page => widget.review.pages[_index];
+
+  String _initialText() {
+    final text = String.fromCharCodes(_page.text.runes.take(1200));
+    if (widget.note.isEmpty || widget.review.material.confirmed != null) {
+      return text;
+    }
+    return [widget.note, if (text.isNotEmpty) text].join('\n');
+  }
 
   void _shift(int offset) {
     setState(() => _index += offset);
-    final text = _page.text;
-    _question.text = text.substring(0, text.length.clamp(0, 1200));
+    _question.text = _initialText();
   }
 
   @override
@@ -314,7 +325,9 @@ class _TutorQuestionPickerState extends State<TutorQuestionPicker> {
         ValueListenableBuilder(
           valueListenable: _question,
           builder: (_, value, _) => FilledButton(
-            onPressed: value.text.trim().isEmpty
+            onPressed:
+                value.text.trim().isEmpty ||
+                    value.text.trim().runes.length > 1200
                 ? null
                 : () {
                     widget.confirm(_page.number, value.text.trim());

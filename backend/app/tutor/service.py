@@ -89,22 +89,19 @@ class TutorService:
     async def _child(self, db, actor, child):
         if actor.role != "child":
             raise Failure.CHILD_REQUIRED.error()
-        return await self.identity.scoped_child(db, actor, child, lock=True)
+        profile = await self.identity.scoped_child(db, actor, child, lock=True)
+        if await active_exam(db, self._scope(actor, child), self.clock.now()):
+            raise Failure.EXAM_TUTOR_UNAVAILABLE.error()
+        return profile
 
     @staticmethod
     def _scope(actor, child):
         return {"child": child, "household": actor.household_id}
 
-    @staticmethod
-    async def _check_exam(db, scope, now):
-        if await active_exam(db, scope, now):
-            raise Failure.EXAM_TUTOR_UNAVAILABLE.error()
-
     async def _access(self, db, actor, child, session):
         profile = await self._child(db, actor, child)
         scope = self._scope(actor, child)
         now = self.clock.now()
-        await self._check_exam(db, scope, now)
         lesson = await row(
             db,
             """
@@ -120,12 +117,13 @@ class TutorService:
         return Access(profile, scope, dict(lesson), focus, config)
 
     async def start(self, actor, child, body, key):
-        fingerprint = hashlib.sha256(body.model_dump_json().encode()).hexdigest()
+        # Preserve idempotency for requests made before local lookup was added.
+        excluded = set() if body.character_lookup else {"character_lookup"}
+        fingerprint = hashlib.sha256(body.model_dump_json(exclude=excluded).encode()).hexdigest()
         async with self.engine.begin() as db:
             profile = await self._child(db, actor, child)
             scope = self._scope(actor, child)
             now = self.clock.now()
-            await self._check_exam(db, scope, now)
             prior = await row(
                 db,
                 "SELECT * FROM tutor_lessons WHERE child_id=:child AND start_key=:key",
@@ -141,7 +139,7 @@ class TutorService:
                 return dto.LessonView(focus=focus_dto.FocusView(reason="POLICY_REVOKED"))
             session, capture, topic, exercise = body.session_id, None, body.topic, None
             if body.mode == "homework":
-                if body.question is not None:
+                if body.question is not None or body.character_lookup:
                     focus = await sessions.open_session(
                         db,
                         profile,
@@ -149,6 +147,7 @@ class TutorService:
                         focus_dto.OpenHomework(subject=body.subject, goal="understand"),
                         uuid5(key, "open-homework"),
                         now,
+                        tutor=body.character_lookup,
                     )
                     if not focus.lease_until:
                         return dto.LessonView(focus=focus)
@@ -189,10 +188,13 @@ class TutorService:
                     if not capture:
                         raise Failure.NOT_FOUND.error()
                     prompt = capture["prompt"]
-                if not prompt:
+                if not prompt and not body.character_lookup:
                     raise Failure.INVALID_REQUEST.error()
-                topic, _ = homework_topic(body.subject, prompt)
-                if body.question is not None or body.start_with_help or reject_instruction(prompt):
+                if prompt:
+                    topic, _ = homework_topic(body.subject, prompt)
+                if prompt and (
+                    body.question is not None or body.start_with_help or reject_instruction(prompt)
+                ):
                     phrase = prompt[:500]
                     if reject_instruction(prompt):
                         phrase = "prompt injection"
@@ -262,7 +264,8 @@ class TutorService:
                 now=now,
                 key=key,
                 fp=fingerprint,
-                question=body.question,
+                # Local lookups have no transcript and never enter the chat history.
+                question="" if body.character_lookup else body.question,
             )
             return await self._view(db, await self._access(db, actor, child, session))
 
@@ -274,6 +277,7 @@ class TutorService:
                 """
                 SELECT l.session_id FROM tutor_lessons l JOIN focus_sessions f ON f.id=l.session_id
                 WHERE l.child_id=:child AND l.household_id=:household
+                  AND l.typed_question IS DISTINCT FROM ''
                   AND f.deadline>:now AND f.state<>'FINISHED'
                 ORDER BY (f.device_id=:device) DESC,l.created_at DESC,l.session_id DESC LIMIT 1
             """,
@@ -381,7 +385,7 @@ class TutorService:
             language=lesson["language"],
             turns_remaining=max(0, access.config.limits.session_turns - focus.turns),
         )
-        if not focus.lease_until:
+        if not focus.lease_until or lesson["typed_question"] == "":
             response.feedback = feedback
             return response
         latest = await self._latest(db, lesson["session_id"])
@@ -407,6 +411,8 @@ class TutorService:
 
     async def _actions(self, db, access):
         lesson = access.lesson
+        if lesson["typed_question"] == "":
+            return ()
         available = controls(lesson["mode"], lesson["stage"])
         if await self._solution(db, access) is not None:
             return (*available, "solution")
@@ -429,7 +435,8 @@ class TutorService:
         attempted = await db.scalar(
             text("""
                 SELECT 1 FROM tutor_turns WHERE session_id=:id AND status='completed'
-                  AND response IS NOT NULL LIMIT 1
+                  AND response IS NOT NULL AND feedback->>'outcome' IN ('correct','incorrect','partial')
+                  LIMIT 1
             """),
             {"id": lesson["session_id"]},
         )

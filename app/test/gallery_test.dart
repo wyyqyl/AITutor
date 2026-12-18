@@ -8,6 +8,7 @@ import 'package:ai_tutor/core/ai_tutor_app.dart';
 import 'package:ai_tutor/core/navigation/workspace_screen.dart';
 import 'package:ai_tutor/core/navigation/app_router.dart';
 import 'package:ai_tutor/core/display_preferences.dart';
+import 'package:ai_tutor/core/platform/local_speech.dart';
 import 'package:ai_tutor/core/session/identity_session.dart';
 import 'package:ai_tutor/core/ui/design.dart'
     show ActionSpinner, LoadingSkeleton, MetadataBadge, Panel;
@@ -19,6 +20,10 @@ import 'package:ai_tutor/features/settings/data/models/family_access_dto.dart';
 import 'package:ai_tutor/features/settings/data/repositories/family_access_repository.dart';
 import 'package:ai_tutor/features/settings/data/repositories/family_repository.dart';
 import 'package:ai_tutor/features/tutor/data/repositories/tutor_repository.dart';
+import 'package:ai_tutor/features/characters/presentation/view_models/character_lookup_view_model.dart';
+import 'package:ai_tutor/features/tutor/presentation/view_models/tutor_chat_view_model.dart';
+import 'package:ai_tutor/features/tasks/data/repositories/stroke_repository.dart';
+import 'package:ai_tutor/features/materials/data/repositories/material_repository.dart';
 import 'package:ai_tutor/features/progress/data/repositories/progress_repository.dart';
 import 'package:ai_tutor/core/api/api_transport.dart';
 import 'package:ai_tutor/core/navigation/paths.dart';
@@ -247,7 +252,66 @@ class _Repository
   Future<ReviewQueueStatus> reviewQueueStatus(String child) async =>
       (dueCount: reviewCount, nextDueAt: null);
   @override
-  Future<TutorLesson?> activeTutorLesson(String child) async => null;
+  Future<TutorLesson?> activeTutorLesson(String child) async {
+    if (exam) throw const IdentityFailure('EXAM_TUTOR_UNAVAILABLE');
+    return chats.values.lastOrNull?.lesson;
+  }
+
+  bool exam = false;
+  String? openedSubject, lessonSubject;
+  Completer<void>? heartbeat;
+  int permits = 0;
+  bool voiceAllowed = true;
+  bool lookupFinished = false;
+
+  @override
+  Future<HomeworkState> startHomework(
+    String child,
+    String subject,
+    String goal,
+  ) async {
+    openedSubject = subject;
+    return HomeworkState(
+      id: 'sheet',
+      reason: 'ACTIVE',
+      version: 1,
+      leaseUntil: DateTime.now()
+          .add(const Duration(minutes: 2))
+          .toIso8601String(),
+    );
+  }
+
+  @override
+  Future<TutorLesson> startCharacterLookup(String child) =>
+      tutorLesson(child, 'lookup');
+
+  @override
+  Future<TutorLesson> tutorLesson(String child, String session) async {
+    if (exam) throw const IdentityFailure('EXAM_TUTOR_UNAVAILABLE');
+    if (chats[session] case final chat?) return chat.lesson;
+    return TutorLesson(
+      status: 'ready',
+      focus: HomeworkState(
+        id: session,
+        version: 1,
+        reason: 'ACTIVE',
+        leaseUntil: DateTime.now()
+            .add(const Duration(seconds: 30))
+            .toIso8601String(),
+      ),
+    );
+  }
+
+  @override
+  Future<TutorVoiceWindow> reserveVoice(String child, String session) async {
+    expect(session, 'lookup');
+    permits++;
+    if (!voiceAllowed) throw const IdentityFailure('VOICE_LIMIT');
+    return TutorVoiceWindow(
+      seconds: 5,
+      expiresAt: DateTime.now().add(const Duration(seconds: 5)),
+    );
+  }
 
   final chats = <String, TutorConversation>{};
   int chatStarts = 0;
@@ -275,6 +339,7 @@ class _Repository
     String? question,
   }) async {
     chatStarts++;
+    lessonSubject = subject;
     if (failFirstChat && chatStarts == 1) {
       throw const IdentityFailure('IDENTITY_UNAVAILABLE');
     }
@@ -284,7 +349,11 @@ class _Repository
         id: id,
         reason: 'ACTIVE',
         leaseUntil: DateTime.now()
-            .add(const Duration(minutes: 5))
+            .add(
+              heartbeat == null
+                  ? const Duration(minutes: 5)
+                  : const Duration(seconds: 11),
+            )
             .toIso8601String(),
       ),
       mode: mode,
@@ -323,6 +392,14 @@ class _Repository
     HomeworkState focus,
     String action,
   ) async {
+    if (action == 'heartbeat') {
+      await heartbeat?.future;
+      return focus;
+    }
+    if (focus.id == 'lookup' && action == 'finish') {
+      lookupFinished = true;
+      return focus.copyWith(reason: 'FINISHED', leaseUntil: null);
+    }
     final paused = focus.copyWith(reason: 'PAUSED', leaseUntil: null);
     final chat = chats[focus.id]!;
     chats[focus.id!] = chat.copyWith(
@@ -388,6 +465,90 @@ class _Session extends IdentitySession {
   final _Repository repository;
   @override
   bool get connected => true;
+}
+
+class _Worksheet implements MaterialRepository {
+  final confirmations = <String>[];
+  final sheet = const SchoolMaterial(
+    id: 'worksheet',
+    name: 'Worksheet.pdf',
+    state: 'review',
+    version: 1,
+    revision: 1,
+  );
+  @override
+  Future<SchoolMaterial> submitCapture(
+    String child,
+    String session,
+    String kind,
+    Uint8List bytes, {
+    String mime = 'image/png',
+    String? name,
+  }) async => sheet;
+  @override
+  Future<SchoolReview> readCapture(
+    String child,
+    String session,
+    String id,
+  ) async => SchoolReview(
+    material: sheet,
+    pages: const [
+      SchoolPage(
+        number: 1,
+        text: '晴天',
+        method: 'manual',
+        kind: 'question',
+        region: [0, 0, 1, 1],
+      ),
+    ],
+  );
+  @override
+  Future<SchoolMaterial> confirmCapture(
+    String child,
+    String session,
+    SchoolReview review,
+    String value, {
+    int? page,
+  }) async {
+    confirmations.add(value);
+    return sheet.copyWith(version: 2, revision: 2, confirmed: 2);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _CharacterFixture implements StrokeRepository {
+  _CharacterFixture(this.sunny);
+  final StrokeOrder sunny;
+  @override
+  Future<StrokeOrder?> read(String character) async => sunny;
+  @override
+  Future<List<CharacterMatch>> find(String query, String language) async {
+    expect(query, '晴天');
+    final reading = language == 'yue' ? 'cing4' : 'qíng';
+    return [
+      (character: '晴', reading: reading, example: '晴天'),
+      (character: '情', reading: reading, example: '心情'),
+    ];
+  }
+}
+
+class _LookupSpeech implements LocalSpeech {
+  String? heardLocale;
+  @override
+  Future<bool> available(String locale) async => true;
+  @override
+  Future<String> listen(String locale, int millis) async {
+    expect(millis, inInclusiveRange(1, 5000));
+    heardLocale = locale;
+    return '晴天';
+  }
+
+  @override
+  void cancel() {}
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _TutorFiles extends MaterialFilePicker {
@@ -798,6 +959,9 @@ Future<ProviderContainer> _pumpApp(
   _Tasks? tasks,
   _FamilyAccess? access,
   MaterialFilePicker? sourcePicker,
+  MaterialRepository? worksheet,
+  LocalSpeech? speech,
+  StrokeRepository? strokes,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = Size(width, 944);
@@ -809,6 +973,11 @@ Future<ProviderContainer> _pumpApp(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        if (worksheet != null)
+          materialRepositoryProvider.overrideWith((_) async => worksheet),
+        if (speech != null) lookupSpeechProvider.overrideWithValue(speech),
+        if (strokes != null)
+          strokeRepositoryProvider.overrideWithValue(strokes),
         if (sourcePicker != null)
           materialFilePickerProvider.overrideWithValue(sourcePicker),
         identitySessionProvider.overrideWithValue(session),
@@ -837,6 +1006,214 @@ Future<ProviderContainer> _pumpApp(
 }
 
 void main() {
+  final composer = find.byKey(const ValueKey('tutor-chat-composer'));
+  final send = find.widgetWithIcon(IconButton, Icons.arrow_upward);
+  testWidgets(
+    'Tutor heartbeat keeps typing focus and exam denial hides saved hints',
+    (tester) async {
+      final session = _Session()..signedIn((isParent: false, childId: 'child'));
+      final repo = session.repository..heartbeat = Completer<void>();
+      final scope = await _pumpApp(tester, session, width: 1440);
+      final router = scope.read(appRouterProvider)
+        ..go(WorkspaceScreen.tutor.path);
+      await tester.pumpAndSettle();
+      await tester.enterText(composer, '2 + 3');
+      await tester.pumpAndSettle();
+      await tester.tap(send);
+      await tester.pumpAndSettle();
+      await tester.enterText(composer, 'I think');
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump();
+      expect(
+        scope.read(tutorChatViewModelProvider(session, 'child')).refreshing,
+        isTrue,
+      );
+      expect(tester.widget<TextField>(composer).focusNode!.hasFocus, isTrue);
+      repo.heartbeat!.complete();
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(composer).focusNode!.hasFocus, isTrue);
+      expect(find.text('Add fractions'), findsWidgets);
+      router.go(WorkspaceScreen.today.path);
+      await tester.pumpAndSettle();
+      repo.exam = true;
+      router.go(WorkspaceScreen.tutor.path);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Tutor is available after'), findsOneWidget);
+      expect(find.text('Add fractions'), findsNothing);
+      expect(find.text('2 + 3'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'Tutor confirms the worksheet note once and keeps its chosen subject on retry',
+    (tester) async {
+      final session = _Session()..signedIn((isParent: false, childId: 'child'));
+      final repo = session.repository..failFirstChat = true;
+      final worksheet = _Worksheet();
+      final scope = await _pumpApp(
+        tester,
+        session,
+        sourcePicker: _TutorFiles(),
+        worksheet: worksheet,
+      );
+      scope.read(appRouterProvider).go(WorkspaceScreen.tutor.path);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Upload file'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Subject'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Chinese').last);
+      await tester.pumpAndSettle();
+      await tester.tap(send);
+      await tester.pumpAndSettle();
+      await tester.enterText(composer, 'How do I write this?');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Worksheet.pdf'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Ask about this question'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Try again'));
+      await tester.pumpAndSettle();
+      expect(worksheet.confirmations, ['How do I write this?\n晴天']);
+      expect(repo.openedSubject, 'chinese');
+      expect(repo.lessonSubject, 'chinese');
+      expect(repo.chatStarts, 2);
+    },
+  );
+
+  testWidgets('Characters preserves the active Chinese chat and its draft', (
+    tester,
+  ) async {
+    final session = _Session()..signedIn((isParent: false, childId: 'child'));
+    final repo = session.repository;
+    final scope = await _pumpApp(tester, session, width: 390);
+    scope.read(appRouterProvider).go(WorkspaceScreen.tutor.path);
+    await tester.pumpAndSettle();
+    await tester.enterText(composer, '晴天');
+    await tester.pumpAndSettle();
+    await tester.tap(send);
+    await tester.pumpAndSettle();
+    await tester.enterText(composer, '再講一次');
+    await tester.pumpAndSettle();
+    expect(find.text('How do I write this character?'), findsNothing);
+    await tester.tap(find.text('Characters'));
+    await tester.pumpAndSettle();
+    expect(find.text('How do I write this character?'), findsOneWidget);
+    expect(composer, findsNothing);
+    final provider = tutorChatViewModelProvider(session, 'child');
+    expect(
+      scope.read(characterLookupViewModelProvider(session, 'child')).value?.id,
+      scope.read(provider).selected,
+    );
+    await tester.tap(find.text('Tutor').last);
+    await tester.pumpAndSettle();
+    expect(repo.lookupFinished, isFalse);
+    expect(repo.chatStarts, 1);
+    expect(tester.widget<TextField>(composer).controller!.text, '再講一次');
+  });
+
+  testWidgets(
+    'Characters pauses other homework and releases its own session on exit',
+    (tester) async {
+      final session = _Session()..signedIn((isParent: false, childId: 'child'));
+      final repo = session.repository;
+      await repo.startTutorLesson(
+        'child',
+        mode: 'homework',
+        subject: 'math',
+        language: 'en',
+        question: '2 + 3',
+      );
+      final scope = await _pumpApp(tester, session, width: 1440);
+      await tester.tap(find.text('Characters'));
+      await tester.pumpAndSettle();
+      expect(repo.chats.values.single.lesson.focus.reason, 'PAUSED');
+      expect(find.text('Speak'), findsOneWidget);
+      scope.read(appRouterProvider).go(WorkspaceScreen.today.path);
+      await tester.pumpAndSettle();
+      expect(repo.lookupFinished, isTrue);
+    },
+  );
+
+  testWidgets(
+    'Characters honours exam restrictions and retries in the child workspace',
+    (tester) async {
+      final session = _Session()..signedIn((isParent: false, childId: 'child'));
+      session.repository.exam = true;
+      final scope = await _pumpApp(tester, session, width: 390);
+      scope.read(appRouterProvider).go(WorkspaceScreen.characters.path);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Tutor is available after'), findsOneWidget);
+      expect(find.text('Speak'), findsNothing);
+      session.repository.exam = false;
+      await tester.tap(find.text('Try again'));
+      await tester.pumpAndSettle();
+      scope.read(displayPreferencesProvider.notifier).setChinese(true);
+      await tester.pumpAndSettle();
+      expect(find.text('查字'), findsWidgets);
+      expect(find.text('呢個字點寫？'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Characters opens directly, respects voice limits and supports recall across layouts',
+    (tester) async {
+      final session = _Session()..signedIn((isParent: false, childId: 'child'));
+      final speech = _LookupSpeech();
+      final sunny = await tester.runAsync(
+        () => AssetStrokeRepository(rootBundle).read('晴'),
+      );
+      final scope = await _pumpApp(
+        tester,
+        session,
+        strokes: _CharacterFixture(sunny!),
+        speech: speech,
+        width: 320,
+      );
+      await tester.tap(find.text('Characters'));
+      await tester.pumpAndSettle();
+      expect(composer, findsNothing);
+      session.repository.voiceAllowed = false;
+      await tester.tap(find.text('Speak'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Voice time is up'), findsOneWidget);
+      expect(speech.heardLocale, isNull);
+      session.repository.voiceAllowed = true;
+      await tester.tap(find.text('Speak'));
+      await tester.pumpAndSettle();
+      expect(speech.heardLocale, 'zh-HK');
+      expect(session.repository.permits, 2);
+      expect(find.text('情'), findsOneWidget);
+      await tester.tap(find.text('晴'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('stroke-demo')), findsOneWidget);
+      for (final width in [320.0, 768.0, 1440.0]) {
+        tester.view.physicalSize = Size(width, 850);
+        await tester.pumpAndSettle();
+        expect(find.text('cing4'), findsOneWidget);
+        expect(find.text('qíng'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
+      await tester.tap(find.text('Write from memory'));
+      await tester.pumpAndSettle();
+      expect(find.text('晴天'), findsNothing);
+      await tester.tap(find.text('Compare my writing'));
+      await tester.pumpAndSettle();
+      expect(find.text('晴天'), findsOneWidget);
+      await tester.tap(find.text('Choose another character'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Mandarin'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Speak'));
+      await tester.pumpAndSettle();
+      expect(speech.heardLocale, 'zh-CN');
+      scope.read(appRouterProvider).go(WorkspaceScreen.today.path);
+      await tester.pumpAndSettle();
+      expect(session.repository.lookupFinished, isTrue);
+      expect(session.repository.chatStarts, 0);
+    },
+  );
+
   testWidgets(
     'Tutor redesign preserves drafts and reopens chat across layouts',
     (tester) async {

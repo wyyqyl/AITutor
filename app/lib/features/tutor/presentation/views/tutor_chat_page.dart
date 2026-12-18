@@ -471,8 +471,9 @@ class _Composer extends StatelessWidget {
     final canSend =
         available &&
         canType &&
-        (draft.text.trim().isNotEmpty ||
-            draft.files.any((file) => file.uploaded == null)) &&
+        (draft.files.isEmpty
+            ? draft.text.trim().isNotEmpty
+            : draft.files.any((file) => file.uploaded == null)) &&
         (lesson?.status ?? 'ready') == 'ready';
     final preparing = draft.files.any((file) => file.uploaded?.active == true);
     final needsQuestion = draft.files.any((file) => file.review != null);
@@ -501,6 +502,7 @@ class _Composer extends StatelessWidget {
           context: context,
           builder: (_) => TutorQuestionPicker(
             review: review,
+            note: draft.text.trim(),
             load: (page) => model.preview(id, review.material.id, page),
             confirm: (page, question) =>
                 unawaited(model.confirmFile(language, review, page, question)),
@@ -544,6 +546,30 @@ class _Composer extends StatelessWidget {
                         spacing: 6,
                         runSpacing: 5,
                         children: [
+                          PopupMenuButton<String>(
+                            enabled: available && draft.capture?.id == null,
+                            tooltip: c.hwSubject,
+                            initialValue: model.worksheetSubject(language),
+                            onSelected: model.chooseSubject,
+                            itemBuilder: (_) => [
+                              for (final code in subjectCodes)
+                                PopupMenuItem(
+                                  value: code,
+                                  child: Text(subjectLabel(context, code)),
+                                ),
+                            ],
+                            child: Chip(
+                              label: Text(
+                                '${c.hwSubject} · ${subjectLabel(context, model.worksheetSubject(language))}',
+                              ),
+                              avatar: Icon(
+                                draft.capture?.id == null
+                                    ? Icons.expand_more
+                                    : Icons.lock_outline,
+                                size: 18,
+                              ),
+                            ),
+                          ),
                           for (final file in draft.files)
                             SizedBox(
                               width: width,
@@ -661,7 +687,7 @@ class _Composer extends StatelessWidget {
                     key: const ValueKey('tutor-chat-composer'),
                     controller: controller,
                     focusNode: focus,
-                    enabled: available && canType,
+                    enabled: (available || view.refreshing) && canType,
                     minLines: 1,
                     maxLines: 4,
                     maxLength: view.selected == null ? 1200 : 500,

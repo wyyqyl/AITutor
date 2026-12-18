@@ -41,6 +41,7 @@ abstract class TutorDraftFile with _$TutorDraftFile {
 abstract class TutorDraft with _$TutorDraft {
   const factory TutorDraft({
     @Default('') String text,
+    String? subject,
     @Default([]) List<TutorDraftFile> files,
     HomeworkState? capture,
     LessonFeedback? notice,
@@ -59,6 +60,7 @@ abstract class TutorChatState with _$TutorChatState {
     String? pendingText,
     @Default(true) bool restoring,
     @Default(false) bool busy,
+    @Default(false) bool refreshing,
     @Default(false) bool historyLoading,
     @Default(false) bool hasMore,
     @Default(true) bool historyPanel,
@@ -67,6 +69,10 @@ abstract class TutorChatState with _$TutorChatState {
   }) = _TutorChatState;
 
   TutorDraft get draft => drafts[selected] ?? const TutorDraft();
+
+  bool get examBlocked =>
+      loadError is IdentityFailure &&
+      (loadError as IdentityFailure).code == 'EXAM_TUTOR_UNAVAILABLE';
 }
 
 @Riverpod(keepAlive: true)
@@ -77,6 +83,7 @@ class TutorChatViewModel extends _$TutorChatViewModel {
   Timer? _timer;
   DateTime _lastInput = DateTime.now();
   bool _visible = false;
+  bool _recheck = false;
   HomeworkState? _otherFocus;
   TutorConversationSummary? _cursor;
 
@@ -103,8 +110,20 @@ class TutorChatViewModel extends _$TutorChatViewModel {
     return const TutorChatState();
   }
 
-  Future<T> _tutor<T>(Future<T> Function(TutorRepository) work) =>
-      session.request(ref.read(tutorRepositoryProvider.future), work);
+  Future<T> _tutor<T>(Future<T> Function(TutorRepository) work) async {
+    try {
+      return await session.request(
+        ref.read(tutorRepositoryProvider.future),
+        work,
+      );
+    } on IdentityFailure catch (error) {
+      if (ref.mounted && error.code == 'EXAM_TUTOR_UNAVAILABLE') {
+        _retry.clear();
+        state = TutorChatState(restoring: false, loadError: error);
+      }
+      rethrow;
+    }
+  }
 
   Future<T> _material<T>(Future<T> Function(MaterialRepository) work) =>
       session.request(ref.read(materialRepositoryProvider.future), work);
@@ -117,7 +136,21 @@ class TutorChatViewModel extends _$TutorChatViewModel {
     _timer?.cancel();
     if (visible) {
       interact();
+      if (_recheck) {
+        _recheck = false;
+        Future<void>.microtask(() async {
+          if (ref.mounted && _visible) await reload();
+        });
+      }
       _timer = Timer.periodic(const Duration(seconds: 3), (_) => _tick());
+    } else {
+      _recheck = true;
+      // Recheck exam access before redisplaying a retained conversation.
+      Future<void>.microtask(() {
+        if (ref.mounted && !_visible) {
+          state = state.copyWith(restoring: true, history: const []);
+        }
+      });
     }
   }
 
@@ -130,6 +163,12 @@ class TutorChatViewModel extends _$TutorChatViewModel {
     interact();
     _retry.remove(state.selected);
     _saveDraft(state.draft.copyWith(text: text, error: null));
+  }
+
+  void chooseSubject(String subject) {
+    if (state.draft.capture?.id != null) return;
+    _retry.remove(state.selected);
+    _saveDraft(state.draft.copyWith(subject: subject, error: null));
   }
 
   void removeFile(TutorDraftFile file) {
@@ -148,7 +187,9 @@ class TutorChatViewModel extends _$TutorChatViewModel {
     try {
       final active = await _tutor((r) => r.activeTutorLesson(child));
       if (!ref.mounted) return;
-      if (active?.mode == 'homework' && active?.focus.id != null) {
+      if (state.selected case final id?) {
+        await _load(id);
+      } else if (active?.mode == 'homework' && active?.focus.id != null) {
         try {
           await _load(active!.focus.id!);
         } on IdentityFailure catch (error) {
@@ -162,7 +203,7 @@ class TutorChatViewModel extends _$TutorChatViewModel {
     } finally {
       if (ref.mounted) state = state.copyWith(restoring: false);
     }
-    if (ref.mounted) await loadHistory();
+    if (ref.mounted && state.loadError == null) await loadHistory();
   }
 
   Future<void> reload() async {
@@ -171,13 +212,13 @@ class TutorChatViewModel extends _$TutorChatViewModel {
   }
 
   Future<void> loadHistory({bool more = false}) async {
-    if (state.historyLoading) return;
+    if (state.historyLoading || state.examBlocked) return;
     state = state.copyWith(historyLoading: true, historyError: null);
     try {
       final page = await _tutor(
         (r) => r.conversations(child, before: more ? _cursor : null),
       );
-      if (!ref.mounted) return;
+      if (!ref.mounted || state.examBlocked) return;
       _cursor = page.lastOrNull;
       final history = {
         if (more)
@@ -202,7 +243,7 @@ class TutorChatViewModel extends _$TutorChatViewModel {
   }
 
   Future<void> select(String? id) async {
-    if (id == state.selected) return;
+    if (id == state.selected || state.examBlocked) return;
     await _run(() async {
       final lesson = state.conversation?.lesson;
       if (lesson?.status == 'pending' && lesson!.focus.active) {
@@ -321,7 +362,7 @@ class TutorChatViewModel extends _$TutorChatViewModel {
       return 'science';
     }
     if (RegExp(r'[\u3400-\u9fff]').hasMatch(value)) return 'chinese';
-    return value.isEmpty ? 'math' : (language == 'zh-HK' ? 'chinese' : 'other');
+    return value.isNotEmpty && language == 'zh-HK' ? 'chinese' : 'other';
   }
 
   Future<void> send(String language) {
@@ -358,16 +399,16 @@ class TutorChatViewModel extends _$TutorChatViewModel {
     }, retryable: true);
   }
 
+  String worksheetSubject(String language) =>
+      state.draft.subject ?? _subject(state.draft.text.trim(), language);
+
   Future<void> _upload(String language) async {
     final draft = state.draft;
+    final subject = worksheetSubject(language);
     var focus = draft.capture;
     if (focus?.id == null) {
       focus = await _tutor(
-        (r) => r.startHomework(
-          child,
-          _subject(draft.text, language),
-          'understand',
-        ),
+        (r) => r.startHomework(child, subject, 'understand'),
       );
     }
     if (focus != null && focus.id != null && !_live(focus)) {
@@ -375,7 +416,7 @@ class TutorChatViewModel extends _$TutorChatViewModel {
       focus = await _tutor((r) => r.homeworkCommand(child, previous, 'resume'));
     }
     if (!ref.mounted) return;
-    _saveDraft(state.draft.copyWith(capture: focus));
+    _saveDraft(state.draft.copyWith(capture: focus, subject: subject));
     if (focus?.active != true) return;
     final id = focus!.id!;
     for (final (index, item) in state.draft.files.indexed) {
@@ -441,9 +482,30 @@ class TutorChatViewModel extends _$TutorChatViewModel {
     }
     final draft = state.draft;
     final id = draft.capture!.id!;
-    if (review.material.confirmed == null) {
-      await _material(
-        (r) => r.confirmCapture(child, id, review, question, page: page),
+    final index = draft.files.indexWhere(
+      (f) => f.uploaded?.id == review.material.id,
+    );
+    if (index < 0) return;
+    final file = draft.files[index];
+    final current = file.review!;
+    if (current.material.confirmed == null ||
+        !current.pages.any((p) => p.number == page && p.text == question)) {
+      final confirmed = await _material(
+        (r) => r.confirmCapture(child, id, current, question, page: page),
+      );
+      if (!ref.mounted) return;
+      _updateFile(
+        index,
+        file.copyWith(
+          uploaded: confirmed,
+          review: current.copyWith(
+            material: confirmed,
+            pages: [
+              for (final p in current.pages)
+                p.copyWith(text: p.number == page ? question : ''),
+            ],
+          ),
+        ),
       );
     }
     if (!ref.mounted) return;
@@ -452,7 +514,7 @@ class TutorChatViewModel extends _$TutorChatViewModel {
       (r) => r.startTutorLesson(
         child,
         mode: 'homework',
-        subject: _subject(draft.text, language),
+        subject: draft.subject!,
         language: language,
         session: id,
         capture: review.material.id,
@@ -578,16 +640,22 @@ class TutorChatViewModel extends _$TutorChatViewModel {
       _retry.remove(key);
       _saveDraft(state.draft.copyWith(error: null, notice: null));
     }
-    state = state.copyWith(busy: true);
+    state = state.copyWith(busy: true, refreshing: background);
     try {
       await action();
     } catch (error) {
-      if (ref.mounted) {
+      if (ref.mounted && !state.examBlocked) {
         if (retryable && key == state.selected) _retry[key] = action;
         _saveDraft(state.draft.copyWith(error: error));
       }
     } finally {
-      if (ref.mounted) state = state.copyWith(busy: false, pendingText: null);
+      if (ref.mounted) {
+        state = state.copyWith(
+          busy: false,
+          refreshing: false,
+          pendingText: null,
+        );
+      }
     }
   }
 

@@ -967,6 +967,22 @@ void main() {
 
   testWidgets('Learn uses bundled paths for each character', (tester) async {
     final bundled = AssetStrokeRepository(rootBundle);
+    await tester.runAsync(() async {
+      for (final (query, language) in [
+        ('cing4', 'yue'),
+        ('qing', 'cmn'),
+        ('qíng', 'cmn'),
+        ('晴天', 'yue'),
+      ]) {
+        final matches = await bundled.find(query, language);
+        expect(matches.map((item) => item.character), containsAll(['晴', '情']));
+        expect(
+          matches.firstWhere((item) => item.character == '晴').example,
+          '晴天',
+        );
+      }
+      expect(await bundled.find('missing', 'cmn'), isEmpty);
+    });
     final values = await tester.runAsync(
       () async => {
         for (final letter in ['必', '雨', '望', '亮'])
@@ -1566,6 +1582,8 @@ void main() {
 }
 
 class _Strokes implements StrokeRepository {
+  @override
+  Future<List<CharacterMatch>> find(String query, String language) async => [];
   const _Strokes(this.values);
   final Map<String, StrokeOrder?> values;
 

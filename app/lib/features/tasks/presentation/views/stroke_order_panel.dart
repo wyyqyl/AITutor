@@ -22,10 +22,12 @@ class StrokeOrderPanel extends ConsumerWidget {
     required this.character,
     required this.showLoading,
     required this.pronounce,
+    this.allowRecall = false,
   });
   final String word;
   final String character;
   final bool showLoading;
+  final bool allowRecall;
   final Future<bool> Function(String, String, String) pronounce;
 
   @override
@@ -46,6 +48,7 @@ class StrokeOrderPanel extends ConsumerWidget {
                 character: character,
                 word: word,
                 pronounce: pronounce,
+                allowRecall: allowRecall,
               ),
       ),
     );
@@ -59,10 +62,12 @@ class _StrokePreview extends StatefulWidget {
     required this.character,
     required this.word,
     required this.pronounce,
+    required this.allowRecall,
   });
   final StrokeOrder order;
   final String character;
   final String word;
+  final bool allowRecall;
   final Future<bool> Function(String, String, String) pronounce;
 
   @override
@@ -85,6 +90,7 @@ class _StrokePreviewState extends State<_StrokePreview> {
   Timer? _timer;
   late int _step = _paths.length;
   bool _tracing = false;
+  bool _hidden = false;
   _Grid _grid = _Grid.blank;
 
   @override
@@ -124,6 +130,7 @@ class _StrokePreviewState extends State<_StrokePreview> {
     setState(() {
       _timer = null;
       _tracing = false;
+      _hidden = false;
       _step = _paths.length;
     });
   }
@@ -133,6 +140,7 @@ class _StrokePreviewState extends State<_StrokePreview> {
     setState(() {
       if (_step == _paths.length || _tracing) _step = 1;
       _tracing = false;
+      _hidden = false;
       _timer = Timer.periodic(const Duration(milliseconds: 550), (timer) {
         setState(() {
           if (_step < _paths.length) _step++;
@@ -197,6 +205,7 @@ class _StrokePreviewState extends State<_StrokePreview> {
           width: math.min(292, constraints.maxWidth),
           child: _demo(),
         );
+        if (_hidden) return Center(child: demo);
         if (constraints.maxWidth >= 546) {
           return Row(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -414,7 +423,7 @@ class _StrokePreviewState extends State<_StrokePreview> {
                   ),
                 ),
               ),
-            if (!reducedMotion)
+            if (!reducedMotion && !_hidden)
               PositionedDirectional(
                 bottom: 0,
                 end: 0,
@@ -433,7 +442,9 @@ class _StrokePreviewState extends State<_StrokePreview> {
               child: IconButton.filledTonal(
                 style: buttonStyle,
                 tooltip: c.dictationStrokeStop,
-                onPressed: _tracing || _step < total ? _stop : null,
+                onPressed: !_hidden && (_tracing || _step < total)
+                    ? _stop
+                    : null,
                 icon: const Icon(Icons.stop),
               ),
             ),
@@ -451,6 +462,17 @@ class _StrokePreviewState extends State<_StrokePreview> {
             ),
           ],
         ),
+        if (widget.allowRecall)
+          OutlinedButton.icon(
+            icon: Icon(
+              _hidden ? Icons.visibility : Icons.visibility_off_outlined,
+            ),
+            label: Text(_hidden ? c.tutorCompare : c.tutorRecall),
+            onPressed: () {
+              if (!_hidden) _trace();
+              setState(() => _hidden = !_hidden);
+            },
+          ),
         Wrap(
           alignment: WrapAlignment.center,
           spacing: 8,
@@ -500,6 +522,7 @@ class _StrokePreviewState extends State<_StrokePreview> {
         _grid,
         _ink,
         _inkChanges,
+        _hidden,
       ),
     );
     if (!_tracing) return ExcludeSemantics(child: drawing);
@@ -603,7 +626,9 @@ class _StrokePainter extends CustomPainter {
     this.grid,
     this.ink,
     Listenable changes,
+    this.hidden,
   ) : super(repaint: changes);
+  final bool hidden;
   final List<Path> paths;
   final int step;
   final ColorScheme color;
@@ -640,7 +665,7 @@ class _StrokePainter extends CustomPainter {
       ..color = Color.lerp(color.outlineVariant, color.outline, 0.35)!;
     final complete = Paint()..color = color.onSurface;
     final current = Paint()..color = color.primary;
-    for (var index = step; index < paths.length; index++) {
+    for (var index = step; !hidden && index < paths.length; index++) {
       canvas.drawPath(paths[index], ghost);
     }
     for (var index = 0; index < step; index++) {
@@ -671,6 +696,7 @@ class _StrokePainter extends CustomPainter {
   bool shouldRepaint(_StrokePainter oldDelegate) =>
       oldDelegate.paths != paths ||
       oldDelegate.step != step ||
+      oldDelegate.hidden != hidden ||
       oldDelegate.color != color ||
       oldDelegate.grid != grid ||
       oldDelegate.ink != ink;

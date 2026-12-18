@@ -2,15 +2,17 @@
 
 from app.focus import ledger, policy, sessions
 from app.identity.errors import Failure
+from app.practice_sets.player import active_exam
 
 
 async def capture_allowed(db, child, session, now, device=None):
     record = await ledger.row(
         db,
         """
-        SELECT f.*,s.enabled,s.access_version AS current_access,d.revoked_at
+        SELECT f.*,s.household_id,s.enabled,s.access_version AS current_access,d.revoked_at
         FROM focus_sessions f JOIN children s ON s.id=f.child_id JOIN devices d ON d.id=f.device_id
         WHERE f.child_id=:s AND f.id=:id AND f.homework_subject IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM tutor_lessons l WHERE l.session_id=f.id AND l.typed_question='')
     """,
         s=child,
         id=session,
@@ -29,6 +31,7 @@ async def capture_allowed(db, child, session, now, device=None):
         and record["turns"] < config.limits.session_turns
         and lease is not None
         and lease["session_id"] == session
+        and not await active_exam(db, {"child": child, "household": record["household_id"]}, now)
         and (record["override_until"] is None or now < record["override_until"])
         and not await sessions.activity_blocked(db, child, None, "practice")
     )

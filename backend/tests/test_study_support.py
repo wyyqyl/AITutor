@@ -44,16 +44,13 @@ def test_timed_paper_hides_marks_and_preserves_deadline(world, expires):
     assert exam["seconds_left"] == 300 and exam["marks"] is None and not exam["finished"]
     assert not paper["item"]["has_hint"] and not paper["item"]["has_solution"]
     assert paper["total"] >= 2
-    tutor = _post(
-        client,
+    denied = client.post(
         root + "/tutor/lessons",
-        child,
-        {"mode": "homework", "subject": "math", "question": "26 + 38"},
+        headers=key(child),
+        json={"mode": "homework", "subject": "math", "question": "26 + 38"},
     )
-    assert tutor["feedback"]["action"] == "explain"
-    assert len(client.get(root + "/tutor/conversations", headers=child).json()) == 1
-    other_question = _turn(client, _turn_path(root, tutor), child, tutor, "ask", "What next?")
-    assert other_question["version"] == tutor["version"] + 1
+    assert denied.status_code == 409 and denied.json()["code"] == "EXAM_TUTOR_UNAVAILABLE"
+    assert client.get(root + "/tutor/conversations", headers=child).status_code == 409
     auth.clock.instant += timedelta(seconds=2)
     resumed = client.post(next_item, headers=child, json=version).json()
     assert resumed["exam"]["deadline"] == exam["deadline"]
@@ -84,9 +81,16 @@ def test_timed_paper_hides_marks_and_preserves_deadline(world, expires):
             receipt = submit(client, item, key(child), answer)
             assert receipt.status_code == 201, receipt.text
             current = client.post(next_item, headers=child, json=version).json()
+        submitted = client.post(
+            next_item.removesuffix("/next") + "/exam",
+            headers=child,
+            json={"version": 1, "round": 1, "action": "submit"},
+        )
+        assert submitted.status_code == 200, submitted.text
 
     summary = client.post(next_item, headers=child, json=version).json()
     assert summary["exam"]["finished"] and summary["item"] is None
+    assert client.get(root + "/tutor/conversations", headers=child).status_code == 200
     assert summary["exam"]["marks"] == (1 if expires else paper["total"])
     assert summary["exam"]["deadline"] == exam["deadline"]
     assert submit(client, exercise, attempt_key, correct).json() == result.json()

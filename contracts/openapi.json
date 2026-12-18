@@ -5664,6 +5664,11 @@
             ],
             "title": "Capture Id"
           },
+          "character_lookup": {
+            "default": false,
+            "title": "Character Lookup",
+            "type": "boolean"
+          },
           "language": {
             "default": "en",
             "enum": [

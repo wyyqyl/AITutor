@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:ai_tutor/core/navigation/workspace_screen.dart';
 import 'package:ai_tutor/core/session/identity_session.dart';
 import 'package:ai_tutor/core/navigation/paths.dart';
+import 'package:ai_tutor/features/characters/presentation/views/character_lookup_page.dart';
 import 'package:ai_tutor/features/learning/data/models/practice_contract.dart';
 import 'package:ai_tutor/features/learning/presentation/views/child_content.dart';
 import 'package:ai_tutor/features/learning/presentation/views/practice_player.dart';
@@ -358,6 +359,7 @@ class WorkspacePage extends StatelessWidget {
             constraints: BoxConstraints(
               maxWidth: switch (screen) {
                 WorkspaceScreen.overview ||
+                WorkspaceScreen.characters ||
                 WorkspaceScreen.progress ||
                 WorkspaceScreen.progressDetail => 760,
                 WorkspaceScreen.exercise || WorkspaceScreen.dictation => 920,
@@ -475,6 +477,10 @@ class WorkspacePage extends StatelessWidget {
         child: child,
       ),
       WorkspaceScreen.tutor => TutorChatPage(session: identity, child: child),
+      WorkspaceScreen.characters => CharacterLookupPage(
+        session: identity,
+        child: child,
+      ),
       WorkspaceScreen.player when assignment == null => Text(
         context.copy.practiceSourceUnavailable,
       ),

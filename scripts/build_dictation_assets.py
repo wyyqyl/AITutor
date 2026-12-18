@@ -116,6 +116,24 @@ def worksheet_outlines():
     return outlines
 
 
+def build_readings(output):
+    """Index the bundled readings without loading stroke geometry during a search."""
+    data = (output / "characters.bin").read_bytes()
+    readings = {}
+    for index in range(struct.unpack_from(">I", data)[0]):
+        _, start, size = struct.unpack_from(">III", data, 4 + 12 * index)
+        block = json.loads(gzip.decompress(data[start : start + size]))
+        words = block.get("_words", {})
+        for char, row in block.items():
+            if len(char) == 1 and (row[2] or row[3]):
+                examples = words.get(char, [])
+                rank = (not bool(examples), not row[4], len(row) <= 5, -len(examples), char)
+                readings[rank] = [row[2], row[3], examples[0] if examples else None]
+    ordered = {key[-1]: readings[key] for key in sorted(readings)}
+    content = json.dumps(ordered, ensure_ascii=False, separators=(",", ":")).encode()
+    (output / "readings.json.gz").write_bytes(gzip.compress(content, mtime=0))
+
+
 def build_characters(output, details):
     order_file = fetch("worksheet", "hk_order.js").decode("utf-8")
     orders = json.loads(order_file.removeprefix("window.HK_ORDER=").strip().rstrip(";"))
@@ -178,6 +196,7 @@ def build_characters(output, details):
     (output / "characters.bin").write_bytes(
         index + b"".join(data for _, data in sorted(blocks.items()))
     )
+    build_readings(output)
     print(
         f"{len(blocks)} blocks, {len(official)} Hong Kong outlines, "
         f"{reordered} reordered fallbacks, {len(examples)} word indexes"
