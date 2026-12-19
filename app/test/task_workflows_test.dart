@@ -70,9 +70,10 @@ class _Tasks implements TaskRepository {
   @override
   Future<DictationSetup> dictationSetup(
     String child,
-    String assignment,
-  ) async => DictationSetup(
-    words: examActive ? [] : [firstWord, secondWord],
+    String assignment, {
+    bool includeWords = true,
+  }) async => DictationSetup(
+    words: examActive || !includeWords ? [] : [firstWord, secondWord],
     total: 2,
     examActive: examActive,
   );
@@ -347,7 +348,7 @@ void main() {
     );
     Future<void> tap(String label) async {
       final target = find.descendant(
-        of: find.byType(BottomSheet),
+        of: find.byType(Dialog),
         matching: find.text(label),
       );
       await tester.ensureVisible(target);
@@ -431,10 +432,7 @@ void main() {
       await tester.pumpAndSettle();
       Future<void> tap(String label) async {
         final target = find
-            .descendant(
-              of: find.byType(BottomSheet),
-              matching: find.text(label),
-            )
+            .descendant(of: find.byType(Dialog), matching: find.text(label))
             .first;
         await tester.ensureVisible(target);
         await tester.tap(target);
@@ -624,10 +622,11 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    await tap(find.byTooltip('Word list'));
     final word = find.widgetWithText(FilterChip, '必雨');
     final mandarin = find.widgetWithText(ChoiceChip, 'Mandarin');
     final cantonese = find.widgetWithText(ChoiceChip, 'Cantonese');
-    final select = find.byTooltip('Select all');
+    final select = find.text('Select all');
     final startLearn = find.widgetWithText(FilledButton, 'Start learning');
     final startPractice = find.widgetWithText(FilledButton, 'Start practice');
     final startExam = find.widgetWithText(FilledButton, 'Start exam');
@@ -643,6 +642,8 @@ void main() {
       matching: find.byType(Switch),
     );
     final paper = find.byTooltip('Create dictation paper');
+    expect(find.byType(Slider), findsNothing);
+    await tap(find.text('Round settings'));
     expect(tester.widget<ChoiceChip>(mandarin).selected, isTrue);
     expect(tester.widget<Slider>(find.byType(Slider)).value, 1);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -677,8 +678,13 @@ void main() {
       expect(tester.takeException(), isNull);
     }
     expect(tester.widget<ChoiceChip>(learnMode).selected, isTrue);
-    await tap(find.byTooltip('Clear selection'));
+    await tap(find.text('Clear selection'));
     expect(tester.widget<FilledButton>(startLearn).onPressed, isNull);
+    expect(tester.getCenter(select).dx, greaterThan(tester.getCenter(word).dx));
+    expect(
+      tester.getBottomLeft(select).dy,
+      lessThanOrEqualTo(tester.getTopLeft(word).dy),
+    );
     await tap(select);
     expect(tester.widget<FilterChip>(word).selected, isTrue);
     await tap(word);
@@ -719,6 +725,8 @@ void main() {
       strokes: const _Strokes({}),
     );
     expect(find.text('3'), findsOneWidget);
+    await tap(find.byTooltip('Word list'));
+    await tap(find.text('Round settings'));
     expect(tester.widget<Slider>(find.byType(Slider)).value, 2);
     await tap(practiceMode);
     expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
@@ -921,6 +929,8 @@ void main() {
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
         } else {
+          await tester.tap(find.text('Round settings'));
+          await tester.pumpAndSettle();
           await _chooseSpeed(tester, 0);
         }
         final start = find.widgetWithText(FilledButton, 'Start exam');
@@ -1042,7 +1052,11 @@ void main() {
     );
     await tester.tap(find.byType(Switch));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Round settings'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Mandarin'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Round settings'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Start learning'));
     await tester.pumpAndSettle();
@@ -1277,11 +1291,9 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Start practice'));
     await tester.pumpAndSettle();
     expect(
-      tester.getTopLeft(find.text('Show answer')).dy,
-      greaterThan(
-        tester
-            .getBottomLeft(find.widgetWithText(OutlinedButton, 'Next word'))
-            .dy,
+      tester.getBottomLeft(find.text('Show answer')).dy,
+      lessThan(
+        tester.getTopLeft(find.widgetWithText(OutlinedButton, 'Next word')).dy,
       ),
     );
     expect(find.text('Pick words to review'), findsNothing);

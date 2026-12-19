@@ -14,6 +14,7 @@ part 'app_router.g.dart';
 GoRouter appRouter(Ref ref) {
   final identity = ref.watch(identitySessionProvider);
   final exerciseGuard = ExerciseExitGuard();
+  final playerGuard = ExerciseExitGuard();
   final dictationGuard = ExerciseExitGuard();
   NoTransitionPage<void> page(WorkspaceScreen screen, GoRouterState state) =>
       NoTransitionPage(
@@ -23,6 +24,7 @@ GoRouter appRouter(Ref ref) {
           identity: identity,
           exerciseGuard: switch (screen) {
             WorkspaceScreen.exercise => exerciseGuard,
+            WorkspaceScreen.player => playerGuard,
             WorkspaceScreen.dictation => dictationGuard,
             _ => null,
           },
@@ -68,6 +70,10 @@ GoRouter appRouter(Ref ref) {
                         (_, _) async =>
                             identity.actor?.isParent != true ||
                             await exerciseGuard.mayExit(),
+                      WorkspaceScreen.player =>
+                        (_, _) async =>
+                            identity.actor?.childId == null ||
+                            await playerGuard.mayExit(),
                       WorkspaceScreen.dictation => (_, _) async {
                         if (identity.actor?.childId == null ||
                             dictationGuard.confirm == null) {

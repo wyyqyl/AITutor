@@ -86,35 +86,42 @@ class TaskDateButton extends StatelessWidget {
   final ValueChanged<String?> change;
   final bool enabled;
   @override
-  Widget build(BuildContext context) => Row(
+  Widget build(BuildContext context) => Wrap(
+    alignment: WrapAlignment.spaceBetween,
+    crossAxisAlignment: WrapCrossAlignment.center,
     children: [
-      Expanded(child: Text(label, style: context.type.titleSmall)),
-      TextButton.icon(
-        icon: const Icon(Icons.event_outlined),
-        label: Text(
-          value == null
-              ? context.copy.taskSetDate
-              : MaterialLocalizations.of(context)
-                    .formatShortDate(DateTime.parse(value!)),
-        ),
-        onPressed: !enabled
-            ? null
-            : () async {
-                final date = await showDateSheet(
-                  context: context,
-                  initialDate: DateTime.parse(value ?? familyToday()),
-                  firstDate: DateTime(2020),
-                  lastDate: DateTime(2100),
-                );
-                if (date != null) change(dateValue(date));
-              },
+      Text(label, style: context.type.titleSmall),
+      Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          TextButton.icon(
+            icon: const Icon(Icons.event_outlined),
+            label: Text(
+              value == null
+                  ? context.copy.taskSetDate
+                  : MaterialLocalizations.of(context)
+                        .formatShortDate(DateTime.parse(value!)),
+            ),
+            onPressed: !enabled
+                ? null
+                : () async {
+                    final date = await showDateSheet(
+                      context: context,
+                      initialDate: DateTime.parse(value ?? familyToday()),
+                      firstDate: DateTime(2020),
+                      lastDate: DateTime(2100),
+                    );
+                    if (date != null) change(dateValue(date));
+                  },
+          ),
+          if (value != null)
+            IconButton(
+              tooltip: context.copy.taskClearDate,
+              icon: const Icon(Icons.close),
+              onPressed: enabled ? () => change(null) : null,
+            ),
+        ],
       ),
-      if (value != null)
-        IconButton(
-          tooltip: context.copy.taskClearDate,
-          icon: const Icon(Icons.close),
-          onPressed: enabled ? () => change(null) : null,
-        ),
     ],
   );
 }

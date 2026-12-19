@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:ai_tutor/core/api/api_transport.dart';
 import 'package:ai_tutor/core/session/identity_session.dart';
 import 'package:ai_tutor/features/learning/data/services/audio_playback.dart';
+import 'package:ai_tutor/features/settings/data/models/family.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../data/models/task_models.dart';
@@ -55,6 +56,12 @@ class ExerciseNoticeChoice extends _$ExerciseNoticeChoice {
 
   void disable() => state = null;
 }
+
+bool canAssignTo(HouseholdTask task, Child child, {AssignedTask? original}) =>
+    child.enabled &&
+    task.enabled &&
+    child.grade >= (original?.minimumGrade ?? task.minimumGrade) &&
+    !task.assignedChildIds.contains(child.id);
 
 @riverpod
 Future<List<HouseholdTask>> householdTasks(
@@ -114,6 +121,16 @@ class TaskCommands {
     return result;
   }
 
+  Future<ExercisePrompt> exercisePrompt(TaskDraft draft) =>
+      session.request(repository, (repo) => repo.exercisePrompt(draft));
+
+  Future<HouseholdTask> importExercise(TaskDraft draft, String response) =>
+      session.request(
+        repository,
+        (repo) =>
+            repo.importExercise(DraftImport(draft: draft, response: response)),
+      );
+
   Future<ExerciseDraftJob> queueDraft(TaskDraft draft) async {
     final notice = ref.read(exerciseNoticeChoiceProvider(session));
     final result = await session.request(
@@ -169,6 +186,7 @@ class TaskCommands {
       ),
     );
     if (ref.mounted) {
+      ref.invalidate(householdTasksProvider(session));
       for (final child in children) {
         ref.invalidate(childTasksProvider(session, child));
       }
@@ -188,6 +206,7 @@ class TaskCommands {
       ),
     );
     if (ref.mounted) {
+      ref.invalidate(householdTasksProvider(session));
       ref.invalidate(childTasksProvider(session, assignment.childId));
       ref.invalidate(childTasksProvider(session, child));
     }
@@ -199,6 +218,7 @@ class TaskCommands {
       (repo) => repo.unassign(assignment.taskId, assignment.id),
     );
     if (ref.mounted) {
+      ref.invalidate(householdTasksProvider(session));
       ref.invalidate(childTasksProvider(session, assignment.childId));
     }
   }
@@ -209,10 +229,10 @@ class TaskCommands {
   Future<ExercisePdfPreview> previewPdf(int page, Uint8List bytes) =>
       session.request(repository, (repo) => repo.previewPdf(page, bytes));
 
-  Future<HouseholdTask> retryAudio(HouseholdTask task, AudioIssue issue) async {
+  Future<HouseholdTask> retryAudio(HouseholdTask task) async {
     final result = await session.request(
       repository,
-      (repo) => repo.retryAudio(task, issue),
+      (repo) => repo.retryAudio(task),
     );
     if (ref.mounted) {
       ref.invalidate(householdTasksProvider(session));
@@ -296,10 +316,17 @@ class DictationViewModel extends _$DictationViewModel {
       secondsPerCharacter: body.secondsPerCharacter,
     );
     _learnWords = List.unmodifiable(learnWords);
-    await _change(
-      (repo) => repo.start(child, assignment, body),
-      playOnArrival: true,
-    );
+    await _change((repo) async {
+      if (body.mode == 'learn' && _learnWords.isEmpty) {
+        final list = await repo.dictationSetup(child, assignment);
+        _learnWords = [
+          for (final index
+              in body.positions ?? List.generate(list.words.length, (i) => i))
+            if (index < list.words.length) list.words[index],
+        ];
+      }
+      return repo.start(child, assignment, body);
+    }, playOnArrival: true);
   }
 
   void _setPlaybackRate(double rate) {

@@ -61,12 +61,17 @@ class _Google extends GoogleSignInPlatform {
 class _Auth extends FirebaseAuthPlatform {
   _Auth({super.appInstance});
 
+  static late _Auth mainAuth;
+
   @override
   UserPlatform? currentUser;
 
   @override
-  FirebaseAuthPlatform delegateFor({required FirebaseApp app}) =>
-      _Auth(appInstance: app);
+  FirebaseAuthPlatform delegateFor({required FirebaseApp app}) {
+    final auth = _Auth(appInstance: app);
+    if (app.name == defaultFirebaseAppName) mainAuth = auth;
+    return auth;
+  }
 
   @override
   FirebaseAuthPlatform setInitialValues({
@@ -187,6 +192,11 @@ void main() {
       final child = FirebaseIdentityService(config);
       expect(await child.restore(), isTrue);
       expect(await child.token(), 'synthetic-child-id-token');
+      final main = _Auth.mainAuth;
+      main.currentUser = _User(main);
+      expect(await child.token(), isNull);
+      await child.signOut();
+      expect(main.currentUser?.uid, 'synthetic-parent');
     },
   );
 }

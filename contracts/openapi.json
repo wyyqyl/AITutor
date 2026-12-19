@@ -120,6 +120,11 @@
             ],
             "title": "Question Count"
           },
+          "sentence_practice": {
+            "default": false,
+            "title": "Sentence Practice",
+            "type": "boolean"
+          },
           "shuffle_options": {
             "default": false,
             "title": "Shuffle Options",
@@ -439,6 +444,21 @@
             ],
             "title": "Due On"
           },
+          "english_pack": {
+            "anyOf": [
+              {
+                "enum": [
+                  "spelling",
+                  "custom"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "English Pack"
+          },
           "exam_minutes": {
             "anyOf": [
               {
@@ -467,6 +487,11 @@
             ],
             "title": "Kind",
             "type": "string"
+          },
+          "minimum_grade": {
+            "default": 1,
+            "title": "Minimum Grade",
+            "type": "integer"
           },
           "practice_id": {
             "anyOf": [
@@ -1694,6 +1719,26 @@
         "title": "DictationWords",
         "type": "object"
       },
+      "DraftImport": {
+        "additionalProperties": false,
+        "properties": {
+          "draft": {
+            "$ref": "#/components/schemas/AIDraft"
+          },
+          "response": {
+            "maxLength": 200000,
+            "minLength": 2,
+            "title": "Response",
+            "type": "string"
+          }
+        },
+        "required": [
+          "draft",
+          "response"
+        ],
+        "title": "DraftImport",
+        "type": "object"
+      },
       "DraftJobRetry": {
         "additionalProperties": false,
         "properties": {
@@ -1863,6 +1908,648 @@
           "pages"
         ],
         "title": "Edit",
+        "type": "object"
+      },
+      "EnglishAction": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "open",
+              "submit",
+              "unknown",
+              "check",
+              "hint",
+              "revise",
+              "next",
+              "skip",
+              "pause"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "checks": {
+            "items": {
+              "enum": [
+                "capitals",
+                "order",
+                "punctuation",
+                "spelling"
+              ],
+              "type": "string"
+            },
+            "maxItems": 4,
+            "title": "Checks",
+            "type": "array"
+          },
+          "positions": {
+            "anyOf": [
+              {
+                "items": {
+                  "exclusiveMaximum": 50.0,
+                  "minimum": 0.0,
+                  "type": "integer"
+                },
+                "maxItems": 50,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Positions"
+          },
+          "prompt_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Id"
+          },
+          "response": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Response"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "EnglishAction",
+        "type": "object"
+      },
+      "EnglishCorrection": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 250,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          },
+          "response": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Response"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "correct",
+              "miss",
+              "pending",
+              "transcribed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision",
+          "reason",
+          "status"
+        ],
+        "title": "EnglishCorrection",
+        "type": "object"
+      },
+      "EnglishCounts": {
+        "properties": {
+          "attempts": {
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "correct": {
+            "title": "Correct",
+            "type": "integer"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "delayed": {
+            "title": "Delayed",
+            "type": "integer"
+          },
+          "items": {
+            "title": "Items",
+            "type": "integer"
+          },
+          "practice": {
+            "title": "Practice",
+            "type": "integer"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "attempts",
+          "correct",
+          "practice",
+          "days",
+          "items",
+          "delayed"
+        ],
+        "title": "EnglishCounts",
+        "type": "object"
+      },
+      "EnglishPaper": {
+        "additionalProperties": false,
+        "properties": {
+          "confirmed": {
+            "const": true,
+            "title": "Confirmed",
+            "type": "boolean"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/EnglishPaperRow"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rows",
+          "confirmed"
+        ],
+        "title": "EnglishPaper",
+        "type": "object"
+      },
+      "EnglishPaperRow": {
+        "additionalProperties": false,
+        "properties": {
+          "response": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Response"
+          },
+          "status": {
+            "enum": [
+              "observed",
+              "blank",
+              "unattempted",
+              "unclear",
+              "read",
+              "miss"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "target": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target",
+          "status"
+        ],
+        "title": "EnglishPaperRow",
+        "type": "object"
+      },
+      "EnglishRecord": {
+        "properties": {
+          "checked": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked"
+          },
+          "checks": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "context": {
+            "title": "Context",
+            "type": "string"
+          },
+          "corrected": {
+            "default": false,
+            "title": "Corrected",
+            "type": "boolean"
+          },
+          "day": {
+            "title": "Day",
+            "type": "string"
+          },
+          "delayed": {
+            "title": "Delayed",
+            "type": "boolean"
+          },
+          "held": {
+            "title": "Held",
+            "type": "boolean"
+          },
+          "independent": {
+            "title": "Independent",
+            "type": "boolean"
+          },
+          "judgement": {
+            "additionalProperties": true,
+            "title": "Judgement",
+            "type": "object"
+          },
+          "modality": {
+            "title": "Modality",
+            "type": "string"
+          },
+          "observed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed"
+          },
+          "original": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original"
+          },
+          "pattern": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EnglishCounts"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "plays": {
+            "title": "Plays",
+            "type": "integer"
+          },
+          "prompt_id": {
+            "format": "uuid",
+            "title": "Prompt Id",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "revised": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revised"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "revision_grade": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision Grade"
+          },
+          "self_check": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Self Check"
+          },
+          "skill": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skill"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "suggestion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggestion"
+          },
+          "support": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Support",
+            "type": "array"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          },
+          "target_id": {
+            "format": "uuid",
+            "title": "Target Id",
+            "type": "string"
+          },
+          "word": {
+            "$ref": "#/components/schemas/EnglishCounts"
+          }
+        },
+        "required": [
+          "prompt_id",
+          "revision",
+          "day",
+          "target",
+          "target_id",
+          "skill",
+          "modality",
+          "context",
+          "source",
+          "original",
+          "checked",
+          "revised",
+          "observed",
+          "status",
+          "independent",
+          "held",
+          "delayed",
+          "support",
+          "plays",
+          "checks",
+          "judgement",
+          "self_check",
+          "revision_grade",
+          "word",
+          "pattern",
+          "suggestion"
+        ],
+        "title": "EnglishRecord",
+        "type": "object"
+      },
+      "EnglishTurn": {
+        "properties": {
+          "audio": {
+            "default": false,
+            "title": "Audio",
+            "type": "boolean"
+          },
+          "checked": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked"
+          },
+          "checks": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "choices": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "context": {
+            "title": "Context",
+            "type": "string"
+          },
+          "draft": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Draft"
+          },
+          "example": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Example"
+          },
+          "highlight": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Highlight",
+            "type": "array"
+          },
+          "hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hint"
+          },
+          "manual": {
+            "default": false,
+            "title": "Manual",
+            "type": "boolean"
+          },
+          "modality": {
+            "title": "Modality",
+            "type": "string"
+          },
+          "original": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "prompt": {
+            "title": "Prompt",
+            "type": "string"
+          },
+          "prompt_id": {
+            "format": "uuid",
+            "title": "Prompt Id",
+            "type": "string"
+          },
+          "revised": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revised"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "prompt_id",
+          "revision",
+          "position",
+          "total",
+          "stage",
+          "modality",
+          "context",
+          "prompt"
+        ],
+        "title": "EnglishTurn",
         "type": "object"
       },
       "EvidenceEntry": {
@@ -2419,6 +3106,20 @@
           "item_version_id"
         ],
         "title": "ExerciseOpen",
+        "type": "object"
+      },
+      "ExercisePrompt": {
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "ExercisePrompt",
         "type": "object"
       },
       "ExerciseView": {
@@ -3341,6 +4042,14 @@
       "LibraryTask": {
         "additionalProperties": false,
         "properties": {
+          "assigned_child_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Assigned Child Ids",
+            "type": "array"
+          },
           "audio_clips": {
             "items": {
               "$ref": "#/components/schemas/AudioIssue"
@@ -3385,6 +4094,21 @@
             "default": true,
             "title": "Enabled",
             "type": "boolean"
+          },
+          "english_pack": {
+            "anyOf": [
+              {
+                "enum": [
+                  "spelling",
+                  "custom"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "English Pack"
           },
           "exam_minutes": {
             "anyOf": [
@@ -3441,6 +4165,10 @@
             "title": "Language",
             "type": "string"
           },
+          "minimum_grade": {
+            "title": "Minimum Grade",
+            "type": "integer"
+          },
           "passages": {
             "items": {
               "$ref": "#/components/schemas/Passage"
@@ -3448,6 +4176,10 @@
             "maxItems": 15,
             "title": "Passages",
             "type": "array"
+          },
+          "patterns": {
+            "title": "Patterns",
+            "type": "boolean"
           },
           "questions": {
             "items": {
@@ -3461,6 +4193,14 @@
             "default": true,
             "title": "Reviewed",
             "type": "boolean"
+          },
+          "sentences": {
+            "items": {
+              "$ref": "#/components/schemas/SentenceQuestion"
+            },
+            "maxItems": 50,
+            "title": "Sentences",
+            "type": "array"
           },
           "shuffle_options": {
             "default": false,
@@ -3523,7 +4263,9 @@
           "subject",
           "kind",
           "id",
-          "can_edit"
+          "can_edit",
+          "assigned_child_ids",
+          "minimum_grade"
         ],
         "title": "LibraryTask",
         "type": "object"
@@ -5459,6 +6201,60 @@
         "title": "RubricFeedback",
         "type": "object"
       },
+      "SentenceQuestion": {
+        "additionalProperties": false,
+        "properties": {
+          "answer": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Answer",
+            "type": "string"
+          },
+          "choices": {
+            "items": {
+              "maxLength": 120,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 4,
+            "title": "Choices",
+            "type": "array"
+          },
+          "mode": {
+            "enum": [
+              "write",
+              "fill",
+              "choice",
+              "order"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "prompt": {
+            "maxLength": 500,
+            "minLength": 4,
+            "title": "Prompt",
+            "type": "string"
+          },
+          "variants": {
+            "items": {
+              "maxLength": 500,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 5,
+            "title": "Variants",
+            "type": "array"
+          }
+        },
+        "required": [
+          "mode",
+          "prompt",
+          "answer"
+        ],
+        "title": "SentenceQuestion",
+        "type": "object"
+      },
       "SkillActivity": {
         "properties": {
           "correct": {
@@ -6031,6 +6827,21 @@
             "title": "Enabled",
             "type": "boolean"
           },
+          "english_pack": {
+            "anyOf": [
+              {
+                "enum": [
+                  "spelling",
+                  "custom"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "English Pack"
+          },
           "exam_minutes": {
             "anyOf": [
               {
@@ -6089,12 +6900,24 @@
             "title": "Passages",
             "type": "array"
           },
+          "patterns": {
+            "title": "Patterns",
+            "type": "boolean"
+          },
           "questions": {
             "items": {
               "$ref": "#/components/schemas/QuestionDraft"
             },
             "maxItems": 50,
             "title": "Questions",
+            "type": "array"
+          },
+          "sentences": {
+            "items": {
+              "$ref": "#/components/schemas/SentenceQuestion"
+            },
+            "maxItems": 50,
+            "title": "Sentences",
             "type": "array"
           },
           "shuffle_options": {
@@ -6205,6 +7028,21 @@
             "title": "Enabled",
             "type": "boolean"
           },
+          "english_pack": {
+            "anyOf": [
+              {
+                "enum": [
+                  "spelling",
+                  "custom"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "English Pack"
+          },
           "exam_minutes": {
             "anyOf": [
               {
@@ -6268,6 +7106,10 @@
             "title": "Passages",
             "type": "array"
           },
+          "patterns": {
+            "title": "Patterns",
+            "type": "boolean"
+          },
           "questions": {
             "items": {
               "$ref": "#/components/schemas/QuestionDraft"
@@ -6280,6 +7122,14 @@
             "default": true,
             "title": "Reviewed",
             "type": "boolean"
+          },
+          "sentences": {
+            "items": {
+              "$ref": "#/components/schemas/SentenceQuestion"
+            },
+            "maxItems": 50,
+            "title": "Sentences",
+            "type": "array"
           },
           "shuffle_options": {
             "default": false,
@@ -12804,6 +13654,260 @@
         ]
       }
     },
+    "/api/v1/children/{child}/english": {
+      "get": {
+        "operationId": "englishHistory",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "child",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Child",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/EnglishRecord"
+                  },
+                  "title": "Response Englishhistory",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "English History",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
+    "/api/v1/children/{child}/english/paper": {
+      "post": {
+        "operationId": "englishPaper",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "child",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Child",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "format": "uuid4",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnglishPaper"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "English Paper",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
+    "/api/v1/children/{child}/english/{prompt}/correction": {
+      "post": {
+        "operationId": "englishCorrection",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "child",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Child",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "prompt",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Prompt",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "format": "uuid4",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnglishCorrection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "English Correct",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
+    "/api/v1/children/{child}/english/{prompt}/retry": {
+      "post": {
+        "operationId": "englishRetry",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "child",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Child",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "prompt",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Prompt",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "different",
+            "required": true,
+            "schema": {
+              "title": "Different",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "format": "uuid4",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "English Retry",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
     "/api/v1/children/{child}/practice-sets/{practice}/exam": {
       "post": {
         "operationId": "updateAssignedExam",
@@ -13752,6 +14856,16 @@
               "title": "Assignment",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "include_words",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Include Words",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -14547,6 +15661,183 @@
           }
         ],
         "summary": "Reveal",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
+    "/api/v1/children/{child}/tasks/{assignment}/english": {
+      "post": {
+        "operationId": "englishPractice",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "child",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Child",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "assignment",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Assignment",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "format": "uuid4",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnglishAction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnglishTurn"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "English Action",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
+    "/api/v1/children/{child}/tasks/{assignment}/english/{prompt}/audio": {
+      "post": {
+        "operationId": "englishAudio",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "child",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Child",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "assignment",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Assignment",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "prompt",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Prompt",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "voice",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "en",
+                    "uk"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Voice"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "format": "uuid4",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "audio/wav": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "English Clip",
         "tags": [
           "tasks"
         ]
@@ -16445,6 +17736,11 @@
                     ],
                     "title": "References Are Non Personal"
                   },
+                  "sentence_practice": {
+                    "default": false,
+                    "title": "Sentence Practice",
+                    "type": "boolean"
+                  },
                   "shuffle_options": {
                     "default": false,
                     "title": "Shuffle Options",
@@ -16617,6 +17913,52 @@
         ]
       }
     },
+    "/api/v1/tasks/draft/import": {
+      "post": {
+        "operationId": "importExercise",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftImport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskInput"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Import Exercise",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
     "/api/v1/tasks/draft/preview-pdf": {
       "post": {
         "operationId": "previewExercisePdf",
@@ -16662,6 +18004,52 @@
           }
         ],
         "summary": "Preview Pdf",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
+    "/api/v1/tasks/draft/prompt": {
+      "post": {
+        "operationId": "exercisePrompt",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AIDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExercisePrompt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Exercise Prompt",
         "tags": [
           "tasks"
         ]
@@ -16838,6 +18226,11 @@
                   "references_are_non_personal": {
                     "const": true,
                     "title": "References Are Non Personal",
+                    "type": "boolean"
+                  },
+                  "sentence_practice": {
+                    "default": false,
+                    "title": "Sentence Practice",
                     "type": "boolean"
                   },
                   "shuffle_options": {
@@ -17241,6 +18634,63 @@
         ]
       }
     },
+    "/api/v1/tasks/{task}/audio/{version}/retry": {
+      "post": {
+        "operationId": "retryExerciseAudio",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Task",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Retry Audio",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
     "/api/v1/tasks/{task}/audio/{version}/{position}/{voice}": {
       "get": {
         "operationId": "previewDictationAudio",
@@ -17320,89 +18770,6 @@
           }
         ],
         "summary": "Preview Dictation Audio",
-        "tags": [
-          "tasks"
-        ]
-      }
-    },
-    "/api/v1/tasks/{task}/audio/{version}/{position}/{voice}/retry": {
-      "post": {
-        "operationId": "retryExerciseAudio",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "task",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Task",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "version",
-            "required": true,
-            "schema": {
-              "title": "Version",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "path",
-            "name": "position",
-            "required": true,
-            "schema": {
-              "exclusiveMaximum": 50,
-              "minimum": 0,
-              "title": "Position",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "path",
-            "name": "voice",
-            "required": true,
-            "schema": {
-              "enum": [
-                "cmn",
-                "yue",
-                "en",
-                "uk"
-              ],
-              "title": "Voice",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TaskView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Retry Audio",
         "tags": [
           "tasks"
         ]

@@ -12,6 +12,7 @@ from app.focus.ledger import execute, row
 from app.identity.errors import Failure, IdentityError
 from app.identity.service import Actor
 from app.practice_sets import skills
+from app.tasks import adaptive_spelling
 from app.tasks import contracts as dto
 from app.tasks import service as tasks
 from app.tasks.exercise_drafts import DraftResult, generate
@@ -235,6 +236,13 @@ def _previous(task, body):
     if task is None:
         return None
     questions = task.questions
+    if task.sentences:
+        questions = [
+            dto.practice.QuestionDraft(
+                format="short_answer", prompt=q.prompt, answer=q.answer, variants=q.variants
+            )
+            for q in task.sentences
+        ]
     if task.kind == "dictation":
         questions = [
             dto.practice.QuestionDraft(format="dictation", answer=word) for word in task.words
@@ -322,7 +330,7 @@ async def _finish(engine, now, actor, job, spec, output: DraftResult | None):
         total = job["saved"]
         task_id, task_version = job["task_id"], job["task_version"]
         if spec is not None:
-            total = len(spec.words) if spec.kind == "dictation" else len(spec.questions)
+            total = len(spec.words or spec.sentences or spec.questions)
             if previous is None:
                 saved = await tasks.put_task(db, actor, job["id"], spec, now, reviewed=False)
                 task_id, task_version = saved.id, saved.version
@@ -424,6 +432,10 @@ async def serve(engine, clock, stop, provider, notifier):
             if notifier is not None and await notify_one(engine, clock, notifier):
                 continue
             if await run_one(engine, clock, provider, slots):
+                continue
+            if provider is not None and await adaptive_spelling.run_one(
+                engine, clock, provider.route, slots
+            ):
                 continue
         except SQLAlchemyError:
             logger.warning("Exercise generation queue will retry")

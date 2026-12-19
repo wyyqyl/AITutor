@@ -30,7 +30,7 @@ class IdentityPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final wide = MediaQuery.sizeOf(context).width >= compactWidth;
     return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(wide ? 32 : 20, 24, wide ? 32 : 20, 40),
+      padding: EdgeInsets.fromLTRB(wide ? 24 : 16, 16, wide ? 24 : 16, 40),
       child: SelectableContent(
         child: Center(
           child: ConstrainedBox(

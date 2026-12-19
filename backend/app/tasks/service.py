@@ -11,11 +11,11 @@ from sqlalchemy import text
 from app.focus.ledger import execute, row
 from app.identity.errors import Failure, IdentityError
 from app.practice_sets import rules, skills
-from app.practice_sets.provider import BATCH_SIZE, draft_logger
+from app.practice_sets.provider import BATCH_SIZE, draft_logger, exercise_instructions
 from app.practice_sets.service import _publish_item
-from app.tasks import audio
+from app.tasks import adaptive_spelling, audio
 from app.tasks import contracts as dto
-from app.tasks.exercise_drafts import generate
+from app.tasks.exercise_drafts import exercise_brief, generate
 from app.tutor.external import EvaluationError
 
 TASK_VISIBLE = """(
@@ -59,8 +59,31 @@ def task_view(record):
     return view.model_copy(update={"audio_total": 2 * len(view.spoken_words())})
 
 
+def library_task_view(record):
+    task = task_view(record)
+    return dto.LibraryTask(
+        **task.model_dump(),
+        can_edit=record["can_edit"],
+        assigned_child_ids=record["assigned_child_ids"],
+        minimum_grade=max(
+            (rules.calculation_grade(q.calculation) for q in task.questions if q.calculation),
+            default=1,
+        ),
+    )
+
+
 def assignment_view(record):
-    return dto.Assignment.model_validate({**record["snapshot"], **record})
+    snapshot = record["snapshot"]
+    # Moving an assignment keeps its published questions, even after a library edit.
+    minimum_grade = max(
+        (
+            rules.calculation_grade(dto.practice.Calculation.model_validate(q["calculation"]))
+            for q in snapshot.get("questions", [])
+            if q.get("calculation")
+        ),
+        default=1,
+    )
+    return dto.Assignment.model_validate({**snapshot, **record, "minimum_grade": minimum_grade})
 
 
 async def owned_task(db, actor, task, *, lock=False):
@@ -112,7 +135,13 @@ async def active_assignment(db, actor, child, assignment):
 def validate_questions(body, grade=None):
     if not rules.text_allowed(body.title):
         raise Failure.PRACTICE_INVALID_QUESTIONS.error()
-    if body.kind == "practice":
+    for question in body.sentences:
+        fields = [question.prompt, question.answer, *question.choices, *question.variants]
+        if any(not rules.text_allowed(value) or "\x00" in value for value in fields):
+            raise Failure.PRACTICE_INVALID_QUESTIONS.error()
+        if rules.ANSWER_LABEL.search(question.prompt):
+            raise Failure.PRACTICE_ANSWER_REVEALED.error()
+    if body.kind == "practice" and not body.english_pack:
         try:
             rules.validate(
                 body.questions, body.subject, grade or body.grade or 6, (), tuple(body.passages)
@@ -148,6 +177,7 @@ async def put_task(db, actor, task, body, now, *, reviewed=True):
     if inserted:
         if reviewed:
             await audio.enqueue(db, actor.household_id, task_view(inserted))
+            await adaptive_spelling.enqueue(db, task_view(inserted))
         return task_view(await owned_task(db, actor, task))
     saved = await owned_task(db, actor, task)
     if not actor.is_family_owner and saved["created_by"] != actor.id:
@@ -197,6 +227,7 @@ async def edit_task(db, actor, task, body):
         bump=int(not same or refresh_audio),
     )
     await audio.enqueue(db, actor.household_id, task_view(updated))
+    await adaptive_spelling.enqueue(db, task_view(updated))
     return task_view(await owned_task(db, actor, task))
 
 
@@ -236,7 +267,7 @@ async def _assign_version(db, actor, task, spec, profile, now, due_on):
     )
     existing = await row(db, "SELECT * FROM task_assignments WHERE id=:id", id=assignment)
     practice = None
-    if spec.kind == "practice" and existing is None:
+    if spec.kind == "practice" and not spec.english_pack and existing is None:
         practice = uuid5(assignment, "graded-practice")
         published = await row(
             db,
@@ -507,10 +538,91 @@ async def draft_task(identity, actor, key, body, provider, slots, *, request_id,
             )
 
 
+def external_prompt(body):
+    brief = dict(
+        practice_brief=exercise_brief(body),
+        language=body.language,
+        subject=body.subject,
+        grade=body.grade,
+        difficulty=body.difficulty,
+        counts=body.counts,
+        guidance=body.guidance,
+        skills=[],
+    )
+    instructions = exercise_instructions(body.counts)
+    if body.question_count and body.question_count > sum(body.counts.values()):
+        instructions += (
+            f"\nUse counts as minimums. Distribute exactly {body.question_count} questions "
+            "across only those formats."
+        )
+    return instructions + "\n\n" + json.dumps(brief, ensure_ascii=False)
+
+
+def import_exercise(body, names):
+    draft = body.draft
+    raw = body.response.strip()
+    if raw.startswith("```") and raw.endswith("```"):
+        raw = raw[3:-3].strip().removeprefix("json").strip()
+    try:
+        generated = dto.practice.GeneratedSet.model_validate_json(raw)
+        counts = Counter(q.format for q in generated.questions)
+        if (
+            generated.language != draft.language
+            or generated.subject != draft.subject
+            or counts.keys() != draft.counts.keys()
+            or any(counts[k] < n for k, n in draft.counts.items())
+            or counts.total() != (draft.question_count or sum(draft.counts.values()))
+            or draft.words
+        ):
+            raise ValueError("The result does not match the brief.")
+        content = [
+            generated.title,
+            *(p.text for p in generated.passages),
+            *(
+                value
+                for q in generated.questions
+                for value in (*rules.question_text(q), q.primary_skill, q.secondary_skill)
+            ),
+        ]
+        if any(value and not rules.brief_allowed(value, names) for value in content):
+            raise ValueError("Use non-personal content.")
+        rules.validate(
+            generated.questions, draft.subject, draft.grade, (), tuple(generated.passages)
+        )
+        spec = _assemble(draft, generated)
+        validate_questions(spec)
+        return spec
+    except (ValueError, RecursionError):
+        raise Failure.PRACTICE_INVALID_QUESTIONS.error() from None
+
+
 def _assemble(body, generated):
     subject, language = body.subject, body.language
     if generated and (generated.subject != subject or not generated.title):
         raise ValueError("The draft needs a title and the requested subject.")
+    if body.sentence_practice:
+        if (
+            not generated
+            or generated.passages
+            or any(
+                q.format != "short_answer" or q.rubric or not q.answer or not q.prompt
+                for q in generated.questions
+            )
+        ):
+            raise ValueError("Use independent sentence questions.")
+        return dto.TaskInput(
+            title=generated.title,
+            subject=subject,
+            kind="practice",
+            grade=body.grade,
+            english_pack="custom",
+            sentences=[
+                dto.SentenceQuestion(
+                    mode="write", prompt=q.prompt, answer=q.answer, variants=q.variants
+                )
+                for q in generated.questions
+            ],
+        )
     questions = [dto.practice.QuestionDraft(format="dictation", answer=word) for word in body.words]
     if generated:
         questions.extend(generated.questions)

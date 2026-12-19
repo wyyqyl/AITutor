@@ -1,3 +1,4 @@
+import 'package:ai_tutor/features/settings/presentation/views/parent_child_panel.dart';
 import 'package:ai_tutor/core/navigation/workspace_screen.dart';
 import 'package:ai_tutor/core/session/identity_session.dart';
 import 'package:ai_tutor/core/ui/design.dart';
@@ -37,7 +38,15 @@ class _ParentTasksState extends ConsumerState<ParentTasks> {
       builder: (dialogContext) => AlertDialog(
         scrollable: true,
         title: Text(c.taskUnassign),
-        content: Text(c.taskUnassignConfirm(task.title)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 8,
+          children: [
+            LearnerLabel(session: widget.session, child: task.childId),
+            Text(c.taskUnassignConfirm(task.title)),
+          ],
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext),
@@ -126,14 +135,20 @@ class _ParentTasksState extends ConsumerState<ParentTasks> {
                           ),
                         ],
                       ),
-                    for (final task in tasks)
-                      Panel(
-                        padding: const EdgeInsetsDirectional.only(
-                          start: 10,
-                          end: 4,
-                        ),
-                        child: _row(context, task),
+                    Panel(
+                      padding: const EdgeInsetsDirectional.only(
+                        start: 10,
+                        end: 4,
                       ),
+                      child: Column(
+                        children: [
+                          for (final (index, task) in tasks.indexed) ...[
+                            if (index > 0) const Divider(height: 1),
+                            _row(context, task),
+                          ],
+                        ],
+                      ),
+                    ),
                   ],
                 );
               },
@@ -166,9 +181,8 @@ class _ParentTasksState extends ConsumerState<ParentTasks> {
           icon: const Icon(Icons.edit_outlined),
           onPressed: _busy
               ? null
-              : () => showModalBottomSheet<void>(
+              : () => showWorkspaceDialog<void>(
                   context: context,
-                  isScrollControlled: true,
                   builder: (_) => TaskAssignmentSheet(
                     session: widget.session,
                     assignment: task,

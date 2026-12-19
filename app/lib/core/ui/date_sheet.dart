@@ -11,7 +11,7 @@ Future<DateTime?> showDateSheet({
   final input = GlobalKey<FormState>();
   var selected = initialDate;
   var typing = false;
-  return showSelectableSheet<DateTime>(
+  return showWorkspaceDialog<DateTime>(
     context: context,
     maxWidth: 440,
     builder: (context) => StatefulBuilder(

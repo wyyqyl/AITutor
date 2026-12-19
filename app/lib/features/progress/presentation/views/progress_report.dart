@@ -43,7 +43,7 @@ class ProgressOverview extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final period = useState(initialPeriod);
     final anchor = useState<DateTime?>(null);
-    final selected = useState(parent ? _Metric.pending : _Metric.answers);
+    final selected = useState(_Metric.answers);
     final localNow = DateTime.now().toUtc().add(const Duration(hours: 8));
     final today = ReportPeriod.today.startOn(localNow);
     final start = period.value.startOn(anchor.value ?? today);
@@ -196,6 +196,9 @@ class ProgressOverview extends HookConsumerWidget {
               ),
               data: (report) {
                 final usage = report.usage;
+                final due = report.dueBySubject.entries
+                    .where((e) => e.value > 0)
+                    .firstOrNull;
                 final options = [
                   if (hasPending)
                     (
@@ -239,6 +242,29 @@ class ProgressOverview extends HookConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   spacing: 12,
                   children: [
+                    if (metric == _Metric.answers && hasReviews && due != null)
+                      Panel(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 12,
+                        ),
+                        child: Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          spacing: 12,
+                          runSpacing: 8,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            StatusLabel(
+                              '${subjectLabel(context, due.key)} · ${c.exerciseCount(due.value)}',
+                              Icons.history_outlined,
+                            ),
+                            FilledButton(
+                              onPressed: () => openSubject('reviews', due.key),
+                              child: Text(c.reviewQuestions),
+                            ),
+                          ],
+                        ),
+                      ),
                     StatCards(
                       children: [
                         for (final (option, label, value, icon) in options)
@@ -397,7 +423,7 @@ class ProgressOverview extends HookConsumerWidget {
                             title: c.tutorHistory,
                             open: () async {
                               final revision =
-                                  await showSelectableSheet<RevisionSeed>(
+                                  await showWorkspaceDialog<RevisionSeed>(
                                     context: context,
                                     builder: (_) => TutorHistory(
                                       session: session,

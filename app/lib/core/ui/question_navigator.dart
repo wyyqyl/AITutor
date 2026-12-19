@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'design.dart';
 
 class QuestionNavigator extends StatefulWidget {
-  static const controlHeight = 34.0;
+  static const controlHeight = 48.0;
 
   const QuestionNavigator({
     super.key,
@@ -26,7 +26,6 @@ class QuestionNavigator extends StatefulWidget {
 
 class _QuestionNavigatorState extends State<QuestionNavigator> {
   late final _input = TextEditingController(text: '${widget.position}');
-  final _focus = FocusNode();
   bool _outOfRange = false;
 
   @override
@@ -42,7 +41,6 @@ class _QuestionNavigatorState extends State<QuestionNavigator> {
   @override
   void dispose() {
     _input.dispose();
-    _focus.dispose();
     super.dispose();
   }
 
@@ -66,6 +64,10 @@ class _QuestionNavigatorState extends State<QuestionNavigator> {
     widget.onJump(number);
   }
 
+  double get _height =>
+      QuestionNavigator.controlHeight +
+      (MediaQuery.textScalerOf(context).scale(14) - 14).clamp(0, 28);
+
   Widget _arrow({
     required String tooltip,
     required IconData icon,
@@ -73,7 +75,7 @@ class _QuestionNavigatorState extends State<QuestionNavigator> {
   }) => IconButton(
     tooltip: tooltip,
     onPressed: action,
-    constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+    constraints: BoxConstraints.tightFor(width: 48, height: _height),
     padding: EdgeInsets.zero,
     icon: DecoratedBox(
       decoration: BoxDecoration(
@@ -83,10 +85,7 @@ class _QuestionNavigatorState extends State<QuestionNavigator> {
         border: Border.all(color: context.color.outlineVariant),
         borderRadius: BorderRadius.circular(8),
       ),
-      child: SizedBox.square(
-        dimension: QuestionNavigator.controlHeight,
-        child: Icon(icon, size: 20),
-      ),
+      child: SizedBox(width: 48, height: _height, child: Icon(icon, size: 20)),
     ),
   );
 
@@ -115,59 +114,33 @@ class _QuestionNavigatorState extends State<QuestionNavigator> {
             ),
             SizedBox(
               width: 48 + 22 * (scale - 1).clamp(0, 2),
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                excludeFromSemantics: true,
-                onTap: widget.enabled
-                    ? () {
-                        _focus.requestFocus();
-                        _selectNumber();
-                      }
-                    : null,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 48),
-                  child: Center(
-                    heightFactor: 1,
-                    widthFactor: 1,
-                    child: Semantics(
-                      label: c.exerciseQuestionNumber,
-                      child: TextField(
-                        controller: _input,
-                        focusNode: _focus,
-                        style: context.type.labelLarge,
-                        enabled: widget.enabled,
-                        textAlign: TextAlign.center,
-                        onTap: _selectNumber,
-                        keyboardType: TextInputType.number,
-                        textInputAction: TextInputAction.go,
-                        inputFormatters: [
-                          FilteringTextInputFormatter.digitsOnly,
-                          LengthLimitingTextInputFormatter(
-                            '${widget.total}'.length,
-                          ),
-                        ],
-                        onChanged: (_) => setState(() => _outOfRange = false),
-                        onSubmitted: (_) => _jump(),
-                        decoration: InputDecoration(
-                          isDense: true,
-                          contentPadding: const EdgeInsets.symmetric(
-                            vertical: 6,
-                          ),
-                          constraints: BoxConstraints(
-                            minHeight: QuestionNavigator.controlHeight,
-                            maxWidth: 42 + 22 * (scale - 1).clamp(0, 2),
-                          ),
-                          border: border,
-                          enabledBorder: _outOfRange
-                              ? border.copyWith(
-                                  borderSide: BorderSide(
-                                    color: context.color.error,
-                                  ),
-                                )
-                              : border,
-                        ),
-                      ),
-                    ),
+              child: Semantics(
+                label: c.exerciseQuestionNumber,
+                child: TextField(
+                  textAlignVertical: TextAlignVertical.center,
+                  controller: _input,
+                  style: context.type.labelLarge,
+                  enabled: widget.enabled,
+                  textAlign: TextAlign.center,
+                  onTap: _selectNumber,
+                  keyboardType: TextInputType.number,
+                  textInputAction: TextInputAction.go,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter('${widget.total}'.length),
+                  ],
+                  onChanged: (_) => setState(() => _outOfRange = false),
+                  onSubmitted: (_) => _jump(),
+                  decoration: InputDecoration(
+                    isDense: false,
+                    contentPadding: EdgeInsets.zero,
+                    constraints: BoxConstraints.tightFor(height: _height),
+                    border: border,
+                    enabledBorder: _outOfRange
+                        ? border.copyWith(
+                            borderSide: BorderSide(color: context.color.error),
+                          )
+                        : border,
                   ),
                 ),
               ),

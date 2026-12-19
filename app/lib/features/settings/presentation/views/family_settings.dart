@@ -40,8 +40,14 @@ class ChildAvatar extends StatelessWidget {
 }
 
 class ChildHeader extends StatelessWidget {
-  const ChildHeader({super.key, required this.child, this.picker});
+  const ChildHeader({
+    super.key,
+    required this.child,
+    this.picker,
+    this.showGrade = false,
+  });
   final Child child;
+  final bool showGrade;
   final Widget Function(Widget child)? picker;
 
   @override
@@ -67,9 +73,11 @@ class ChildHeader extends StatelessWidget {
           flex: 2,
           child: Text(
             key: const ValueKey('child-today-date'),
-            MaterialLocalizations.of(context).formatShortMonthDay(
-              DateTime.now().toUtc().add(const Duration(hours: 8)),
-            ),
+            showGrade
+                ? context.copy.identityGradeLabel(child.grade)
+                : MaterialLocalizations.of(context).formatShortMonthDay(
+                    DateTime.now().toUtc().add(const Duration(hours: 8)),
+                  ),
             textAlign: TextAlign.end,
             style: context.type.titleMedium?.copyWith(
               color: context.color.onSurfaceVariant,
@@ -82,7 +90,7 @@ class ChildHeader extends StatelessWidget {
 }
 
 Future<void> showAddChild(BuildContext context, IdentitySession session) =>
-    showSelectableSheet<void>(
+    showWorkspaceDialog<void>(
       context: context,
       builder: (_) => _EditChildDialog(session: session),
     );
@@ -462,7 +470,7 @@ class _ChildSettingsState extends ConsumerState<ChildSettings> {
           tooltip: c.childEdit,
           onPressed: busy
               ? null
-              : () => showSelectableSheet<void>(
+              : () => showWorkspaceDialog<void>(
                   context: context,
                   builder: (_) =>
                       _EditChildDialog(session: widget.session, child: child),

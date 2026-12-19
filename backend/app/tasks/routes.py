@@ -4,7 +4,7 @@ from base64 import b64decode
 from binascii import Error as DecodeError
 from pathlib import Path as FilePath
 from tempfile import TemporaryDirectory
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID, uuid4, uuid5
 
 from fastapi import APIRouter, Depends, Path, Query, Request, Response
@@ -16,7 +16,7 @@ from app.identity.routes import Parent, RequestKey, Service, SignedIn, no_store
 from app.materials.files import SIGNATURES
 from app.materials.jobs import extract_pages
 from app.practice_sets.rules import brief_allowed
-from app.tasks import audio, dictation, draft_jobs
+from app.tasks import audio, dictation, draft_jobs, english
 from app.tasks import contracts as dto
 from app.tasks import service as tasks
 
@@ -30,7 +30,12 @@ async def listing(actor: Parent, service: Service) -> list[dto.LibraryTask]:
     async with service.engine.connect() as db:
         result = await execute(
             db,
-            f"SELECT t.*,a.audio_ready,a.audio_issues,a.audio_clips,{tasks.TASK_EDITABLE} AS can_edit FROM household_tasks t "
+            f"""SELECT t.*,a.audio_ready,a.audio_issues,a.audio_clips,{tasks.TASK_EDITABLE} AS can_edit,
+                ARRAY(SELECT x.child_id FROM task_assignments x
+                    WHERE (x.household_id,x.task_id)=(t.household_id,t.id) AND x.removed_at IS NULL
+                    AND (CAST(:children AS uuid[]) IS NULL OR x.child_id=ANY(:children))
+                    ORDER BY x.child_id) AS assigned_child_ids
+                FROM household_tasks t """
             + audio.AUDIO_STATUS
             + f"""WHERE household_id=:household AND deleted_at IS NULL AND {tasks.TASK_VISIBLE}
                 ORDER BY created_at DESC,id""",
@@ -39,10 +44,7 @@ async def listing(actor: Parent, service: Service) -> list[dto.LibraryTask]:
             parent=actor.id,
             children=actor.child_filter,
         )
-        return [
-            dto.LibraryTask(**tasks.task_view(record).model_dump(), can_edit=record["can_edit"])
-            for record in result.mappings()
-        ]
+        return [tasks.library_task_view(record) for record in result.mappings()]
 
 
 @router.post("/tasks", operation_id="createHouseholdTask", status_code=201)
@@ -57,6 +59,20 @@ async def create(
             body,
             service.clock.now(),
         )
+
+
+@router.post("/tasks/draft/prompt", operation_id="exercisePrompt")
+async def exercise_prompt(body: dto.AIDraft, actor: Parent, service: Service) -> dto.ExercisePrompt:
+    async with service.engine.connect() as db:
+        await tasks.draft_aliases(db, actor.household_id, body, ())
+    return dto.ExercisePrompt(text=tasks.external_prompt(body))
+
+
+@router.post("/tasks/draft/import", operation_id="importExercise")
+async def import_exercise(body: dto.DraftImport, actor: Parent, service: Service) -> dto.TaskInput:
+    async with service.engine.connect() as db:
+        names = await tasks.draft_aliases(db, actor.household_id, body.draft, ())
+    return tasks.import_exercise(body, names)
 
 
 @router.post("/tasks/draft", operation_id="draftHouseholdTask")
@@ -233,6 +249,13 @@ async def delete(task: UUID, actor: Parent, service: Service):
             id=task,
             now=service.clock.now(),
         )
+        await execute(
+            db,
+            """DELETE FROM dictation_spelling s USING household_tasks t
+               WHERE s.task_id=t.id AND t.household_id=:family AND t.id=:id""",
+            family=actor.household_id,
+            id=task,
+        )
 
 
 @router.get("/tasks/{task}/assignments", operation_id="listTaskAssignments")
@@ -360,12 +383,8 @@ async def preview_dictation_audio(
         return Response(clip["wav"], media_type="audio/wav", headers={"Cache-Control": "no-store"})
 
 
-@router.post(
-    "/tasks/{task}/audio/{version}/{position}/{voice}/retry", operation_id="retryExerciseAudio"
-)
-async def retry_audio(
-    task: UUID, version: int, position: Position, voice: dto.Voice, actor: Parent, service: Service
-) -> dto.TaskView:
+@router.post("/tasks/{task}/audio/{version}/retry", operation_id="retryExerciseAudio")
+async def retry_audio(task: UUID, version: int, actor: Parent, service: Service) -> dto.TaskView:
     async with service.engine.begin() as db:
         record = await tasks.editable_task(db, actor, task)
         if record["version"] != version or not record["reviewed"] or not record["enabled"]:
@@ -374,12 +393,10 @@ async def retry_audio(
             db,
             """
             UPDATE dictation_audio SET failed=false WHERE wav IS NULL AND failed
-              AND (task_id,task_version,position,voice)=(:task,:version,:position,:voice)
+              AND task_id=:task AND task_version=:version
             """,
             task=task,
             version=version,
-            position=position,
-            voice=voice,
         )
         return tasks.task_view(await tasks.owned_task(db, actor, task))
 
@@ -415,11 +432,16 @@ async def child_assignment(db, identity, actor, child, assignment):
 
 @router.get("/children/{child}/tasks/{assignment}/dictation", operation_id="getDictationSetup")
 async def dictation_setup(
-    child: UUID, assignment: UUID, actor: SignedIn, service: Service
+    child: UUID, assignment: UUID, actor: SignedIn, service: Service, include_words: bool = True
 ) -> dto.DictationSetup:
     async with service.engine.begin() as db:
         saved = await child_assignment(db, service, actor, child, assignment)
-        return await dictation.setup(db, saved)
+        setup = await dictation.setup(db, saved)
+        if not include_words:
+            return setup.model_copy(update={"words": []})
+        if setup.words and saved["snapshot"]["subject"] == "english":
+            await english.Ledger(db, actor, child, service.clock.now()).exposed(saved)
+        return setup
 
 
 @router.post("/children/{child}/tasks/{assignment}/dictation", operation_id="startDictation")
@@ -645,3 +667,95 @@ async def review_audio(
                     wav=wav,
                 )
     return Response(wav, media_type="audio/wav", headers={"Cache-Control": "no-store"})
+
+
+@router.post("/children/{child}/tasks/{assignment}/english", operation_id="englishPractice")
+async def english_action(
+    child: UUID,
+    assignment: UUID,
+    body: english.EnglishAction,
+    key: RequestKey,
+    actor: SignedIn,
+    service: Service,
+) -> english.EnglishTurn:
+    async with service.engine.begin() as db:
+        if actor.role != "child":
+            raise Failure.CHILD_REQUIRED.error()
+        await service.scoped_child(db, actor, child, lock=True)
+        return await english.Ledger(db, actor, child, service.clock.now()).transition(
+            actor, assignment, body, key
+        )
+
+
+@router.post(
+    "/children/{child}/tasks/{assignment}/english/{prompt}/audio",
+    operation_id="englishAudio",
+    response_class=Response,
+    responses={200: {"content": {"audio/wav": {"schema": {"type": "string", "format": "binary"}}}}},
+)
+async def english_clip(
+    child: UUID,
+    assignment: UUID,
+    prompt: UUID,
+    key: RequestKey,
+    actor: SignedIn,
+    service: Service,
+    voice: Literal["en", "uk"] | None = None,
+) -> Response:
+    async with service.engine.begin() as db:
+        if actor.role != "child":
+            raise Failure.CHILD_REQUIRED.error()
+        await service.scoped_child(db, actor, child, lock=True)
+        clip = await english.Ledger(db, actor, child, service.clock.now()).play(
+            actor, assignment, prompt, key, voice
+        )
+        return Response(clip, media_type="audio/wav", headers={"Cache-Control": "no-store"})
+
+
+@router.get("/children/{child}/english", operation_id="englishHistory")
+async def english_history(
+    child: UUID, actor: Parent, service: Service
+) -> list[english.EnglishRecord]:
+    async with service.engine.connect() as db:
+        await service.scoped_child(db, actor, child)
+        return await english.Ledger(db, actor, child, service.clock.now()).history()
+
+
+@router.post("/children/{child}/english/paper", operation_id="englishPaper", status_code=204)
+async def english_paper(
+    child: UUID, body: english.EnglishPaper, key: RequestKey, actor: Parent, service: Service
+):
+    async with service.engine.begin() as db:
+        await service.scoped_child(db, actor, child, lock=True)
+        await english.Ledger(db, actor, child, service.clock.now()).paper(body, key)
+
+
+@router.post(
+    "/children/{child}/english/{prompt}/correction",
+    operation_id="englishCorrection",
+    status_code=204,
+)
+async def english_correct(
+    child: UUID,
+    prompt: UUID,
+    body: english.EnglishCorrection,
+    key: RequestKey,
+    actor: Parent,
+    service: Service,
+):
+    async with service.engine.begin() as db:
+        await service.scoped_child(db, actor, child, lock=True)
+        await english.Ledger(db, actor, child, service.clock.now()).correct(prompt, body, key)
+
+
+@router.post(
+    "/children/{child}/english/{prompt}/retry", operation_id="englishRetry", status_code=204
+)
+async def english_retry(
+    child: UUID, prompt: UUID, different: bool, key: RequestKey, actor: Parent, service: Service
+):
+    async with service.engine.begin() as db:
+        await service.scoped_child(db, actor, child, lock=True)
+        await english.Ledger(db, actor, child, service.clock.now()).retry(
+            service, actor, prompt, different, key
+        )

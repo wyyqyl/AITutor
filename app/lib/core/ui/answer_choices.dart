@@ -14,7 +14,7 @@ Future<T?> chooseAnswer<T>(
   required String title,
   required Map<T, String> choices,
   required T? selected,
-}) => showSelectableSheet<T>(
+}) => showWorkspaceDialog<T>(
   context: context,
   builder: (sheet) => SheetPanel(
     title: CloseSheetTitle(title),

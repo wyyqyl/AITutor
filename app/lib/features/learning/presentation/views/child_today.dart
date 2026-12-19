@@ -30,13 +30,21 @@ class ChildToday extends HookConsumerWidget {
     final due = ref.watch(recall).value?.dueCount ?? 0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 16,
+      spacing: 12,
       children: [
         TabBar(
           controller: tabs,
+          labelPadding: const EdgeInsets.symmetric(horizontal: 4),
           tabs: [
-            Tab(text: c.tasksTab),
-            Tab(text: due == 0 ? c.reviewsTab : '${c.reviewsTab} · $due'),
+            Tab(child: Text(c.tasksTab)),
+            Tab(
+              child: Text(
+                due == 0 || MediaQuery.textScalerOf(context).scale(14) > 20
+                    ? c.reviewsTab
+                    : '${c.reviewsTab} · $due',
+                semanticsLabel: due == 0 ? null : '${c.reviewsTab} · $due',
+              ),
+            ),
           ],
           onTap: (index) {
             if (index == 1) hasOpenedReviews.value = true;

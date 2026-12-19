@@ -46,6 +46,15 @@ def test_export_delete_retry_and_restore_replay(world, tmp_path):
         ).status_code
         == 200
     )
+    paper = client.post(
+        f"/api/v1/children/{child}/english/paper",
+        headers=key(parent),
+        json={
+            "confirmed": True,
+            "rows": [{"target": "game", "response": "gam", "status": "observed"}],
+        },
+    )
+    assert paper.status_code == 204
     private_url = f"{privacy}/files/{private_id}"
     stale = identity.credential(owner, age=timedelta(minutes=10))
     assert client.get(f"{privacy}/export", headers=stale).status_code == 403
@@ -74,6 +83,9 @@ def test_export_delete_retry_and_restore_replay(world, tmp_path):
     assert exported.status_code == 200, exported.text
     assert exported.headers["cache-control"] == "no-store"
     payload = exported.json()
+    [observation] = payload["records"]["english"]
+    assert observation["state"]["observed"] == "gam" and observation["target"] == "game"
+    assert "request_key" not in observation and "item" not in observation["state"]
     assert payload["child"]["id"] == child
     assert payload["records"]["attempts"][0]["response"] == "12"
     assert "request_key" not in payload["records"]["attempts"][0]
@@ -107,6 +119,9 @@ def test_export_delete_retry_and_restore_replay(world, tmp_path):
 
     async def simulate_old_snapshot():
         async with engine.begin() as db:
+            assert not await db.scalar(
+                text("SELECT 1 FROM english_events WHERE child_id=:child"), {"child": child}
+            )
             assert not await db.scalar(
                 text("SELECT 1 FROM item_versions WHERE id=:question"), {"question": generated}
             )

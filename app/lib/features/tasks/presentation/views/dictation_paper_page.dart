@@ -115,7 +115,7 @@ class _DictationPaperPageState extends State<DictationPaperPage> {
 
   void _maximize(Uint8List data) {
     final c = context.copy;
-    showSelectableSheet<void>(
+    showWorkspaceDialog<void>(
       context: context,
       expanded: true,
       maxWidth: 1000,

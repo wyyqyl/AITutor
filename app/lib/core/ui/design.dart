@@ -38,41 +38,38 @@ Future<bool?> showConfirmationDialog({
   builder: (context) => SelectionArea(child: Builder(builder: builder)),
 );
 
-Future<T?> showSelectableSheet<T>({
+Future<T?> showWorkspaceDialog<T>({
   required BuildContext context,
   required WidgetBuilder builder,
   bool dismissible = true,
-  bool draggable = true,
   bool expanded = false,
   double maxWidth = 640,
-}) => showModalBottomSheet<T>(
+}) => showDialog<T>(
   context: context,
-  useRootNavigator: true,
-  useSafeArea: true,
-  isScrollControlled: true,
-  isDismissible: dismissible,
-  enableDrag: dismissible && draggable && !expanded,
-  showDragHandle: dismissible && draggable && !expanded,
-  clipBehavior: Clip.antiAlias,
-  constraints: BoxConstraints(maxWidth: maxWidth),
-  builder: (context) => Padding(
-    padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-    child: MediaQuery.removeViewInsets(
-      context: context,
-      removeBottom: true,
-      child: SafeArea(
-        top: false,
-        child: SelectionArea(
-          child: expanded
-              ? FractionallySizedBox(
-                  heightFactor: .94,
-                  child: Builder(builder: builder),
-                )
-              : Builder(builder: builder),
-        ),
+  barrierDismissible: dismissible,
+  builder: (context) {
+    final narrow = MediaQuery.sizeOf(context).width < compactWidth;
+    final body = SelectionArea(child: Builder(builder: builder));
+    final full = expanded && narrow;
+    return Dialog(
+      clipBehavior: Clip.antiAlias,
+      shape: full ? const RoundedRectangleBorder() : null,
+      insetPadding: full ? EdgeInsets.zero : EdgeInsets.all(narrow ? 12 : 24),
+      constraints: BoxConstraints(
+        maxWidth: expanded ? maxWidth : maxWidth.clamp(0.0, 520.0),
       ),
-    ),
-  ),
+      child: SizedBox(
+        width: double.infinity,
+        height: expanded ? double.infinity : null,
+        child: expanded
+            ? body
+            : Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: body,
+              ),
+      ),
+    );
+  },
 );
 
 class SheetPanel extends StatelessWidget {
@@ -137,7 +134,7 @@ class CloseSheetTitle extends StatelessWidget {
 }
 
 Future<void> showLearningHelp(BuildContext context) =>
-    showSelectableSheet<void>(
+    showWorkspaceDialog<void>(
       context: context,
       builder: (context) => SheetPanel(
         title: Text(context.copy.help),
@@ -191,27 +188,30 @@ ThemeData tutorTheme(Brightness brightness) {
   final dark = brightness == Brightness.dark;
   final palette =
       ColorScheme.fromSeed(
-        seedColor: const Color(0xFF365AC5),
+        seedColor: const Color(0xFF3C50B5),
         brightness: brightness,
       ).copyWith(
-        primary: Color(dark ? 0xFFABC5FF : 0xFF365AC5),
-        onPrimary: Color(dark ? 0xFF082765 : 0xFFFFFFFF),
-        primaryContainer: Color(dark ? 0xFF2A406F : 0xFFE1EAFF),
-        onPrimaryContainer: Color(dark ? 0xFFE4EDFF : 0xFF193F9B),
-        secondaryContainer: Color(dark ? 0xFF2A406F : 0xFFE1EAFF),
-        onSecondaryContainer: Color(dark ? 0xFFE4EDFF : 0xFF193F9B),
-        surface: Color(dark ? 0xFF192338 : 0xFFFFFFFF),
-        surfaceContainerHigh: Color(dark ? 0xFF202D46 : 0xFFFFFFFF),
-        onSurface: Color(dark ? 0xFFF2F5FF : 0xFF172748),
-        onSurfaceVariant: Color(dark ? 0xFFB7C4DD : 0xFF53627D),
-        outlineVariant: Color(dark ? 0xFF33435F : 0xFFDCE3F1),
-        outline: Color(dark ? 0xFF93A5C5 : 0xFF72829D),
+        primary: Color(dark ? 0xFFB7C4FF : 0xFF3C50B5),
+        onPrimary: Color(dark ? 0xFF112770 : 0xFFFFFFFF),
+        primaryContainer: Color(dark ? 0xFF283C70 : 0xFFE7ECFF),
+        onPrimaryContainer: Color(dark ? 0xFFDFE5FF : 0xFF253B91),
+        secondaryContainer: Color(dark ? 0xFF283C70 : 0xFFE7ECFF),
+        onSecondaryContainer: Color(dark ? 0xFFDFE5FF : 0xFF253B91),
+        surface: Color(dark ? 0xFF1C2131 : 0xFFFFFFFF),
+        surfaceContainerLow: Color(dark ? 0xFF171C29 : 0xFFF1F3FA),
+        surfaceContainer: Color(dark ? 0xFF21273A : 0xFFEAEFFA),
+        surfaceContainerHighest: Color(dark ? 0xFF30394E : 0xFFE6EBF7),
+        surfaceContainerHigh: Color(dark ? 0xFF242B3E : 0xFFFFFFFF),
+        onSurface: Color(dark ? 0xFFF0F6F9 : 0xFF1B2540),
+        onSurfaceVariant: Color(dark ? 0xFFB7C9D3 : 0xFF50607B),
+        outlineVariant: Color(dark ? 0xFF364955 : 0xFFDAE0EF),
+        outline: Color(dark ? 0xFF91A8B6 : 0xFF75839D),
         error: Color(dark ? 0xFFFFB4AB : 0xFFB3261E),
       );
   final base = ThemeData(
     useMaterial3: true,
     colorScheme: palette,
-    scaffoldBackgroundColor: Color(dark ? 0xFF10182A : 0xFFF3F6FD),
+    scaffoldBackgroundColor: Color(dark ? 0xFF111622 : 0xFFF5F7FC),
     fontFamily: 'Nunito',
     fontFamilyFallback: const [
       'NotoSansHKFixture',
@@ -222,7 +222,7 @@ ThemeData tutorTheme(Brightness brightness) {
   );
   final font = base.textTheme;
   final buttonText = font.labelLarge?.copyWith(
-    fontWeight: FontWeight.w800,
+    fontWeight: FontWeight.w700,
     fontSize: 15,
   );
   final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(12));
@@ -233,29 +233,65 @@ ThemeData tutorTheme(Brightness brightness) {
       scrolledUnderElevation: 0,
       centerTitle: false,
       titleTextStyle: font.titleLarge?.copyWith(
-        fontSize: 20,
+        fontSize: 22,
         color: palette.onSurface,
-        fontWeight: FontWeight.w800,
+        fontWeight: FontWeight.w700,
       ),
     ),
     textTheme: font.copyWith(
       headlineLarge: font.headlineLarge?.copyWith(
-        fontWeight: FontWeight.w800,
+        fontWeight: FontWeight.w700,
         letterSpacing: -0.7,
       ),
       headlineMedium: font.headlineMedium?.copyWith(
-        fontWeight: FontWeight.w800,
+        fontWeight: FontWeight.w700,
         letterSpacing: -0.4,
       ),
-      headlineSmall: font.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
+      headlineSmall: font.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
       labelLarge: font.labelLarge?.copyWith(fontWeight: FontWeight.w700),
-      titleLarge: font.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+      titleLarge: font.titleLarge?.copyWith(fontWeight: FontWeight.w700),
       titleMedium: font.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-      bodyMedium: font.bodyMedium?.copyWith(height: 1.4),
+      bodyLarge: font.bodyLarge?.copyWith(height: 1.45),
+      bodyMedium: font.bodyMedium?.copyWith(height: 1.45),
+      labelMedium: font.labelMedium?.copyWith(fontSize: 14, letterSpacing: 0),
+    ),
+    focusColor: palette.primary.withValues(alpha: .2),
+    progressIndicatorTheme: ProgressIndicatorThemeData(
+      color: palette.primary,
+      linearTrackColor: palette.surfaceContainerHighest,
+      borderRadius: BorderRadius.circular(6),
+      linearMinHeight: 6,
     ),
     dividerTheme: DividerThemeData(color: palette.outlineVariant),
+    dialogTheme: DialogThemeData(
+      backgroundColor: palette.surface,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+    ),
+    tabBarTheme: TabBarThemeData(
+      dividerColor: Colors.transparent,
+      indicatorSize: TabBarIndicatorSize.tab,
+      indicator: BoxDecoration(
+        color: palette.primary,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      labelColor: palette.onPrimary,
+      unselectedLabelColor: palette.onSurfaceVariant,
+      labelStyle: buttonText,
+      unselectedLabelStyle: buttonText,
+      splashBorderRadius: BorderRadius.circular(12),
+    ),
+    expansionTileTheme: const ExpansionTileThemeData(
+      shape: Border(),
+      collapsedShape: Border(),
+    ),
     chipTheme: base.chipTheme.copyWith(
-      side: BorderSide(color: palette.outlineVariant),
+      side: WidgetStateBorderSide.resolveWith(
+        (states) => BorderSide(
+          color: states.contains(WidgetState.selected)
+              ? palette.primary
+              : palette.outline,
+        ),
+      ),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       backgroundColor: palette.surface,
       selectedColor: palette.primaryContainer,
@@ -306,7 +342,11 @@ class Panel extends StatelessWidget {
   Widget build(BuildContext context) => Material(
     color: tinted ? context.color.primaryContainer : context.color.surface,
     shape: RoundedRectangleBorder(
-      side: BorderSide(color: context.color.outlineVariant),
+      side: BorderSide(
+        color: tinted
+            ? context.color.primaryContainer
+            : context.color.outlineVariant,
+      ),
       borderRadius: BorderRadius.circular(18),
     ),
     clipBehavior: Clip.antiAlias,
@@ -329,7 +369,7 @@ class TutorBrand extends StatelessWidget {
       Flexible(
         child: Text(
           context.copy.title,
-          style: context.type.titleLarge?.copyWith(fontWeight: FontWeight.w900),
+          style: context.type.titleLarge?.copyWith(fontWeight: FontWeight.w800),
         ),
       ),
     ],
@@ -435,7 +475,14 @@ class SectionTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Semantics(
     header: true,
-    child: Text(title, style: context.type.titleLarge),
+    child: Text(
+      title,
+      style: context.type.titleLarge?.copyWith(
+        fontSize: 20,
+        fontWeight: FontWeight.w800,
+        letterSpacing: -.35,
+      ),
+    ),
   );
 }
 

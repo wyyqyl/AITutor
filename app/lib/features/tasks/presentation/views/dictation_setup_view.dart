@@ -1,8 +1,11 @@
+import 'package:go_router/go_router.dart';
+import 'package:ai_tutor/core/navigation/workspace_screen.dart';
 import 'package:ai_tutor/core/session/identity_session.dart';
 import 'package:ai_tutor/core/ui/design.dart';
 import 'package:ai_tutor/features/auth/presentation/views/identity_components.dart';
 import 'package:ai_tutor/features/learning/presentation/views/practice_audio.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_hooks/flutter_hooks.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/models/task_models.dart';
@@ -10,7 +13,7 @@ import '../view_models/dictation_setup_view_model.dart';
 import '../view_models/task_view_models.dart';
 import 'dictation_review_sheet.dart';
 
-class DictationSetupView extends ConsumerWidget {
+class DictationSetupView extends HookConsumerWidget {
   const DictationSetupView({
     super.key,
     required this.session,
@@ -27,6 +30,8 @@ class DictationSetupView extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.copy;
+    final keyboard = useState(false);
+    final expanded = useState(false);
     final provider = dictationSetupViewModelProvider(session, task);
     return ref
         .watch(provider)
@@ -46,11 +51,33 @@ class DictationSetupView extends ConsumerWidget {
             final learn = mode == 'learn';
             final count = state.list.total;
             final examActive = state.list.examActive;
+            final canType =
+                mode == 'practice' && !examActive && task.subject == 'english';
+            final typing = canType && keyboard.value;
             final selected = selectedWords(state);
             final all = selected.length == count;
+            final summary = Text(
+              c.dictationWordsSelected(selected.length, count),
+              style: context.type.titleSmall,
+            );
+            final compact = TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+            );
             final wordStyle = task.subject == 'chinese'
                 ? chineseDictationStyle(context.type.bodyLarge)
                 : null;
+            final words = Wrap(
+              spacing: 6,
+              runSpacing: 5,
+              children: [
+                for (final (index, word) in state.list.words.indexed)
+                  FilterChip(
+                    selected: selected.contains(index),
+                    label: Text(word, style: wordStyle),
+                    onSelected: busy ? null : (_) => setup.toggleWord(index),
+                  ),
+              ],
+            );
             final startLabel = switch (mode) {
               'learn' => c.dictationStartLearn,
               'exam' =>
@@ -69,95 +96,117 @@ class DictationSetupView extends ConsumerWidget {
                   )
                 else
                   Panel(
-                    padding: const EdgeInsets.fromLTRB(12, 2, 12, 10),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Wrap(
-                          alignment: WrapAlignment.spaceBetween,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          spacing: 8,
-                          runSpacing: 4,
+                        OverflowBar(
+                          alignment: MainAxisAlignment.spaceBetween,
+                          spacing: 4,
                           children: [
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Flexible(
-                                  child: Text(
-                                    c.dictationWordsSelected(
-                                      selected.length,
-                                      count,
-                                    ),
-                                    style: context.type.titleSmall,
-                                  ),
-                                ),
-                                IconButton(
-                                  tooltip: all
-                                      ? c.dictationClearWords
-                                      : c.exerciseSelectAll,
+                            Tooltip(
+                              message: c.dictationWords,
+                              child: Semantics(
+                                expanded: expanded.value,
+                                child: TextButton.icon(
+                                  style: compact,
+                                  onPressed: () =>
+                                      expanded.value = !expanded.value,
                                   icon: Icon(
-                                    all ? Icons.deselect : Icons.select_all,
+                                    expanded.value
+                                        ? Icons.expand_less
+                                        : Icons.expand_more,
                                   ),
-                                  onPressed: busy || count == 0
-                                      ? null
-                                      : setup.toggleAll,
+                                  label: summary,
                                 ),
-                              ],
+                              ),
                             ),
-                            if (state.list.words.isNotEmpty)
-                              TextButton.icon(
-                                style: TextButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                  ),
-                                  textStyle: context.type.labelLarge,
+                            TextButton(
+                              style: compact,
+                              onPressed: busy || count == 0
+                                  ? null
+                                  : setup.toggleAll,
+                              child: Text(
+                                all
+                                    ? c.dictationClearWords
+                                    : c.exerciseSelectAll,
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (state.list.words.isNotEmpty) ...[
+                          if (expanded.value) words,
+                          Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: TextButton.icon(
+                              style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
                                 ),
-                                onPressed: busy
-                                    ? null
-                                    : () => showDictationReview(
-                                        context,
-                                        session,
-                                        task,
-                                        voice,
-                                      ),
-                                icon: const Icon(Icons.spellcheck_rounded),
-                                label: Text(c.dictationPickWords),
+                                textStyle: context.type.labelLarge,
                               ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 5,
-                          children: [
-                            for (final (index, word)
-                                in state.list.words.indexed)
-                              FilterChip(
-                                selected: selected.contains(index),
-                                label: Text(word, style: wordStyle),
-                                onSelected: busy
-                                    ? null
-                                    : (_) => setup.toggleWord(index),
-                              ),
-                          ],
-                        ),
+                              onPressed: busy
+                                  ? null
+                                  : () => showDictationReview(
+                                      context,
+                                      session,
+                                      task,
+                                      voice,
+                                    ),
+                              icon: const Icon(Icons.spellcheck_rounded),
+                              label: Text(c.dictationPickWords),
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),
                 Panel(
-                  child: DictationAudioOptions(
-                    voices: task.voices,
-                    voice: voice,
-                    rate: rate,
-                    onVoiceChanged: busy
-                        ? null
-                        : (value) => setup.setAudio(voice: value, rate: rate),
-                    onRateChanged: busy
-                        ? null
-                        : (value) => setup.setAudio(voice: voice, rate: value),
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: ExpansionTile(
+                    key: PageStorageKey(('dictation-settings', task.id)),
+                    tilePadding: EdgeInsets.zero,
+                    childrenPadding: const EdgeInsets.only(bottom: 12),
+                    title: Text(
+                      c.roundSettings,
+                      style: context.type.titleMedium,
+                    ),
+                    subtitle: Text(
+                      [
+                        if (voice != null) practiceVoiceLabel(context, voice),
+                        [
+                          c.dictationSpeedSlow,
+                          c.dictationSpeedNormal,
+                          c.dictationSpeedFast,
+                        ][dictationPlaybackRates.indexOf(rate)],
+                      ].join(' · '),
+                    ),
+                    leading: const IconTile(Icons.tune),
+                    children: [
+                      DictationAudioOptions(
+                        voices: task.voices,
+                        voice: voice,
+                        rate: rate,
+                        onVoiceChanged: busy
+                            ? null
+                            : (value) =>
+                                  setup.setAudio(voice: value, rate: rate),
+                        onRateChanged: busy
+                            ? null
+                            : (value) =>
+                                  setup.setAudio(voice: voice, rate: value),
+                      ),
+                    ],
                   ),
                 ),
                 Panel(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 16,
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     spacing: 12,
@@ -183,6 +232,12 @@ class DictationSetupView extends ConsumerWidget {
                             ChoiceChip(
                               selected: value == mode,
                               selectedColor: context.color.primaryContainer,
+                              side: value == mode
+                                  ? BorderSide(
+                                      color: context.color.primary,
+                                      width: 2,
+                                    )
+                                  : null,
                               showCheckmark: false,
                               labelPadding: const EdgeInsets.symmetric(
                                 horizontal: 4,
@@ -190,7 +245,7 @@ class DictationSetupView extends ConsumerWidget {
                               padding: const EdgeInsets.all(6),
                               label: ConstrainedBox(
                                 constraints: const BoxConstraints(
-                                  minWidth: 58,
+                                  minWidth: 56,
                                   minHeight: 52,
                                 ),
                                 child: Column(
@@ -217,8 +272,23 @@ class DictationSetupView extends ConsumerWidget {
                             ),
                         ],
                       ),
+                      if (mode == 'exam')
+                        StatusLabel(
+                          c.examGuidance,
+                          Icons.timer_outlined,
+                          accent: warningColor(context),
+                        ),
+                      if (canType)
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(c.enType, style: context.type.titleSmall),
+                          value: keyboard.value,
+                          onChanged: busy
+                              ? null
+                              : (value) => keyboard.value = value,
+                        ),
                       DictationOptionsView(
-                        mode: mode,
+                        mode: typing ? 'typing' : mode,
                         options: options,
                         onChanged: busy ? null : setup.setOptions,
                       ),
@@ -228,6 +298,22 @@ class DictationSetupView extends ConsumerWidget {
                         ),
                         onPressed: busy || (!examActive && selected.isEmpty)
                             ? null
+                            : typing
+                            ? () => context.push(
+                                Uri(
+                                  path: WorkspaceScreen.player.path,
+                                  queryParameters: {'english': task.id},
+                                ).toString(),
+                                extra: (
+                                  open: EnglishAction(
+                                    action: 'open',
+                                    positions: selected,
+                                  ),
+                                  options: options.copyWith(voice: voice),
+                                  rate: rate,
+                                  voices: task.voices,
+                                ),
+                              )
                             : () => run.start(
                                 StartDictation(
                                   mode: mode,
@@ -243,7 +329,7 @@ class DictationSetupView extends ConsumerWidget {
                                 autoplay: options.autoplay,
                                 automaticNext: options.automaticNext,
                                 rate: rate,
-                                learnWords: learn
+                                learnWords: learn && state.list.words.isNotEmpty
                                     ? [
                                         for (final index in selected)
                                           state.list.words[index],
@@ -265,6 +351,134 @@ class DictationSetupView extends ConsumerWidget {
   }
 }
 
+class DictationRoundHeader extends StatelessWidget {
+  const DictationRoundHeader({
+    super.key,
+    required this.mode,
+    required this.position,
+    required this.total,
+    required this.onSettings,
+    this.saving = false,
+  });
+  final String mode;
+  final int position, total;
+  final VoidCallback? onSettings;
+  final bool saving;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.copy;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 12,
+      children: [
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
+          runSpacing: 4,
+          children: [
+            SectionTitle(switch (mode) {
+              'typing' => c.enSpelling,
+              'learn' => c.dictationLearn,
+              'exam' => c.dictationExam,
+              _ => c.practice,
+            }),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 8,
+              children: [
+                TextButton.icon(
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(0, 52),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                  icon: saving
+                      ? const ActionSpinner(size: 20)
+                      : const Icon(Icons.tune),
+                  onPressed: onSettings,
+                  label: Text(c.identitySettings),
+                ),
+                Flexible(
+                  child: Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      c.dictationWordProgress(position, total),
+                      style: context.type.labelLarge?.copyWith(
+                        color: context.color.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+        LinearProgressIndicator(
+          value: position / total,
+          borderRadius: BorderRadius.circular(6),
+          minHeight: 6,
+          semanticsLabel: c.dictationWordProgress(position, total),
+        ),
+      ],
+    );
+  }
+}
+
+Future<({DictationModeOptions options, double rate})?> showDictationOptions(
+  BuildContext context, {
+  required String mode,
+  required String? voice,
+  required List<String> voices,
+  required DictationModeOptions options,
+  required double rate,
+}) {
+  final c = context.copy;
+  final exam = mode == 'exam';
+  return showWorkspaceDialog<({DictationModeOptions options, double rate})>(
+    context: context,
+    builder: (dialog) => StatefulBuilder(
+      builder: (context, setOptions) => SheetPanel(
+        title: Text(c.identitySettings),
+        content: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 16,
+          children: [
+            DictationAudioOptions(
+              voices: voices,
+              voice: exam ? voice : options.voice ?? voice,
+              rate: rate,
+              onVoiceChanged: exam
+                  ? null
+                  : (voice) => setOptions(
+                      () => options = options.copyWith(voice: voice),
+                    ),
+              onRateChanged: (value) => setOptions(() => rate = value),
+            ),
+            if (!exam)
+              DictationOptionsView(
+                mode: mode,
+                options: options,
+                onChanged: (value) => setOptions(() => options = value),
+              ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.pop(dialog, (options: options, rate: rate)),
+            child: Text(c.planSave),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
 class DictationOptionsView extends StatelessWidget {
   const DictationOptionsView({
     super.key,
@@ -280,7 +494,8 @@ class DictationOptionsView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.copy;
-    final learn = mode == 'learn';
+    final typing = mode == 'typing';
+    final playback = mode == 'learn' || typing;
     final exam = mode == 'exam';
     final repetitions = options.repetitions.clamp(1, 5);
     const maxPace = 30;
@@ -289,24 +504,22 @@ class DictationOptionsView extends StatelessWidget {
       spacing: 4,
       children: [
         if (!exam)
-          _setting(
-            context,
-            learn ? c.dictationAutoPlay : c.dictationAutoNext,
-            Semantics(
-              label: learn ? c.dictationAutoPlay : c.dictationAutoNext,
-              child: Switch(
-                value: learn ? options.autoplay : options.automaticNext,
-                onChanged: onChanged == null
-                    ? null
-                    : (value) => onChanged!(
-                        learn
-                            ? options.copyWith(autoplay: value)
-                            : options.copyWith(automaticNext: value),
-                      ),
-              ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(
+              playback ? c.dictationAutoPlay : c.dictationAutoNext,
+              style: context.type.titleSmall,
             ),
+            value: playback ? options.autoplay : options.automaticNext,
+            onChanged: onChanged == null
+                ? null
+                : (value) => onChanged!(
+                    playback
+                        ? options.copyWith(autoplay: value)
+                        : options.copyWith(automaticNext: value),
+                  ),
           ),
-        if (exam || (!learn && options.automaticNext)) ...[
+        if (typing || exam || (!playback && options.automaticNext))
           _setting(
             context,
             c.dictationRepetitions,
@@ -321,6 +534,7 @@ class DictationOptionsView extends StatelessWidget {
                   : (value) => onChanged!(options.copyWith(repetitions: value)),
             ),
           ),
+        if (exam || (!playback && options.automaticNext))
           _setting(
             context,
             c.dictationPace,
@@ -337,7 +551,6 @@ class DictationOptionsView extends StatelessWidget {
                     ),
             ),
           ),
-        ],
       ],
     );
   }

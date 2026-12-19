@@ -5,6 +5,7 @@ import 'package:ai_tutor/core/session/identity_session.dart';
 import 'package:ai_tutor/core/ui/design.dart';
 import 'package:ai_tutor/core/ui/question_navigator.dart';
 import 'package:ai_tutor/features/auth/presentation/views/identity_components.dart';
+import 'package:ai_tutor/features/tasks/presentation/views/exercise_exit_guard.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -25,6 +26,7 @@ class PracticePlayer extends HookConsumerWidget {
     required this.onFinish,
     this.deck = PracticeDeck.maths,
     this.assignment,
+    this.exitGuard,
   });
 
   final IdentitySession session;
@@ -32,6 +34,7 @@ class PracticePlayer extends HookConsumerWidget {
   final VoidCallback onFinish;
   final PracticeDeck deck;
   final AssignedSet? assignment;
+  final ExerciseExitGuard? exitGuard;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -46,6 +49,38 @@ class PracticePlayer extends HookConsumerWidget {
     );
     final view = ref.watch(provider);
     final model = ref.read(provider.notifier);
+    useEffect(() {
+      Future<bool> leave() async {
+        if (session.actor?.childId != childId || await model.flushDraft()) {
+          return true;
+        }
+        if (!context.mounted) return false;
+        return await showConfirmationDialog(
+              context: context,
+              builder: (dialog) => AlertDialog(
+                scrollable: true,
+                title: Text(context.copy.saveFailed),
+                content: Text(context.copy.exerciseUnsavedBody),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(dialog, true),
+                    child: Text(context.copy.exerciseDiscard),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.pop(dialog, false),
+                    child: Text(context.copy.exerciseKeepEditing),
+                  ),
+                ],
+              ),
+            ) ??
+            false;
+      }
+
+      exitGuard?.confirm = leave;
+      return () {
+        if (exitGuard?.confirm == leave) exitGuard?.confirm = null;
+      };
+    }, [model, exitGuard]);
     final controller = useTextEditingController();
     final scroll = useScrollController();
     final feedback = useMemoized(GlobalKey.new);
@@ -196,12 +231,16 @@ class PracticePlayer extends HookConsumerWidget {
                         exam?.answered.length ?? data.completed,
                         data.total,
                       ),
-                      style: context.type.labelMedium,
+                      style: context.type.labelLarge,
                     )
                   : null,
             ),
             if (data.total > 0)
               LinearProgressIndicator(
+                semanticsLabel: c.practiceCompleted(
+                  exam?.answered.length ?? data.completed,
+                  data.total,
+                ),
                 value: (exam?.answered.length ?? data.completed) / data.total,
                 minHeight: 5,
                 borderRadius: BorderRadius.circular(4),
@@ -209,13 +248,14 @@ class PracticePlayer extends HookConsumerWidget {
           ],
           if (exam != null)
             if (reviewing) ...[
-              Text(
-                c.timedPaperScore(
-                  (exam.marks ?? 0).toDouble(),
-                  exam.maxMarks ?? data.total,
+              if (exam.marks != null)
+                Text(
+                  c.timedPaperScore(
+                    exam.marks!.toDouble(),
+                    exam.maxMarks ?? data.total,
+                  ),
+                  style: context.type.titleMedium,
                 ),
-                style: context.type.titleMedium,
-              ),
               if (exam.pendingMarks > 0)
                 Text(c.exercisePendingMarks(exam.pendingMarks)),
               Align(
@@ -475,6 +515,7 @@ class PracticePlayer extends HookConsumerWidget {
     final unanswered = reviewing && !data.submitted;
     return [
       PracticeQuestionView(
+        key: ValueKey(question.id),
         question: question,
         controller: controller,
         selection: view.selection,
@@ -499,7 +540,8 @@ class PracticePlayer extends HookConsumerWidget {
       ),
       if (editable &&
           !view.paper &&
-          (view.savingDraft || data.draftResponse != null))
+          (view.savingDraft ||
+              (data.draftResponse != null && view.error == null)))
         Text(
           view.savingDraft ? c.answerDraftSaving : c.timedAnswerSaved,
           style: context.type.bodySmall,

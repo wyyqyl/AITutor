@@ -17,7 +17,7 @@ ANSWER_LABEL = re.compile(
 PERSONAL_DETAILS = re.compile(
     r"\b[\w.+-]+@[\w.-]+\b|\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"
     r"|(?<!\d)(?:\+?\d[ .-]?){8,}(?!\d)"
-    r"|\b(?:my (?:child|son|daughter|child)(?:'s)? (?:name|school|address|phone|email|is called)|"
+    r"|\b(?:my (?:child|son|daughter)(?:['’]s)? (?:name|school|address|phone|email|is called)|"
     r"date of birth|child (?:number|id))\b"
     r"|姓名[：:]|出生日期|學生編號|家長電話|功課內容如下"
 )
@@ -132,6 +132,7 @@ def brief_allowed(value: str, child_names, *, allow_references=False) -> bool:
     if (
         not text_allowed(key)
         or PERSONAL_DETAILS.search(key)
+        or re.search(r"\b(?i:my (?:child|son|daughter) is)\s+[A-Z][a-z]+\b", value)
         or (not allow_references and UNREVIEWED_REFERENCE.search(key))
         or any(ord(c) < 32 and c not in "\r\n\t" for c in value)
     ):
@@ -186,6 +187,37 @@ def question_identity(question: dto.QuestionDraft):
     return stem
 
 
+def question_text(question):
+    return (
+        question.prompt or "",
+        *question.choices,
+        *question.targets,
+        *question.variants,
+        *(answer for slot in question.blank_answers for answer in slot),
+        *question.rubric,
+        *((question.section.title, question.section.instructions) if question.section else ()),
+        question.answer or "",
+        question.source_quote or "",
+        question.hint or "",
+        *question.more_hints,
+        question.explanation or "",
+        question.audio_script or "",
+        *(question.interaction.steps if question.interaction else []),
+        *(
+            cell
+            for cells in (question.interaction.table if question.interaction else [])
+            for cell in cells
+            if cell and cell != "____"
+        ),
+    )
+
+
+def calculation_grade(calculation):
+    largest = max(calculation.operands)
+    operand_grade = 3 if largest > 1000 else 2 if largest > 100 else 1
+    return max(MINIMUM_GRADE.get(calculation.operation, 1), operand_grade)
+
+
 def validate_question(question, subject, grade, excerpts=()):
     match question.format:
         case "dictation":
@@ -195,7 +227,7 @@ def validate_question(question, subject, grade, excerpts=()):
             calculation = question.calculation
             if subject != "math" or grade < MINIMUM_GRADE.get(calculation.operation, 1):
                 raise ValueError("Choose a maths operation suitable for this grade.")
-            if grade <= 2 and max(calculation.operands) > (100 if grade == 1 else 1000):
+            if grade < calculation_grade(calculation):
                 raise ValueError("Operands are too large for this grade.")
         case _:
             if question.format == "numeric_answer" and not NUMBER.fullmatch(question.answer):
@@ -216,31 +248,7 @@ def validate_question(question, subject, grade, excerpts=()):
             if reveals_answer(question):
                 raise AnswerRevealed("A question gives away the correct choice.")
     quote = question.source_quote
-    if not all(
-        text_allowed(value)
-        for value in (
-            question.prompt or "",
-            *question.choices,
-            *question.targets,
-            *question.variants,
-            *(answer for slot in question.blank_answers for answer in slot),
-            *question.rubric,
-            *((question.section.title, question.section.instructions) if question.section else ()),
-            question.answer or "",
-            quote or "",
-            question.hint or "",
-            *question.more_hints,
-            question.explanation or "",
-            question.audio_script or "",
-            *(question.interaction.steps if question.interaction else []),
-            *(
-                cell
-                for cells in (question.interaction.table if question.interaction else [])
-                for cell in cells
-                if cell and cell != "____"
-            ),
-        )
-    ):
+    if not all(text_allowed(value) for value in question_text(question)):
         raise ValueError("Question contains an instruction or unsafe text.")
     if question.hint and question.format not in ("dictation", "long_answer"):
         correct = question_view(question).answer

@@ -36,6 +36,30 @@ class _TaskAssignmentSheetState extends ConsumerState<TaskAssignmentSheet> {
     final c = context.copy;
     final assignment = widget.assignment;
     final provider = familyChildrenProvider(widget.session);
+    final profiles = ref.watch(provider);
+    final libraryProvider = householdTasksProvider(widget.session);
+    final library = ref.watch(libraryProvider);
+    final taskId = assignment?.taskId ?? widget.task!.id;
+    final task = library.value?.where((item) => item.id == taskId).firstOrNull;
+    final children = profiles.value
+        ?.where(
+          (child) =>
+              child.id == assignment?.childId ||
+              (task != null &&
+                  (assignment != null ||
+                      (task.readyToAssign &&
+                          task.version == widget.task!.version)) &&
+                  canAssignTo(task, child, original: assignment)),
+        )
+        .toList();
+    final recipients = children
+        ?.where((child) => _selected.contains(child.id))
+        .toList();
+    final valid =
+        recipients != null &&
+        recipients.isNotEmpty &&
+        !profiles.isLoading &&
+        !library.isLoading;
     return SafeArea(
       child: SingleChildScrollView(
         padding: EdgeInsets.fromLTRB(
@@ -49,87 +73,110 @@ class _TaskAssignmentSheetState extends ConsumerState<TaskAssignmentSheet> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 12,
           children: [
-            Text(
-              assignment?.title ?? widget.task!.title,
+            DefaultTextStyle.merge(
               style: context.type.titleLarge,
+              child: CloseSheetTitle(
+                assignment?.title ?? widget.task!.title,
+                enabled: !_busy,
+              ),
             ),
-            ref
-                .watch(provider)
-                .when(
-                  loading: () => const LoadingSkeleton.rows(rows: 2),
-                  error: (error, _) => IdentityLoadError(
-                    error: error,
-                    retry: () => ref.invalidate(provider),
-                  ),
-                  data: (children) => Wrap(
-                    spacing: 8,
-                    runSpacing: 4,
-                    children: [
-                      for (final child in children.where(
-                        (child) =>
-                            child.enabled || child.id == assignment?.childId,
-                      ))
-                        FilterChip(
-                          label: Text(child.alias),
-                          selected: _selected.contains(child.id),
-                          onSelected: _busy
-                              ? null
-                              : (value) => setState(() {
-                                  if (value) {
-                                    if (assignment != null) _selected.clear();
-                                    _selected.add(child.id);
-                                  } else {
-                                    _selected.remove(child.id);
-                                  }
-                                }),
-                        ),
-                      if (assignment == null &&
-                          children.every((child) => !child.enabled))
-                        Text(c.identityNoProfiles),
-                    ],
+            if (widget.task?.englishPack == 'spelling') ...[
+              Text(c.enManualHelp),
+              Text(widget.task!.words.join(' · ')),
+            ] else if (widget.task?.englishPack == 'custom')
+              Text(c.exerciseCount(widget.task!.sentences.length)),
+            if ((profiles.error ?? library.error) case final error?)
+              IdentityLoadError(
+                error: error,
+                retry: () {
+                  ref.invalidate(provider);
+                  ref.invalidate(libraryProvider);
+                },
+              )
+            else if (!profiles.hasValue || !library.hasValue)
+              const LoadingSkeleton.rows(rows: 2)
+            else if (children == null || children.isEmpty)
+              Text(c.taskNoRecipients)
+            else ...[
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  Text(c.recipients, style: context.type.titleMedium),
+                  for (final child in children)
+                    FilterChip(
+                      label: Text(child.alias),
+                      selected: _selected.contains(child.id),
+                      onSelected:
+                          _busy ||
+                              (assignment == null &&
+                                  !_selected.contains(child.id) &&
+                                  recipients!.length >= 20)
+                          ? null
+                          : (value) => setState(() {
+                              if (value) {
+                                if (assignment != null) _selected.clear();
+                                _selected.add(child.id);
+                              } else {
+                                _selected.remove(child.id);
+                              }
+                            }),
+                    ),
+                ],
+              ),
+              TaskDateButton(
+                label: c.taskDueDate,
+                value: _date,
+                enabled: !_busy,
+                change: (value) => setState(() => _date = value),
+              ),
+              if (_error case final error?)
+                Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    identityMessage(context, error),
+                    style: TextStyle(color: context.color.error),
                   ),
                 ),
-            TaskDateButton(
-              label: c.taskDueDate,
-              value: _date,
-              enabled: !_busy,
-              change: (value) => setState(() => _date = value),
-            ),
-            if (_error case final error?) Text(identityMessage(context, error)),
-            FilledButton.icon(
-              icon: _busy
-                  ? const ActionSpinner()
-                  : const Icon(Icons.assignment_ind_outlined),
-              label: Text(assignment == null ? c.taskAssign : c.planSave),
-              onPressed: _busy || _selected.isEmpty
-                  ? null
-                  : () async {
-                      setState(() => _busy = true);
-                      try {
-                        final commands = ref.read(
-                          taskCommandsProvider(widget.session),
-                        );
-                        if (assignment == null) {
-                          await commands.assignMany(
-                            widget.task!,
-                            _selected.toList(),
-                            dueOn: _date,
+              FilledButton.icon(
+                icon: _busy
+                    ? const ActionSpinner()
+                    : const Icon(Icons.assignment_ind_outlined),
+                label: Text(assignment == null ? c.taskAssign : c.planSave),
+                onPressed: _busy || !valid
+                    ? null
+                    : () async {
+                        setState(() {
+                          _busy = true;
+                          _error = null;
+                        });
+                        try {
+                          final commands = ref.read(
+                            taskCommandsProvider(widget.session),
                           );
-                        } else {
-                          await commands.editAssignment(
-                            assignment,
-                            _selected.single,
-                            _date,
-                          );
+                          if (assignment == null) {
+                            await commands.assignMany(
+                              task!,
+                              recipients.map((child) => child.id).toList(),
+                              dueOn: _date,
+                            );
+                          } else {
+                            await commands.editAssignment(
+                              assignment,
+                              recipients.single.id,
+                              _date,
+                            );
+                          }
+                          if (context.mounted) Navigator.pop(context);
+                        } catch (error) {
+                          if (mounted) setState(() => _error = error);
+                        } finally {
+                          if (mounted) setState(() => _busy = false);
                         }
-                        if (context.mounted) Navigator.pop(context);
-                      } catch (error) {
-                        if (mounted) setState(() => _error = error);
-                      } finally {
-                        if (mounted) setState(() => _busy = false);
-                      }
-                    },
-            ),
+                      },
+              ),
+            ],
           ],
         ),
       ),

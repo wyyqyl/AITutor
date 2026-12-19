@@ -57,9 +57,8 @@ Future<bool> confirmExamAction(
 Future<int?> pickExamQuestion(BuildContext context, PracticeExercise paper) {
   final exam = paper.exam!;
   final copy = context.copy;
-  return showModalBottomSheet<int>(
+  return showWorkspaceDialog<int>(
     context: context,
-    showDragHandle: true,
     builder: (sheet) => SafeArea(
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),

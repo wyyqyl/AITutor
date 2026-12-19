@@ -14,16 +14,23 @@ class LanguageChips extends ConsumerWidget {
       spacing: 6,
       runSpacing: 4,
       children: [
-        for (final (value, label) in [
-          (false, context.copy.englishLocale),
-          (true, context.copy.chineseLocale),
+        for (final (value, label, short) in [
+          (false, context.copy.englishLocale, 'EN'),
+          (true, context.copy.chineseLocale, '中文'),
         ])
-          ChoiceChip(
-            label: Text(label),
-            showCheckmark: false,
-            selected: chinese == value,
-            onSelected: (_) =>
-                ref.read(displayPreferencesProvider.notifier).setChinese(value),
+          ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 48),
+            child: ChoiceChip(
+              label: Text(short, semanticsLabel: label),
+              tooltip: label,
+              labelPadding: EdgeInsets.zero,
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+              showCheckmark: false,
+              selected: chinese == value,
+              onSelected: (_) => ref
+                  .read(displayPreferencesProvider.notifier)
+                  .setChinese(value),
+            ),
           ),
       ],
     );

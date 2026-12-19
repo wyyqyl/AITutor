@@ -113,7 +113,8 @@ class PracticePrompt extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Panel(
-    padding: const EdgeInsets.all(20),
+    tinted: true,
+    padding: const EdgeInsets.all(16),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 8,
@@ -231,6 +232,8 @@ class PracticeAnswer extends StatelessWidget {
     return TextField(
       controller: controller,
       readOnly: readOnly,
+      autocorrect: question.format != AnswerFormat.dictation,
+      enableSuggestions: question.format != AnswerFormat.dictation,
       maxLength: multiline ? 500 : 120,
       minLines: multiline ? 2 : 1,
       maxLines: readOnly

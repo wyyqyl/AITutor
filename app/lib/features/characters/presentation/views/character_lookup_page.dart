@@ -156,40 +156,8 @@ class _CharacterSearch extends HookConsumerWidget {
                   Semantics(
                     header: true,
                     child: Text(
-                      c.tutorCharacter,
+                      c.findCharacter,
                       style: context.type.headlineSmall,
-                    ),
-                  ),
-                  Text(c.tutorCharacterHint),
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      for (final (code, label) in [
-                        ('yue', c.dictationCantoneseReading),
-                        ('cmn', c.dictationMandarinReading),
-                      ])
-                        ChoiceChip(
-                          label: Text(label),
-                          selected: language.value == code,
-                          onSelected: busy.value
-                              ? null
-                              : (_) {
-                                  language.value = code;
-                                  matches.value = [];
-                                  message.value = null;
-                                },
-                        ),
-                    ],
-                  ),
-                  FilledButton.icon(
-                    onPressed: listening.value
-                        ? speech.stop
-                        : busy.value
-                        ? null
-                        : () => search(speak: true),
-                    icon: Icon(listening.value ? Icons.stop : Icons.mic_none),
-                    label: Text(
-                      listening.value ? c.exerciseStopSpeech : c.exerciseSpeak,
                     ),
                   ),
                   TextField(
@@ -205,12 +173,62 @@ class _CharacterSearch extends HookConsumerWidget {
                     decoration: InputDecoration(
                       labelText: c.tutorCharacterInput,
                       counterText: '',
-                      suffixIcon: IconButton(
+                      suffixIcon: IconButton.filledTonal(
                         tooltip: c.tutorCharacterFind,
                         onPressed: busy.value ? null : () => search(),
                         icon: const Icon(Icons.search),
                       ),
                     ),
+                  ),
+                  const Divider(),
+                  Text(
+                    c.tutorCharacterHint,
+                    style: context.type.bodyMedium?.copyWith(
+                      color: context.color.onSurfaceVariant,
+                    ),
+                  ),
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 12,
+                    runSpacing: 8,
+                    children: [
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          for (final (code, label) in [
+                            ('yue', c.dictationCantoneseReading),
+                            ('cmn', c.dictationMandarinReading),
+                          ])
+                            ChoiceChip(
+                              label: Text(label),
+                              selected: language.value == code,
+                              onSelected: busy.value
+                                  ? null
+                                  : (_) {
+                                      language.value = code;
+                                      matches.value = [];
+                                      message.value = null;
+                                    },
+                            ),
+                        ],
+                      ),
+                      FilledButton.icon(
+                        onPressed: listening.value
+                            ? speech.stop
+                            : busy.value
+                            ? null
+                            : () => search(speak: true),
+                        icon: Icon(
+                          listening.value ? Icons.stop : Icons.mic_none,
+                        ),
+                        label: Text(
+                          listening.value
+                              ? c.exerciseStopSpeech
+                              : c.exerciseSpeak,
+                        ),
+                      ),
+                    ],
                   ),
                   if (busy.value && !listening.value)
                     const LinearProgressIndicator(),

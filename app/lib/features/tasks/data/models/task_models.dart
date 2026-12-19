@@ -19,12 +19,15 @@ abstract class HouseholdTask with _$HouseholdTask {
     @JsonKey(includeToJson: false) String? id,
     @Default('') String title,
     required String kind,
+    String? englishPack,
+    @Default([]) List<SentenceQuestion> sentences,
     required String subject,
     @Default('en') String language,
     @Default('') String instructions,
     @Default([]) List<PracticeQuestionDraft> questions,
     @Default([]) List<ExercisePassage> passages,
     int? grade,
+    @Default(false) bool patterns,
     @Default(false) bool shuffleOptions,
     @Default([]) List<String> words,
     String? voice,
@@ -38,6 +41,8 @@ abstract class HouseholdTask with _$HouseholdTask {
     @JsonKey(includeToJson: false) @Default([]) List<AudioIssue> audioClips,
     @JsonKey(includeToJson: false) @Default(true) bool reviewed,
     @JsonKey(includeToJson: false) @Default(true) bool canEdit,
+    @JsonKey(includeToJson: false) @Default([]) List<String> assignedChildIds,
+    @JsonKey(includeToJson: false) @Default(1) int minimumGrade,
   }) = _HouseholdTask;
 
   factory HouseholdTask.fromJson(Map<String, dynamic> json) =>
@@ -48,6 +53,19 @@ abstract class HouseholdTask with _$HouseholdTask {
   String spokenWord(int position) => kind == 'dictation'
       ? words[position]
       : questions[position].audioScript ?? questions[position].answer ?? '';
+}
+
+@Freezed(toStringOverride: false)
+abstract class SentenceQuestion with _$SentenceQuestion {
+  const factory SentenceQuestion({
+    @Default('write') String mode,
+    @Default('') String prompt,
+    @Default('') String answer,
+    @Default([]) List<String> choices,
+    @Default([]) List<String> variants,
+  }) = _SentenceQuestion;
+  factory SentenceQuestion.fromJson(Map<String, dynamic> json) =>
+      _$SentenceQuestionFromJson(json);
 }
 
 @freezed
@@ -62,6 +80,7 @@ abstract class AudioIssue with _$AudioIssue {
 abstract class TaskDraft with _$TaskDraft {
   const factory TaskDraft({
     required String prompt,
+    @Default(false) bool sentencePractice,
     @JsonKey(includeIfNull: false) String? avoidQuestion,
     required String language,
     required String subject,
@@ -77,6 +96,23 @@ abstract class TaskDraft with _$TaskDraft {
     @JsonKey(includeIfNull: false) bool? referencesAreNonPersonal,
     @JsonKey(includeIfNull: false) ExerciseNotice? notification,
   }) = _TaskDraft;
+  @override
+  Map<String, dynamic> toJson();
+}
+
+@Freezed(toStringOverride: false)
+abstract class ExercisePrompt with _$ExercisePrompt {
+  const factory ExercisePrompt({required String text}) = _ExercisePrompt;
+  factory ExercisePrompt.fromJson(Map<String, dynamic> json) =>
+      _$ExercisePromptFromJson(json);
+}
+
+@Freezed(toStringOverride: false, toJson: true)
+abstract class DraftImport with _$DraftImport {
+  const factory DraftImport({
+    required TaskDraft draft,
+    required String response,
+  }) = _DraftImport;
   @override
   Map<String, dynamic> toJson();
 }
@@ -184,6 +220,8 @@ abstract class AssignedTask with _$AssignedTask {
     required String id,
     required String taskId,
     required int taskVersion,
+    @Default(1) int minimumGrade,
+    String? englishPack,
     required String childId,
     required String kind,
     required String subject,
@@ -324,4 +362,138 @@ abstract class ExercisePdfPreview with _$ExercisePdfPreview {
 
   factory ExercisePdfPreview.fromJson(Map<String, dynamic> json) =>
       _$ExercisePdfPreviewFromJson(json);
+}
+
+typedef TypedPractice = ({
+  EnglishAction open,
+  DictationModeOptions options,
+  double rate,
+  List<String> voices,
+});
+
+@Freezed(toStringOverride: false)
+abstract class EnglishAction with _$EnglishAction {
+  const factory EnglishAction({
+    required String action,
+    List<int>? positions,
+    String? promptId,
+    int? revision,
+    String? response,
+    @Default([]) List<String> checks,
+  }) = _EnglishAction;
+  factory EnglishAction.fromJson(Map<String, dynamic> json) =>
+      _$EnglishActionFromJson(json);
+}
+
+@Freezed(toStringOverride: false)
+abstract class EnglishTurn with _$EnglishTurn {
+  const factory EnglishTurn({
+    required String promptId,
+    required int revision,
+    required int position,
+    required int total,
+    required String stage,
+    required String modality,
+    required String context,
+    required String prompt,
+    @Default([]) List<String> choices,
+    @Default(false) bool audio,
+    @Default(false) bool manual,
+    String? draft,
+    String? original,
+    String? checked,
+    String? revised,
+    String? status,
+    String? target,
+    @Default([]) List<int> highlight,
+    String? hint,
+    String? example,
+    @Default([]) List<String> checks,
+  }) = _EnglishTurn;
+  factory EnglishTurn.fromJson(Map<String, dynamic> json) =>
+      _$EnglishTurnFromJson(json);
+}
+
+@Freezed(toStringOverride: false)
+abstract class PaperObservation with _$PaperObservation {
+  const factory PaperObservation({
+    required String target,
+    required String status,
+    String? response,
+  }) = _PaperObservation;
+  factory PaperObservation.fromJson(Map<String, dynamic> json) =>
+      _$PaperObservationFromJson(json);
+}
+
+@Freezed(toStringOverride: false)
+abstract class EnglishPaper with _$EnglishPaper {
+  const factory EnglishPaper({
+    required List<PaperObservation> rows,
+    required bool confirmed,
+  }) = _EnglishPaper;
+  factory EnglishPaper.fromJson(Map<String, dynamic> json) =>
+      _$EnglishPaperFromJson(json);
+}
+
+@Freezed(toStringOverride: false)
+abstract class EnglishCorrection with _$EnglishCorrection {
+  const factory EnglishCorrection({
+    required int revision,
+    required String reason,
+    required String status,
+    String? response,
+  }) = _EnglishCorrection;
+  factory EnglishCorrection.fromJson(Map<String, dynamic> json) =>
+      _$EnglishCorrectionFromJson(json);
+}
+
+@freezed
+abstract class EnglishCounts with _$EnglishCounts {
+  const factory EnglishCounts({
+    required String state,
+    required int attempts,
+    required int correct,
+    required int practice,
+    required int days,
+    required int items,
+    required int delayed,
+  }) = _EnglishCounts;
+  factory EnglishCounts.fromJson(Map<String, dynamic> json) =>
+      _$EnglishCountsFromJson(json);
+}
+
+@Freezed(toStringOverride: false)
+abstract class EnglishRecord with _$EnglishRecord {
+  const factory EnglishRecord({
+    required String promptId,
+    required int revision,
+    required String day,
+    required String target,
+    required String targetId,
+    String? skill,
+    required String modality,
+    required String context,
+    required String source,
+    String? original,
+    String? checked,
+    String? revised,
+    String? observed,
+    required String status,
+    required bool independent,
+    required bool held,
+    required bool delayed,
+    required List<String> support,
+    required int plays,
+    required List<String> checks,
+    required Map<String, dynamic> judgement,
+    Map<String, dynamic>? selfCheck,
+    Map<String, dynamic>? revisionGrade,
+    required EnglishCounts word,
+    EnglishCounts? pattern,
+    String? suggestion,
+    @Default(false) bool corrected,
+    String? reason,
+  }) = _EnglishRecord;
+  factory EnglishRecord.fromJson(Map<String, dynamic> json) =>
+      _$EnglishRecordFromJson(json);
 }

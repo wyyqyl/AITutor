@@ -10,9 +10,30 @@ import '../services/task_api.dart';
 part 'task_repository.g.dart';
 
 abstract interface class TaskRepository {
+  Future<EnglishTurn> english(
+    String child,
+    String assignment,
+    EnglishAction body,
+  );
+  Future<Uint8List> englishAudio(
+    String child,
+    String assignment,
+    String prompt, {
+    String? voice,
+  });
+  Future<List<EnglishRecord>> englishHistory(String child);
+  Future<void> englishPaper(String child, EnglishPaper body);
+  Future<void> englishRetry(String child, String prompt, bool different);
+  Future<void> englishCorrect(
+    String child,
+    String prompt,
+    EnglishCorrection body,
+  );
   Future<List<HouseholdTask>> tasks();
   Future<HouseholdTask> save(HouseholdTask task);
   Future<ExerciseDraftJobs> draftJobs();
+  Future<ExercisePrompt> exercisePrompt(TaskDraft draft);
+  Future<HouseholdTask> importExercise(DraftImport body);
   Future<ExerciseDraftJob> queueDraft(TaskDraft value);
   Future<ExerciseDraftJob> retryDraft(String job, ExerciseDraftRetry value);
   Future<void> muteDraft(String job);
@@ -25,10 +46,14 @@ abstract interface class TaskRepository {
   Future<void> unassign(String task, String assignment);
   Future<List<String>> readWords(DictationReferenceRequest value);
   Future<ExercisePdfPreview> previewPdf(int page, Uint8List bytes);
-  Future<HouseholdTask> retryAudio(HouseholdTask task, AudioIssue issue);
+  Future<HouseholdTask> retryAudio(HouseholdTask task);
   Future<Uint8List> previewDictationAudio(HouseholdTask task, AudioIssue clip);
   Future<List<AssignedTask>> childTasks(String child);
-  Future<DictationSetup> dictationSetup(String child, String assignment);
+  Future<DictationSetup> dictationSetup(
+    String child,
+    String assignment, {
+    bool includeWords = true,
+  });
   Future<DictationTurn> start(
     String child,
     String assignment,
@@ -95,6 +120,7 @@ class ApiTaskRepository implements TaskRepository {
   @override
   Future<List<HouseholdTask>> tasks() => transport.read(api.tasks);
   @override
+  @override
   Future<HouseholdTask> save(HouseholdTask task) => task.id == null
       ? transport.write(
           'task-create',
@@ -104,6 +130,12 @@ class ApiTaskRepository implements TaskRepository {
       : transport.read(() => api.edit(task.id!, task));
   @override
   Future<ExerciseDraftJobs> draftJobs() => transport.read(api.draftJobs);
+  @override
+  Future<ExercisePrompt> exercisePrompt(TaskDraft draft) =>
+      transport.read(() => api.exercisePrompt(draft));
+  @override
+  Future<HouseholdTask> importExercise(DraftImport body) =>
+      transport.read(() => api.importExercise(body));
   @override
   Future<ExerciseDraftJob> queueDraft(TaskDraft value) => transport.write(
     'exercise-draft-job',
@@ -139,11 +171,8 @@ class ApiTaskRepository implements TaskRepository {
   Future<ExercisePdfPreview> previewPdf(int page, Uint8List bytes) =>
       transport.read(() => api.previewPdf(page, 'application/pdf', bytes));
   @override
-  Future<HouseholdTask> retryAudio(HouseholdTask task, AudioIssue issue) =>
-      transport.read(
-        () =>
-            api.retryAudio(task.id!, task.version, issue.position, issue.voice),
-      );
+  Future<HouseholdTask> retryAudio(HouseholdTask task) =>
+      transport.read(() => api.retryAudio(task.id!, task.version));
   @override
   Future<Uint8List> previewDictationAudio(
     HouseholdTask task,
@@ -160,8 +189,12 @@ class ApiTaskRepository implements TaskRepository {
   Future<List<AssignedTask>> childTasks(String child) =>
       transport.read(() => api.childTasks(child));
   @override
-  Future<DictationSetup> dictationSetup(String child, String assignment) =>
-      transport.read(() => api.dictationSetup(child, assignment));
+  Future<DictationSetup> dictationSetup(
+    String child,
+    String assignment, {
+    bool includeWords = true,
+  }) =>
+      transport.read(() => api.dictationSetup(child, assignment, includeWords));
   @override
   Future<DictationTurn> start(
     String child,
@@ -263,4 +296,51 @@ class ApiTaskRepository implements TaskRepository {
   ) => transport.read(
     () => api.audio(child, assignment, current.id, current.position),
   );
+
+  @override
+  Future<EnglishTurn> english(
+    String child,
+    String assignment,
+    EnglishAction body,
+  ) => transport.write(
+    'english-$child-$assignment',
+    (key) => api.english(child, assignment, key, body),
+    body: body,
+  );
+  @override
+  Future<Uint8List> englishAudio(
+    String child,
+    String assignment,
+    String prompt, {
+    String? voice,
+  }) => transport.write(
+    'english-audio-$child-$assignment-$prompt-$voice',
+    (key) => api.englishAudio(child, assignment, prompt, key, voice),
+  );
+  @override
+  Future<List<EnglishRecord>> englishHistory(String child) =>
+      transport.read(() => api.englishHistory(child));
+  @override
+  Future<void> englishPaper(String child, EnglishPaper body) => transport.write(
+    'english-paper-$child',
+    (key) => api.englishPaper(child, key, body),
+    body: body,
+  );
+  @override
+  Future<void> englishCorrect(
+    String child,
+    String prompt,
+    EnglishCorrection body,
+  ) => transport.write(
+    'english-correct-$child-$prompt',
+    (key) => api.englishCorrect(child, prompt, key, body),
+    body: body,
+  );
+
+  @override
+  Future<void> englishRetry(String child, String prompt, bool different) =>
+      transport.write(
+        'english-retry-$child-$prompt-$different',
+        (key) => api.englishRetry(child, prompt, different, key),
+      );
 }

@@ -19,6 +19,7 @@ import 'package:ai_tutor/features/learning/presentation/views/practice_answers.d
 import 'package:ai_tutor/features/learning/presentation/views/practice_question_view.dart';
 import 'package:ai_tutor/features/learning/data/models/practice_contract.dart';
 import 'package:ai_tutor/features/progress/data/models/progress_contract.dart';
+import 'package:ai_tutor/features/tasks/presentation/views/english_history.dart';
 import 'package:ai_tutor/features/tasks/data/models/task_models.dart';
 
 String _outcome(BuildContext context, PracticeOutcome value) => switch (value) {
@@ -163,6 +164,7 @@ class DueQuestionList extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: 12,
             children: [
+              LearnerLabel(session: session, child: child),
               if (questions.isEmpty)
                 Panel(child: Text(context.copy.reviewEmpty)),
               for (final question in questions)
@@ -235,7 +237,7 @@ class ChildProgress extends HookConsumerWidget {
     EvidenceEntry entry,
     ChildProgressViewModel model,
   ) async {
-    final saved = await showSelectableSheet<Object>(
+    final saved = await showWorkspaceDialog<Object>(
       context: context,
       maxWidth: 720,
       builder: (_) =>
@@ -314,14 +316,38 @@ class ChildProgress extends HookConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: detail == 'accuracy' ? 12 : 8,
               children: [
+                if (parent && detail != 'answers')
+                  LearnerLabel(session: session, child: child),
                 if (parent && detail == 'answers')
-                  Align(
-                    alignment: AlignmentDirectional.centerEnd,
-                    child: TextButton.icon(
-                      onPressed: () => _go(context, 'mistakes'),
-                      icon: const Icon(Icons.history_edu_outlined),
-                      label: Text(c.progressMistakes),
-                    ),
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    children: [
+                      Text(c.recentAnswers, style: context.type.titleMedium),
+                      Wrap(
+                        spacing: 4,
+                        children: [
+                          TextButton(
+                            onPressed: () async {
+                              final seed = await showEnglishHistory(
+                                context,
+                                session,
+                                child,
+                              );
+                              if (seed != null && context.mounted) {
+                                _revise(context, seed);
+                              }
+                            },
+                            child: Text(c.enHistory),
+                          ),
+                          TextButton(
+                            onPressed: () => _go(context, 'mistakes'),
+                            child: Text(c.progressMistakes),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
                 if (practiceSkill case final skill?
                     when parent && subject != null)
@@ -340,34 +366,56 @@ class ChildProgress extends HookConsumerWidget {
                     ),
                   ),
                 if (detail == 'answers') ...[
-                  for (final group in groups.entries)
+                  if (groups.isNotEmpty)
                     Panel(
                       padding: EdgeInsets.zero,
-                      child: ListTile(
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                        ),
-                        title: Text(
-                          group.value.taskTitle ??
-                              subjectLabel(context, group.value.subject),
-                        ),
-                        subtitle: Text(
-                          c.taskHistorySummary(
-                            group.value.taskAnswers,
-                            group.value.taskCorrect,
-                          ),
-                        ),
-                        onTap: () => _go(
-                          context,
-                          'task',
-                          task: group.key,
-                          title:
-                              group.value.taskTitle ??
-                              subjectLabel(context, group.value.subject),
-                        ),
+                      child: Column(
+                        children: [
+                          for (final group in groups.entries) ...[
+                            if (group.key != groups.keys.first)
+                              const Divider(height: 1),
+                            ListTile(
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 4,
+                              ),
+                              leading: IconTile.subject(
+                                context,
+                                group.value.subject,
+                              ),
+                              title: Text(
+                                group.value.taskTitle ??
+                                    subjectLabel(context, group.value.subject),
+                                style: context.type.titleMedium,
+                              ),
+                              subtitle: Text(
+                                [
+                                  MaterialLocalizations.of(context)
+                                      .formatShortDate(group.value.submitted),
+                                  if (group.value.taskAnswers > 0)
+                                    c.practicePartsCorrect(
+                                      group.value.taskCorrect,
+                                      group.value.taskAnswers,
+                                    ),
+                                ].join(' · '),
+                              ),
+                              trailing: const Icon(Icons.chevron_right),
+                              onTap: () => _go(
+                                context,
+                                'task',
+                                task: group.key,
+                                title:
+                                    group.value.taskTitle ??
+                                    subjectLabel(context, group.value.subject),
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                     ),
                 ],
+                if (report.evidence.isEmpty)
+                  EmptyPanel(Icons.edit_note_outlined, c.progressNoAnswers),
                 if (['task', 'accuracy'].contains(detail) && parent) ...[
                   if (count.all > 0)
                     Wrap(
@@ -539,7 +587,13 @@ class _EvidenceDialogState extends ConsumerState<_EvidenceDialog> {
     final busy = state.busy;
     final material = MaterialLocalizations.of(context);
     return SheetPanel(
-      title: Text(_editing ? copy.progressCorrect : copy.progressAnswerReview),
+      title: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(_editing ? copy.progressCorrect : copy.progressAnswerReview),
+          LearnerLabel(session: widget.session, child: widget.child),
+        ],
+      ),
       content: Form(
         key: _form,
         child: Column(

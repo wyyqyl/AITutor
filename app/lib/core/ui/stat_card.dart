@@ -26,7 +26,7 @@ class StatCard extends StatelessWidget {
       elevation: 0,
       color: selected ? context.color.primary : context.color.surface,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(12),
         side: BorderSide(
           color: selected
               ? context.color.primary
@@ -34,46 +34,44 @@ class StatCard extends StatelessWidget {
         ),
       ),
       child: InkWell(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(12),
         onTap: onTap,
         child: Semantics(
           selected: selected,
           child: Padding(
             padding: const EdgeInsets.all(10),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 60),
+              constraints: const BoxConstraints(minHeight: 48),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 6,
+                spacing: 4,
                 children: [
                   Row(
                     children: [
                       Expanded(
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: AlignmentDirectional.centerStart,
-                          child: Text(
-                            value,
-                            style: context.type.headlineSmall?.copyWith(
-                              color: selected
-                                  ? context.color.onPrimary
-                                  : context.color.onSurface,
-                            ),
+                        child: Text(
+                          value,
+                          style: context.type.titleLarge?.copyWith(
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                            color: selected
+                                ? context.color.onPrimary
+                                : context.color.onSurface,
                           ),
                         ),
                       ),
-                      Icon(
-                        icon,
-                        size: 19,
-                        color: selected
-                            ? context.color.onPrimary
-                            : context.color.primary,
-                      ),
+                      if (MediaQuery.textScalerOf(context).scale(14) <= 16)
+                        Icon(
+                          icon,
+                          size: 19,
+                          color: selected
+                              ? context.color.onPrimary
+                              : context.color.primary,
+                        ),
                     ],
                   ),
                   Text(
                     label,
-                    style: context.type.bodySmall?.copyWith(
+                    style: context.type.bodyMedium?.copyWith(
                       fontWeight: FontWeight.w700,
                       color: selected
                           ? context.color.onPrimary

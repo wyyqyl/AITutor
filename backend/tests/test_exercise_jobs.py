@@ -456,6 +456,8 @@ def test_job_saves_valid_questions_and_retries_only_missing_with_one_notificatio
                 "audio_clips",
                 "reviewed",
                 "can_edit",
+                "assigned_child_ids",
+                "minimum_grade",
             }
         },
     )

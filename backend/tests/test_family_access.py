@@ -154,7 +154,19 @@ def test_parent_grants_cover_library_child_records_and_shared_devices(world):
         == 404
     )
     assert client.delete(locked_assignment, headers=delegate).status_code == 404
-    assert not client.get(library, headers=delegate).json()[0]["can_edit"]
+    scoped = client.get(library, headers=delegate).json()[0]
+    assert not scoped["can_edit"]
+    assert scoped["assigned_child_ids"] == [first]
+    assert set(client.get(library, headers=owner).json()[0]["assigned_child_ids"]) == {
+        first,
+        second,
+    }
+    assert scoped["minimum_grade"] == 1
+    assert (
+        client.delete(f"{task}/assignments/{listed[0]['id']}", headers=delegate).status_code == 204
+    )
+    assert client.get(library, headers=delegate).json()[0]["assigned_child_ids"] == []
+    assert assign(task, delegate, first).status_code == 200
     assert client.delete(task, headers=delegate).status_code == 403
     own = client.post(library, headers=key(delegate), json=exercise)
     assert own.status_code == 201, own.text

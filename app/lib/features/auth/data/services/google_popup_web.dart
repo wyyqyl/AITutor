@@ -4,27 +4,6 @@ import 'dart:js_interop_unsafe';
 @JS('window')
 external JSObject get _window;
 
-JSObject get _sessionStorage => _window.getProperty('sessionStorage'.toJS);
-
-String? get rememberedGoogleApp => _sessionStorage
-    .callMethod<JSString?>('getItem'.toJS, 'ai-tutor-google-app'.toJS)
-    ?.toDart;
-
-set rememberedGoogleApp(String? name) {
-  if (name == null) {
-    _sessionStorage.callMethod<JSAny?>(
-      'removeItem'.toJS,
-      'ai-tutor-google-app'.toJS,
-    );
-  } else {
-    _sessionStorage.callMethod<JSAny?>(
-      'setItem'.toJS,
-      'ai-tutor-google-app'.toJS,
-      name.toJS,
-    );
-  }
-}
-
 final _popups = <String, GooglePopup>{};
 final _openKey = 'open'.toJS;
 JSFunction? _originalOpen;

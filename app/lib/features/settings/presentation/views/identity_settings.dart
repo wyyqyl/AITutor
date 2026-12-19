@@ -57,102 +57,126 @@ class _IdentitySettingsState extends ConsumerState<IdentitySettings> {
           const LoadingSkeleton.rows(rows: 2)
         else if (session.canManageChildren)
           ChildrenList(session: session, canAdd: owner),
-        SectionTitle(copy.identityDisplay),
-        Panel(
-          padding: EdgeInsets.zero,
-          child: Column(
+        SplitPanels(
+          threshold: 790,
+          main: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 12,
             children: [
-              for (final (key, icon, title, choices) in [
-                (
-                  'theme-setting',
-                  display.dark
-                      ? Icons.dark_mode_outlined
-                      : Icons.light_mode_outlined,
-                  copy.identityTheme,
-                  Wrap(
-                    alignment: WrapAlignment.end,
-                    spacing: 6,
-                    runSpacing: 4,
-                    children: [
-                      for (final (dark, label) in [
-                        (false, copy.identityLight),
-                        (true, copy.identityDark),
-                      ])
-                        ChoiceChip(
-                          label: Text(label),
-                          selected: display.dark == dark,
-                          showCheckmark: false,
-                          onSelected: (_) => changeDisplay.setDark(dark),
-                        ),
-                    ],
-                  ),
-                ),
-                (
-                  'language-setting',
-                  Icons.language_outlined,
-                  copy.language,
-                  const LanguageChips(),
-                ),
-              ])
-                Padding(
-                  key: ValueKey(key),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 8,
-                  ),
-                  child: Row(
-                    spacing: 12,
-                    children: [
-                      IconTile(icon),
-                      Expanded(
-                        flex: 2,
-                        child: Text(title, style: context.type.bodyLarge),
-                      ),
-                      Flexible(
-                        flex: 5,
-                        child: Align(
-                          alignment: AlignmentDirectional.centerEnd,
-                          child: choices,
+              SectionTitle(copy.identityDisplay),
+              Panel(
+                padding: EdgeInsets.zero,
+                child: Column(
+                  children: [
+                    for (final (key, icon, title, choices) in [
+                      (
+                        'theme-setting',
+                        display.dark
+                            ? Icons.dark_mode_outlined
+                            : Icons.light_mode_outlined,
+                        copy.identityTheme,
+                        Wrap(
+                          alignment: WrapAlignment.end,
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: [
+                            for (final (dark, label) in [
+                              (false, copy.identityLight),
+                              (true, copy.identityDark),
+                            ])
+                              ChoiceChip(
+                                label: Text(label),
+                                selected: display.dark == dark,
+                                showCheckmark: false,
+                                onSelected: (_) => changeDisplay.setDark(dark),
+                              ),
+                          ],
                         ),
                       ),
-                    ],
-                  ),
+                      (
+                        'language-setting',
+                        Icons.language_outlined,
+                        copy.language,
+                        const LanguageChips(),
+                      ),
+                    ])
+                      Padding(
+                        key: ValueKey(key),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 8,
+                        ),
+                        child: OverflowBar(
+                          alignment: MainAxisAlignment.spaceBetween,
+                          overflowAlignment: OverflowBarAlignment.end,
+                          spacing: 4,
+                          overflowSpacing: 4,
+                          children: [
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              spacing: 8,
+                              children: [
+                                Icon(icon, color: context.color.primary),
+                                Flexible(
+                                  child: Text(
+                                    title,
+                                    style: context.type.bodyMedium,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            choices,
+                          ],
+                        ),
+                      ),
+                  ],
                 ),
+              ),
             ],
           ),
-        ),
-        SectionTitle(copy.identityAccount),
-        Panel(
-          padding: EdgeInsets.zero,
-          child: Column(
+          aside: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 12,
             children: [
-              WorkspaceSwitchControl(session: session),
-              if (session.workspaceIsParent == false)
-                WorkspaceSwitchControl(session: session, switchChild: true),
-              if (session.workspaceIsParent == true)
-                WorkspaceAccountControls(session: session),
-              if (owner)
-                ListTile(
-                  leading: const IconTile(Icons.group_outlined),
-                  title: Text(copy.familyAccessTitle),
-                  onTap: () => context.push(familyAccessPath),
+              SectionTitle(copy.identityAccount),
+              Panel(
+                padding: EdgeInsets.zero,
+                child: Column(
+                  children: [
+                    WorkspaceSwitchControl(session: session),
+                    if (session.workspaceIsParent == false)
+                      WorkspaceSwitchControl(
+                        session: session,
+                        switchChild: true,
+                      ),
+                    if (session.workspaceIsParent == true)
+                      WorkspaceAccountControls(session: session),
+                    if (owner)
+                      ListTile(
+                        leading: const IconTile(Icons.group_outlined),
+                        title: Text(copy.familyAccessTitle),
+                        onTap: () => context.push(familyAccessPath),
+                      ),
+                    const Divider(height: 1),
+                    ListTile(
+                      leading: _leaving
+                          ? const ActionSpinner()
+                          : const IconTile(Icons.logout),
+                      title: Text(copy.identitySignOut),
+                      enabled: !_leaving,
+                      onTap: _leaving
+                          ? null
+                          : () async {
+                              setState(() => _leaving = true);
+                              try {
+                                await session.signOut();
+                              } finally {
+                                if (mounted) setState(() => _leaving = false);
+                              }
+                            },
+                    ),
+                  ],
                 ),
-              ListTile(
-                leading: _leaving
-                    ? const ActionSpinner()
-                    : const IconTile(Icons.logout),
-                title: Text(copy.identitySignOut),
-                enabled: !_leaving,
-                onTap: _leaving
-                    ? null
-                    : () async {
-                        setState(() => _leaving = true);
-                        try {
-                          await session.signOut();
-                        } finally {
-                          if (mounted) setState(() => _leaving = false);
-                        }
-                      },
               ),
             ],
           ),

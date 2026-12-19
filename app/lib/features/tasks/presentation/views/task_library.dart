@@ -1,4 +1,5 @@
-import 'package:ai_tutor/core/navigation/workspace_actions.dart';
+import 'package:ai_tutor/features/settings/data/models/family.dart';
+import 'package:ai_tutor/features/settings/presentation/view_models/family_view_models.dart';
 import 'package:ai_tutor/core/navigation/workspace_screen.dart';
 import 'package:ai_tutor/core/session/identity_session.dart';
 import 'package:ai_tutor/core/ui/design.dart';
@@ -27,12 +28,24 @@ class _TaskLibraryState extends ConsumerState<TaskLibrary> {
   bool get _busy => _busyId != null;
   Object? _error;
   LibraryFilter _filter = const LibraryFilter();
+  final _search = TextEditingController();
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  Future<void> _assign(HouseholdTask task) => showWorkspaceDialog<void>(
+    context: context,
+    builder: (_) => TaskAssignmentSheet(session: _session, task: task),
+  );
+
   IdentitySession get _session => widget.session;
 
-  Future<void> _open([HouseholdTask? task]) => context.push(
+  Future<void> _open(HouseholdTask task) => context.push(
     Uri(
       path: WorkspaceScreen.exercise.path,
-      queryParameters: {if (task != null) 'id': task.id},
+      queryParameters: {'id': task.id},
     ).toString(),
   );
 
@@ -80,6 +93,8 @@ class _TaskLibraryState extends ConsumerState<TaskLibrary> {
     final c = context.copy;
     final provider = householdTasksProvider(_session);
     final tasks = ref.watch(provider);
+    final people = familyChildrenProvider(_session);
+    final profiles = ref.watch(people);
     final jobProvider = exerciseDraftJobsProvider(_session);
     final jobs = ref.watch(jobProvider);
     ref.listen(jobProvider, (before, after) {
@@ -111,214 +126,286 @@ class _TaskLibraryState extends ConsumerState<TaskLibrary> {
       (job) => job.taskId == null && (job.active || job.canRetry),
     );
     final loading = tasks.isLoading && !tasks.hasValue && !tasks.hasError;
-    return WorkspaceActions(
-      actions: [
-        IconButton(
-          tooltip: c.taskFilters,
-          icon: Icon(
-            _filter.active ? Icons.filter_alt : Icons.filter_alt_outlined,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 16,
+      children: [
+        const LibrarySections(),
+        if (tasks.value?.isNotEmpty == true || _filter.active)
+          Row(
+            spacing: 8,
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _search,
+                  textInputAction: TextInputAction.search,
+                  onChanged: (title) => setState(
+                    () => _filter = LibraryFilter(
+                      subject: _filter.subject,
+                      type: _filter.type,
+                      title: title,
+                      content: _filter.content,
+                    ),
+                  ),
+                  decoration: InputDecoration(
+                    labelText: c.searchActivities,
+                    prefixIcon: const Icon(Icons.search),
+                    suffixIcon: _filter.title.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: c.clearSearch,
+                            icon: const Icon(Icons.close),
+                            onPressed: () => setState(() {
+                              _search.clear();
+                              _filter = LibraryFilter(
+                                subject: _filter.subject,
+                                type: _filter.type,
+                                content: _filter.content,
+                              );
+                            }),
+                          ),
+                  ),
+                ),
+              ),
+              IconButton.filledTonal(
+                tooltip: c.taskFilters,
+                icon: Icon(
+                  _filter.active ? Icons.filter_alt : Icons.filter_alt_outlined,
+                ),
+                onPressed: () async {
+                  final value = await showWorkspaceDialog<LibraryFilter>(
+                    context: context,
+                    builder: (_) => LibraryFilterSheet(value: _filter),
+                  );
+                  if (mounted && value != null) {
+                    setState(() {
+                      _filter = value;
+                      _search.text = value.title;
+                    });
+                  }
+                },
+              ),
+            ],
           ),
-          onPressed: () async {
-            final value = await showModalBottomSheet<LibraryFilter>(
-              context: context,
-              isScrollControlled: true,
-              builder: (_) => LibraryFilterSheet(value: _filter),
-            );
-            if (mounted && value != null) setState(() => _filter = value);
-          },
-        ),
-      ],
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 12,
-        children: [
-          const LibrarySections(),
-          if (loading) const LoadingSkeleton.rows(),
-          if (tasks.error case final error?)
-            IdentityLoadError(
-              error: error,
-              retry: () => ref.invalidate(provider),
+        if (loading) const LoadingSkeleton.rows(),
+        if (tasks.error case final error?)
+          IdentityLoadError(
+            error: error,
+            retry: () => ref.invalidate(provider),
+          ),
+        if (profiles.error case final error? when tasks.error == null)
+          IdentityLoadError(error: error, retry: () => ref.invalidate(people)),
+        if (jobs.error case final error? when tasks.error == null)
+          IdentityLoadError(
+            error: error,
+            retry: () => ref.invalidate(jobProvider),
+          ),
+        if (_error case final error?) PracticeSetError(error: error),
+        if (queued.isNotEmpty)
+          Panel(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            child: Column(
+              children: [
+                for (final (index, job) in queued.indexed) ...[
+                  if (index > 0) const Divider(height: 1),
+                  ListTile(
+                    leading: const IconTile(Icons.auto_awesome_outlined),
+                    title: Text(subjectLabel(context, job.subject)),
+                    subtitle: Text(switch (job.state) {
+                      'queued' => c.exerciseQueued,
+                      'running' => c.exerciseGenerating,
+                      _ => c.exerciseGenerationFailed,
+                    }),
+                    trailing: _jobAction(job, commands),
+                  ),
+                ],
+              ],
             ),
-          if (jobs.error case final error? when tasks.error == null)
-            IdentityLoadError(
-              error: error,
-              retry: () => ref.invalidate(jobProvider),
-            ),
-          if (_error case final error?) PracticeSetError(error: error),
-          if (queued.isNotEmpty)
+          ),
+        if (tasks.value?.where(_filter.matches).toList() case final list?)
+          if (list.isEmpty)
+            EmptyPanel(
+              _filter.active ? Icons.search_off : Icons.auto_stories_outlined,
+              _filter.active ? c.libraryNoMatches : c.exerciseEmpty,
+              action: _filter.active
+                  ? OutlinedButton(
+                      onPressed: () => setState(() {
+                        _search.clear();
+                        _filter = const LibraryFilter();
+                      }),
+                      child: Text(c.libraryClearFilters),
+                    )
+                  : null,
+            )
+          else
             Panel(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  for (final (index, job) in queued.indexed) ...[
+                  for (final (index, task) in list.indexed) ...[
                     if (index > 0) const Divider(height: 1),
-                    ListTile(
-                      leading: const IconTile(Icons.auto_awesome_outlined),
-                      title: Text(subjectLabel(context, job.subject)),
-                      subtitle: _activityDetails(
-                        switch (job.state) {
-                          'queued' => c.exerciseQueued,
-                          'running' => c.exerciseGenerating,
-                          _ => c.exerciseGenerationFailed,
-                        },
-                        [?_jobAction(job, commands)],
-                      ),
+                    _activity(
+                      task,
+                      indexedJobs[task.id],
+                      commands,
+                      profiles.asData?.value,
                     ),
                   ],
                 ],
               ),
             ),
-          if (tasks.value?.where(_filter.matches).toList() case final list?)
-            if (list.isEmpty)
-              EmptyPanel(
-                _filter.active ? Icons.search_off : Icons.auto_stories_outlined,
-                _filter.active ? c.libraryNoMatches : c.exerciseEmpty,
-                action: _filter.active
-                    ? OutlinedButton(
-                        onPressed: () =>
-                            setState(() => _filter = const LibraryFilter()),
-                        child: Text(c.libraryClearFilters),
-                      )
-                    : FilledButton.icon(
-                        onPressed: _open,
-                        icon: const Icon(Icons.add),
-                        label: Text(c.exerciseCreate),
-                      ),
-              )
-            else
-              Panel(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 4,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (final (index, task) in list.indexed) ...[
-                      if (index > 0) const Divider(height: 1),
-                      ListTile(
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 4,
-                          vertical: 2,
-                        ),
-                        leading: IconTile.subject(context, task.subject),
-                        title: Text(
-                          task.title,
-                          style: context.type.titleMedium,
-                        ),
-                        subtitle: _activityDetails(
-                          [
-                            subjectLabel(context, task.subject),
-                            if (task.kind == 'dictation') c.dictation,
-                            if (task.dictationDate case final date?)
-                              MaterialLocalizations.of(context)
-                                  .formatShortDate(DateTime.parse(date)),
-                            if (indexedJobs[task.id] case final job?
-                                when job.active)
-                              job.state == 'queued'
-                                  ? c.exerciseQueued
-                                  : c.exerciseGenerating,
-                            if (indexedJobs[task.id] case final job?
-                                when job.saved < job.requested)
-                              c.exerciseReadyCount(job.saved, job.requested)
-                            else if (task.kind == 'practice')
-                              c.exerciseCount(task.questions.length),
-                            if (task.examMinutes case final minutes?)
-                              c.timedPaperMinutes(minutes),
-                            if (task.audioTotal > task.audioReady)
-                              taskAudioStatus(context, task),
-                            if (!task.enabled) c.childDisabled,
-                            if (!task.reviewed) c.planDraft,
-                          ].join(' · '),
-                          [
-                            if (indexedJobs[task.id] case final job?)
-                              ?_jobAction(job, commands),
-                            if (task.readyToAssign)
-                              TextButton.icon(
-                                label: Text(c.taskAssign),
-                                icon: const Icon(Icons.assignment_ind_outlined),
-                                onPressed: _busy
-                                    ? null
-                                    : () => showModalBottomSheet<void>(
-                                        context: context,
-                                        isScrollControlled: true,
-                                        builder: (_) => TaskAssignmentSheet(
-                                          session: _session,
-                                          task: task,
-                                        ),
-                                      ),
-                              ),
-                            if (task.canEdit)
-                              PopupMenuButton<String>(
-                                enabled: !_busy,
-                                icon: _busy && _busyId == task.id
-                                    ? const ActionSpinner(size: 20)
-                                    : null,
-                                onSelected: (action) {
-                                  switch (action) {
-                                    case 'state':
-                                      _mutate(task.id!, () async {
-                                        await commands.save(
-                                          task.copyWith(enabled: !task.enabled),
-                                        );
-                                      });
-                                    case 'delete':
-                                      _delete(task, commands);
-                                  }
-                                },
-                                itemBuilder: (_) => [
-                                  if (task.reviewed)
-                                    PopupMenuItem(
-                                      value: 'state',
-                                      child: Text(
-                                        task.enabled
-                                            ? c.childDisable
-                                            : c.childEnable,
-                                      ),
-                                    ),
-                                  PopupMenuItem(
-                                    value: 'delete',
-                                    child: Text(c.taskDelete),
-                                  ),
-                                ],
-                              ),
-                          ],
-                        ),
-                        onTap: _busy || indexedJobs[task.id]?.active == true
-                            ? null
-                            : () => _open(task),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-        ],
-      ),
+      ],
     );
   }
 
-  Widget _activityDetails(String details, List<Widget> actions) =>
-      LayoutBuilder(
-        builder: (context, constraints) {
-          final text = Text(details);
-          if (constraints.maxWidth <
-              MediaQuery.textScalerOf(context).scale(440)) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                text,
-                if (actions.isNotEmpty) Wrap(children: actions),
-              ],
-            );
-          }
-          return Row(
-            children: [
-              Expanded(child: text),
-              ...actions,
-            ],
-          );
-        },
-      );
+  Widget _activity(
+    HouseholdTask task,
+    ExerciseDraftJob? job,
+    TaskCommands commands,
+    List<Child>? children,
+  ) {
+    final c = context.copy;
+    final assigned = [
+      for (final child in children ?? const <Child>[])
+        if (task.assignedChildIds.contains(child.id)) child.alias,
+    ];
+    final canAssign =
+        children?.any((child) => canAssignTo(task, child)) ?? false;
+    final details = [
+      subjectLabel(context, task.subject),
+      if (task.kind == 'dictation')
+        c.dictationPaperWordCount(task.words.length),
+      if (task.dictationDate case final date?)
+        MaterialLocalizations.of(context).formatShortDate(DateTime.parse(date)),
+      if (job case final draft? when draft.active)
+        draft.state == 'queued' ? c.exerciseQueued : c.exerciseGenerating,
+      if (job case final draft? when draft.saved < draft.requested)
+        c.exerciseReadyCount(draft.saved, draft.requested)
+      else if (task.englishPack == 'spelling')
+        c.enManualHelp
+      else if (task.sentences.isNotEmpty)
+        '${c.enPack} · ${c.exerciseCount(task.sentences.length)}'
+      else if (task.kind == 'practice')
+        c.exerciseCount(task.questions.length),
+      if (task.examMinutes case final minutes?) c.timedPaperMinutes(minutes),
+      if (task.audioTotal > task.audioReady) taskAudioStatus(context, task),
+      if (!task.enabled) c.childDisabled,
+      if (!task.reviewed) c.planDraft,
+    ].join(' · ');
+    final info = ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+      leading: IconTile.subject(context, task.subject),
+      title: Text(task.title, style: context.type.titleMedium),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 4,
+        children: [
+          Text(details),
+          if (children != null)
+            Semantics(
+              liveRegion: true,
+              child: assigned.isEmpty
+                  ? StatusLabel(c.taskUnassigned, Icons.person_outline)
+                  : StatusLabel(
+                      c.taskAssignedTo(assigned.join(', ')),
+                      Icons.assignment_turned_in_outlined,
+                      accent: context.color.primary,
+                    ),
+            ),
+        ],
+      ),
+      onTap: _busy || job?.active == true ? null : () => _open(task),
+    );
+    final actions = <Widget>[
+      if (job != null) ?_jobAction(job, commands),
+      if (task.readyToAssign && canAssign)
+        FilledButton.tonalIcon(
+          label: Text(c.taskAssign),
+          icon: const Icon(Icons.assignment_ind_outlined),
+          onPressed: _busy ? null : () => _assign(task),
+        ),
+      if (canAssign &&
+          task.kind == 'dictation' &&
+          task.subject == 'english' &&
+          task.audioReady < task.audioTotal &&
+          task.enabled &&
+          task.reviewed)
+        TextButton.icon(
+          icon: const Icon(Icons.record_voice_over_outlined),
+          label: Text(c.enReadToChild),
+          onPressed: _busy
+              ? null
+              : () => _mutate(task.id!, () async {
+                  final saved = await commands.save(
+                    HouseholdTask(
+                      kind: 'practice',
+                      subject: 'english',
+                      title: c.enManualTitle,
+                      englishPack: 'spelling',
+                      words: task.words,
+                    ),
+                  );
+                  if (mounted) await _assign(saved);
+                }),
+        ),
+      if (task.canEdit && task.reviewed)
+        IconButton(
+          tooltip: task.enabled ? c.childDisable : c.childEnable,
+          icon: _busy && _busyId == task.id
+              ? const ActionSpinner(size: 20)
+              : Icon(
+                  task.enabled
+                      ? Icons.block_outlined
+                      : Icons.check_circle_outline,
+                ),
+          onPressed: _busy
+              ? null
+              : () => _mutate(task.id!, () async {
+                  await commands.save(task.copyWith(enabled: !task.enabled));
+                }),
+        ),
+      if (task.canEdit)
+        IconButton(
+          tooltip: c.taskDelete,
+          icon: const Icon(Icons.delete_outline),
+          color: context.color.error,
+          onPressed: _busy ? null : () => _delete(task, commands),
+        ),
+    ];
+    if (actions.isEmpty) return info;
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        final wide =
+            bounds.maxWidth >= MediaQuery.textScalerOf(context).scale(550);
+        final controls = Wrap(
+          alignment: WrapAlignment.end,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 4,
+          children: actions,
+        );
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: wide
+              ? Row(
+                  children: [
+                    Expanded(child: info),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: bounds.maxWidth * .55,
+                      ),
+                      child: controls,
+                    ),
+                  ],
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [info, controls],
+                ),
+        );
+      },
+    );
+  }
 
   Widget? _jobAction(ExerciseDraftJob job, TaskCommands commands) {
     final c = context.copy;
@@ -367,6 +454,7 @@ class LibrarySections extends StatelessWidget {
       initialIndex: active,
       child: Builder(
         builder: (tabContext) => TabBar(
+          labelPadding: const EdgeInsets.symmetric(horizontal: 4),
           tabs: [
             Tab(text: c.exerciseActivities),
             Tab(text: c.libraryAssignments),
@@ -374,11 +462,13 @@ class LibrarySections extends StatelessWidget {
           onTap: (index) {
             if (index == active) return;
             DefaultTabController.of(tabContext).index = active;
-            context.go(
-              index == 0
-                  ? WorkspaceScreen.tasks.path
-                  : WorkspaceScreen.libraryAssignments.path,
-            );
+            if (index == 1) {
+              context.push(WorkspaceScreen.libraryAssignments.path);
+            } else if (context.canPop()) {
+              context.pop();
+            } else {
+              context.go(WorkspaceScreen.tasks.path);
+            }
           },
         ),
       ),

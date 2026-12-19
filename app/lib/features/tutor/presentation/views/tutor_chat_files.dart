@@ -137,7 +137,7 @@ void showTutorFile(
   required int pages,
   Uint8List? image,
   Future<Uint8List> Function(int)? load,
-}) => showSelectableSheet<void>(
+}) => showWorkspaceDialog<void>(
   context: context,
   expanded: true,
   builder: (_) =>

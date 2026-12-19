@@ -33,6 +33,28 @@ Copy [backend/.env.example](../backend/.env.example) to `backend/.env`. For a ne
 
 Restrict `backend/.env` and the Admin key to the deployment account. On a Linux host, grant the container's app UID read access to the Admin JSON with a file ACL or restricted ownership. From `backend/`, find the UID with `docker compose build api` followed by `docker run --rm --entrypoint id learning-companion-backend:local`. The current image uses UID `999`.
 
+## Upgrading older English packs
+
+Update the API, worker and client together. Revision 12 stores the original questions directly on older named sentence packs and their assignment snapshots. It skips deleted tasks, assignments linked to deleted tasks and removed assignments. Disabled tasks can be enabled again, so their questions still need to be preserved. Fresh installations and databases with no remaining named packs in use need no export. Run the normal upgrade for those installations.
+
+If the migration rehearsal reports **Named English packs need their original questions**, keep the old release available. The migration stops before changing those records. Export the template definitions from the previous API image before replacing it. This command reads the bundled definitions only. Run it from the previous release’s `backend/` directory with the API running. Use a shell with UTF-8 output.
+
+```sh
+docker compose exec -T api python -c 'import json
+from app.learning import english as e
+packs = [*e.GROUPS, *("grammar." + key for key in e.BANK["grammar"])]
+print(json.dumps({p: [e.draft(q) for q in e.template(p)] for p in packs}))' > ../sentence-packs.json
+```
+
+Use the trusted export from that installation. Test the upgrade against a disposable copy first. For a local Compose upgrade with the new checkout, keep the export outside the build context, back up the database and stop the old API and worker. From the new `backend/` directory, run the migration with the export mounted read-only.
+
+```sh
+docker compose build api
+docker compose run --rm -v "$PWD/../sentence-packs.json:/tmp/packs.json:ro" migrate alembic -x sentence_packs=/tmp/packs.json upgrade head
+```
+
+Verify that the Library and assigned questions match the previous release, then resume normal startup. The running app does not use the export. For a managed deployment, use the same migration argument and mount for the rehearsal and authorised upgrade before resuming the standard deployment workflow.
+
 ## Build and run locally
 
 On a fresh checkout, run `flutter pub get` and `dart run build_runner build` once from `app/` to create the gitignored Dart sources.
@@ -110,6 +132,8 @@ server {
     }
 }
 ```
+
+The web app keeps the approved Firebase sign-in across browser restarts on the same site and browser profile. Sign out explicitly on a shared computer. Clearing site data or revoking access can require another sign-in. Parent PIN and fresh authentication checks still apply. [Firebase persistence](https://firebase.google.com/docs/auth/web/auth-state-persistence)
 
 The first adult to complete verified Firebase sign-in on an empty app database becomes administrator. For email and password registration, verify the address and then sign in. For Google, sign in with the intended adult account. Claim the first account over localhost or a private connection before exposing the site. Later adults request access when they sign in. The administrator approves them in **Settings → Parent registrations**. Approved adults get separate households. Existing installations keep their current administrator.
 
@@ -196,7 +220,9 @@ Set `AZURE_TTS_REGION` and `AZURE_TTS_KEY` in `backend/.env`, then restart Compo
 
 Word review on Android, iOS and web uses Azure Speech and requires the API update and database revision 9. The API uses the same Azure Speech settings. A review request sends the sentence index, word boundaries and voice to the server. The server checks the child’s assignment and exam status, reuses matching audio or sends only the selected vocabulary to Azure, and caches the clip by task version and voice. New clips can incur Azure charges. The per-voice character budget for distinct clips is twice the length of the assigned list. A failed clip can be tried once more after one minute. If a clip is unavailable, the app hides the audio button and shows a written clue. Word review never switches to a device voice.
 
-To add spoken punctuation to an existing dictation list, open it in the Library and save it. Assign the new version when its audio is ready.
+New English dictations default to adaptive practice. When a reviewed list with this option enabled is saved, the existing exercise worker can send up to 50 filtered words to the configured provider. The request excludes learner answers. Pending lists can run when a provider is configured later. Verify guardian authorization and provider eligibility before enabling the provider. Without it, typed practice uses the original list for retries.
+
+When Azure Speech fails, choose **Retry all audio** in the exercise editor to queue all failed recordings for that version. Ready recordings are kept. To add spoken punctuation to an existing dictation list, open it in the Library and save it. Assign the new version when its audio is ready.
 
 ### Parent reference attachments
 

@@ -294,6 +294,13 @@ def test_shared_practice_is_reviewed_once_and_graded_per_child(world):
         == []
     )
 
+    # Moving an older assignment must still use the original grade requirements.
+    task["questions"][0]["calculation"]["operands"] = [1200, 8]
+    updated_template = client.put(endpoint, headers=parent, json=task)
+    assert updated_template.status_code == 200, updated_template.text
+    task["version"] = updated_template.json()["version"]
+    assert client.get(library, headers=parent).json()[0]["minimum_grade"] == 3
+    assert client.get(other_root + "/tasks", headers=parent).json()[0]["minimum_grade"] == 1
     assignment = f"{endpoint}/assignments/{sibling_task['id']}"
     date_change = {"child_id": two["id"], "due_on": "2026-12-01"}
     assert client.put(assignment, headers=outsider, json=date_change).status_code == 404
@@ -313,6 +320,10 @@ def test_shared_practice_is_reviewed_once_and_graded_per_child(world):
     moved = client.put(assignment, headers=parent, json={**date_change, "child_id": three["id"]})
     assert moved.status_code == 200, moved.text
     assert moved.json()["task_version"] == sibling_task["task_version"]
+    assert set(client.get(library, headers=parent).json()[0]["assigned_child_ids"]) == {
+        one["id"],
+        three["id"],
+    }
     assert moved.json()["completed_at"] is None
     assert client.get(other_root + "/tasks", headers=sibling).json() == []
     assert (
@@ -396,18 +407,20 @@ def test_dictation_modes_keep_exam_words_private(
         wav.writeframes(b"\0\0" * int(16000 * clip_seconds))
     second_clip = wave.getvalue()[:-2] + b"\x11\0"
     other_voice = "cmn" if subject == "chinese" else "uk"
-    failed = False
+    failed = set()
 
     async def reply(request):
-        nonlocal failed
         assert str(request.url) == "https://eastasia.tts.speech.microsoft.com/cognitiveservices/v1"
         assert request.headers["Ocp-Apim-Subscription-Key"] == "fixture-key"
         [element] = fromstring(request.content)
         name = element.attrib["name"]
         assert name in (VOICES[voice][1], VOICES[other_voice][1])
         calls.append((name, element.text))
-        if not failed and (name, element.text) == (VOICES[other_voice][1], spoken_first):
-            failed = True
+        if (name, element.text) in {
+            (VOICES[other_voice][1], spoken_first),
+            (VOICES[voice][1], words[1]),
+        } and (name, element.text) not in failed:
+            failed.add((name, element.text))
             return httpx.Response(503)
         return httpx.Response(
             200, content=second_clip if element.text == words[1] else wave.getvalue()
@@ -443,11 +456,13 @@ def test_dictation_modes_keep_exam_words_private(
     for _ in range(4):
         assert client.portal.call(prepare_audio, engine, speech, provider.clock)
     [prepared] = client.get("/api/v1/tasks", headers=parent).json()
-    assert prepared["audio_ready"] == 3
-    assert prepared["audio_issues"] == [{"position": 0, "voice": other_voice}]
+    assert prepared["audio_ready"] == 2
+    assert prepared["audio_issues"] == [
+        {"position": 0, "voice": other_voice},
+        {"position": 1, "voice": voice},
+    ]
     assert {(clip["position"], clip["voice"]) for clip in prepared["audio_clips"]} == {
         (0, voice),
-        (1, voice),
         (1, other_voice),
     }
     parent_clip = f"{endpoint}/audio/1/1/{other_voice}"
@@ -456,9 +471,15 @@ def test_dictation_modes_keep_exam_words_private(
     assert preview.headers["cache-control"] == "no-store"
     assert client.get(parent_clip, headers=profile).status_code == 403
     assert client.get(parent_clip, headers=provider.credential(other_uid)).status_code == 404
-    assert (
-        client.post(f"{endpoint}/audio/1/0/{other_voice}/retry", headers=parent).status_code == 200
-    )
+    retry_all = f"{endpoint}/audio/1/retry"
+    assert client.post(retry_all, headers=profile).status_code == 403
+    assert client.post(retry_all, headers=provider.credential(other_uid)).status_code == 404
+    assert client.post(f"{endpoint}/audio/2/retry", headers=parent).status_code == 409
+    for _ in range(2):
+        result = client.post(retry_all, headers=parent)
+        assert result.status_code == 200 and not result.json()["audio_issues"]
+        assert result.json()["audio_ready"] == 2
+    assert client.portal.call(prepare_audio, engine, speech, provider.clock)
     assert client.portal.call(prepare_audio, engine, speech, provider.clock)
     assert not client.portal.call(prepare_audio, engine, speech, provider.clock)
     assert calls.count((VOICES[other_voice][1], spoken_first)) == 2
@@ -494,7 +515,7 @@ def test_dictation_modes_keep_exam_words_private(
         response = client.post(review, headers=profile, json=span)
         assert response.status_code == 200 and response.content == wave.getvalue()
         assert response.headers["cache-control"] == "no-store"
-    assert calls[5:] == [(VOICES[voice][1], picked)]
+    assert calls[6:] == [(VOICES[voice][1], picked)]
     other = review.replace(assigned["id"], str(uuid4()))
     assert client.post(other, headers=profile, json=span).status_code == 404
     broken = AsyncMock()
@@ -790,7 +811,7 @@ def test_dictation_modes_keep_exam_words_private(
     assert client.get(f"{endpoint}/audio/2/0/{other_voice}", headers=parent).content == second_clip
     assert client.get(parent_clip, headers=parent).status_code == 404
     assert not client.portal.call(prepare_audio, engine, speech, provider.clock)
-    assert len(calls) == 6
+    assert len(calls) == 7
 
     async def mark_old_recordings():
         async with engine.begin() as db:

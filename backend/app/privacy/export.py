@@ -16,6 +16,13 @@ CHILD_RECORDS = {
 }
 
 RELATED_RECORDS = {
+    "english": """
+        SELECT (to_jsonb(e) - ARRAY['household_id','child_id','actor_id','request_key','request','state'])
+               || jsonb_build_object('state', e.state - 'item', 'reason', e.request->'reason',
+                    'target',CASE WHEN e.state ? 'grade' AND e.state->>'stage' <> 'cops'
+                              THEN e.state->'item'->'target' END)
+        FROM english_events e WHERE household_id=:household AND child_id=:child ORDER BY e.seq
+    """,
     "tutor_questions": """
         SELECT to_jsonb(v) FROM tutor_bank b JOIN item_versions v ON v.id=b.item_version_id
         JOIN children c ON c.id=b.child_id
@@ -86,6 +93,8 @@ async def export_child(identity: IdentityService, actor: Actor, child: UUID) -> 
                     )
                 ).all()
             )
+        for assignment in records["task_assignments"]:
+            assignment["snapshot"].pop("sentences", None)
         for label, query in RELATED_RECORDS.items():
             records[label] = list((await db.scalars(text(query), scope)).all())
         files = await db.execute(

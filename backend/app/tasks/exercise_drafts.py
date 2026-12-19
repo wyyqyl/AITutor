@@ -23,6 +23,18 @@ def batches(counts):
     return [Counter(formats[i : i + BATCH_SIZE]) for i in range(0, len(formats), BATCH_SIZE)]
 
 
+def exercise_brief(body):
+    if body.sentence_practice:
+        return (
+            "Create fresh questions with different subjects and situations. Treat any examples "
+            "in the brief as guidance on the skill, never as questions to repeat. "
+            "Ask the pupil to write one complete English sentence per question. "
+            "Give a precise instruction, one full sentence as answer and any acceptable variants. "
+            "Use no shared passages or rubrics. " + body.prompt
+        )
+    return body.prompt
+
+
 async def generate(
     body,
     provider,
@@ -38,7 +50,7 @@ async def generate(
     started_at = monotonic()
     context = DraftContext(
         language=body.language,
-        prompt=body.prompt,
+        prompt=exercise_brief(body),
         subject=body.subject,
         grade=body.grade,
         difficulty=body.difficulty,

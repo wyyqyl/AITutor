@@ -13,7 +13,7 @@ Future<void> showDictationReview(
   AssignedTask task,
   String? voice, {
   String? sentence,
-}) => showSelectableSheet<void>(
+}) => showWorkspaceDialog<void>(
   context: context,
   expanded: true,
   maxWidth: 720,
@@ -79,6 +79,7 @@ class _WordReviewState extends State<_WordReview> {
   late final _lines = [
     for (final line in widget.sentences) sentenceWords(line).toList(),
   ];
+  late final _cards = _pickerCards();
   late final _picked = widget.source.picked.toSet();
   late bool _join = widget.source.join;
   bool _saveFailed = false;
@@ -90,6 +91,20 @@ class _WordReviewState extends State<_WordReview> {
   bool _hint = false;
   bool? _hasAudio;
   int _playId = 0;
+
+  List<({String? sentence, List<ReviewWord> words})> _pickerCards() {
+    final cards = <({String? sentence, List<ReviewWord> words})>[];
+    final singles = <ReviewWord>[];
+    for (final words in _lines) {
+      if (words.length == 1) {
+        if (singles.isEmpty) cards.add((sentence: null, words: singles));
+        singles.add(words.single);
+      } else if (words.isNotEmpty) {
+        cards.add((sentence: words.first.sentence, words: words));
+      }
+    }
+    return cards;
+  }
 
   Future<void> _edit(VoidCallback update) async {
     setState(update);
@@ -192,17 +207,17 @@ class _WordReviewState extends State<_WordReview> {
       Expanded(
         child: ListView.builder(
           key: const PageStorageKey('review-picker'),
-          itemCount: _lines.length + 1,
+          itemCount: _cards.length + 1,
           itemBuilder: (context, index) {
             if (index == 0) {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    _lines.isEmpty ? c.empty : c.dictationPickHint,
+                    _cards.isEmpty ? c.empty : c.dictationPickHint,
                     style: context.type.bodyLarge,
                   ),
-                  if (widget.chinese && _lines.isNotEmpty)
+                  if (widget.chinese && _lines.any((words) => words.length > 1))
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
                       title: Text(c.dictationJoinCharacters),
@@ -214,7 +229,7 @@ class _WordReviewState extends State<_WordReview> {
                 ],
               );
             }
-            final words = _lines[index - 1];
+            final card = _cards[index - 1];
             return Padding(
               padding: const EdgeInsets.only(top: 12),
               child: Panel(
@@ -222,13 +237,13 @@ class _WordReviewState extends State<_WordReview> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   spacing: 8,
                   children: [
-                    if (words.length > 1)
-                      Text(widget.sentences[index - 1], style: style),
+                    if (card.sentence case final sentence?)
+                      Text(sentence, style: style),
                     Wrap(
                       spacing: 8,
                       runSpacing: 6,
                       children: [
-                        for (final word in words)
+                        for (final word in card.words)
                           FilterChip(
                             label: Text(word.text, style: style),
                             selected: _picked.contains(word),

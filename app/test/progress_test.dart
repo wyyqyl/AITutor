@@ -130,7 +130,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       find.descendant(
-        of: find.byType(BottomSheet),
+        of: find.byType(Dialog),
         matching: find.byType(PracticeQuestionView),
       ),
       findsOneWidget,
@@ -194,7 +194,7 @@ void main() {
       await tester.pumpAndSettle();
       if (mode == 'typed') {
         Finder choice(String label) => find.descendant(
-          of: find.byType(BottomSheet),
+          of: find.byType(Dialog),
           matching: find.widgetWithText(OutlinedButton, label),
         );
         expect(
@@ -248,7 +248,7 @@ void main() {
         tester,
         Builder(
           builder: (context) => TextButton(
-            onPressed: () => showSelectableSheet<void>(
+            onPressed: () => showWorkspaceDialog<void>(
               context: context,
               builder: (_) => PolicyEditor(
                 policy: policy,

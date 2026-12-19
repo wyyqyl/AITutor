@@ -42,9 +42,8 @@ class _WorkspaceSwitchControlState
     try {
       bool? switched;
       if (session.workspaceIsParent == true || widget.switchChild) {
-        switched = await showSelectableSheet<bool>(
+        switched = await showWorkspaceDialog<bool>(
           context: context,
-          draggable: false,
           builder: (_) =>
               _PickChild(session: session, exclude: session.actor?.childId),
         );
@@ -54,7 +53,7 @@ class _WorkspaceSwitchControlState
             .canUnlock();
         if (!mounted) return;
         switched = canUnlock
-            ? await showSelectableSheet<bool>(
+            ? await showWorkspaceDialog<bool>(
                 context: context,
                 dismissible: false,
                 builder: (_) => _PinDialog(session: session),
@@ -147,7 +146,7 @@ class WorkspaceAccountControls extends ConsumerWidget {
             ),
 
             onTap: () async {
-              final saved = await showSelectableSheet<bool>(
+              final saved = await showWorkspaceDialog<bool>(
                 context: context,
                 dismissible: false,
                 builder: (_) => _PinDialog(session: session, setup: true),
@@ -165,7 +164,7 @@ class WorkspaceAccountControls extends ConsumerWidget {
               leading: const IconTile(Icons.how_to_reg_outlined),
               title: Text(copy.workspaceRegistrations),
 
-              onTap: () => showSelectableSheet<void>(
+              onTap: () => showWorkspaceDialog<void>(
                 context: context,
                 dismissible: false,
                 builder: (_) => _Registrations(session: session),

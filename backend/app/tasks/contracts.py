@@ -58,10 +58,49 @@ def validate_words(words, subject, *, max_length=None):
         raise ValueError("Enter distinct entries in the selected language, one per line.")
 
 
+EnglishPack = Literal["spelling", "custom"]
+
+
+class SentenceQuestion(practice.Input):
+    mode: Literal["write", "fill", "choice", "order"]
+    prompt: practice.Prompt
+    answer: practice.Answer
+    choices: list[practice.Choice] = Field(default_factory=list, max_length=4)
+    variants: list[practice.Answer] = Field(default_factory=list, max_length=5)
+
+    @model_validator(mode="after")
+    def valid(self):
+        if self.prompt.casefold() == self.answer.casefold():
+            raise ValueError("Keep the answer out of the prompt.")
+        if self.mode == "choice":
+            if (
+                len(set(self.choices)) != len(self.choices)
+                or len(self.choices) < 2
+                or self.answer not in self.choices
+            ):
+                raise ValueError("Give distinct choices including the correct answer.")
+        elif self.choices:
+            raise ValueError("Only choice questions have options.")
+        if self.mode == "order" and len(set(self.answer.split())) < 2:
+            raise ValueError("Enter a sentence to reorder.")
+        if self.mode != "write" and self.variants:
+            raise ValueError("Only written sentences have alternatives.")
+        return self
+
+
 class TaskInput(practice.Input):
+    sentences: list[SentenceQuestion] = Field(
+        default_factory=list, max_length=practice.MAX_QUESTIONS
+    )
+    english_pack: EnglishPack | None = None
     title: practice.Title
     subject: practice.Subject
     kind: Kind
+    patterns: bool = Field(
+        default_factory=lambda data: (
+            data.get("subject") == "english" and data.get("kind") == "dictation"
+        )
+    )
     language: practice.ExerciseLanguage = "en"
     instructions: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1200)] = ""
     questions: list[practice.QuestionDraft] = Field(
@@ -79,6 +118,25 @@ class TaskInput(practice.Input):
 
     @model_validator(mode="after")
     def type_fields(self):
+        if bool(self.sentences) != (self.english_pack == "custom"):
+            raise ValueError("Add questions to a custom sentence pack.")
+        if self.english_pack:
+            if (
+                self.kind != "practice"
+                or self.subject != "english"
+                or self.questions
+                or self.passages
+                or self.exam_minutes
+                or self.voice
+                or self.patterns
+                or bool(self.words) != (self.english_pack == "spelling")
+            ):
+                raise ValueError("Invalid English pack.")
+            if self.words:
+                validate_words(self.words, "english")
+            return self
+        if self.patterns and (self.subject != "english" or self.kind != "dictation"):
+            raise ValueError("Choose English dictation.")
         match self.kind:
             case "practice":
                 valid = self.questions and not self.words and self.voice is None
@@ -136,9 +194,12 @@ class TaskView(TaskInput):
 
 class LibraryTask(TaskView):
     can_edit: bool
+    assigned_child_ids: list[UUID]
+    minimum_grade: int
 
 
 class AIDraft(practice.Input):
+    sentence_practice: bool = False
     prompt: practice.Brief
     avoid_question: practice.Prompt | None = None
     language: practice.ExerciseLanguage = "en"
@@ -158,6 +219,15 @@ class AIDraft(practice.Input):
 
     @model_validator(mode="after")
     def distribution(self):
+        if self.sentence_practice and (
+            self.subject != "english"
+            or self.language != "en"
+            or self.exam_minutes
+            or set(self.counts) != {"short_answer"}
+            or self.guidance
+            or self.shuffle_options
+        ):
+            raise ValueError("Use written answers for English sentence practice.")
         total = sum(self.counts.values())
         if total > practice.MAX_QUESTIONS:
             raise ValueError("Choose a valid number of questions.")
@@ -170,6 +240,15 @@ class AIDraft(practice.Input):
                 raise ValueError("The word list must fit within the requested dictation count.")
             validate_words(self.words, self.subject)
         return self
+
+
+class ExercisePrompt(practice.Input):
+    text: str
+
+
+class DraftImport(practice.Input):
+    draft: AIDraft
+    response: str = Field(min_length=2, max_length=200_000)
 
 
 class DraftAttachment(practice.Input):
@@ -251,6 +330,8 @@ class AssignmentEdit(practice.Input):
 
 
 class Assignment(BaseModel):
+    minimum_grade: int = 1
+    english_pack: EnglishPack | None = None
     id: UUID
     task_id: UUID
     task_version: int
@@ -271,6 +352,11 @@ class Assignment(BaseModel):
 DictationIndex = Annotated[int, Field(strict=True, ge=0, lt=practice.MAX_QUESTIONS)]
 
 
+DictationPositions = Annotated[
+    list[DictationIndex], Field(min_length=1, max_length=practice.MAX_QUESTIONS)
+]
+
+
 class DictationSetup(BaseModel):
     words: Words = Field(default_factory=list)
     total: int
@@ -285,10 +371,7 @@ class DictationOptions(practice.Input):
 
 class DictationStart(DictationOptions):
     mode: Mode
-    positions: (
-        Annotated[list[DictationIndex], Field(min_length=1, max_length=practice.MAX_QUESTIONS)]
-        | None
-    ) = None
+    positions: DictationPositions | None = None
 
 
 class DictationPosition(practice.Input):

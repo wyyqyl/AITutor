@@ -22,6 +22,9 @@ class PracticeAudio extends StatefulWidget {
     this.preferredVoice,
     this.onVoiceChanged,
     this.unavailableMessage,
+    this.rate = 1,
+    this.repetitions = 1,
+    this.autoplay = false,
   });
 
   final List<PracticeVoice> voices;
@@ -29,6 +32,9 @@ class PracticeAudio extends StatefulWidget {
   final PracticeVoice? preferredVoice;
   final ValueChanged<PracticeVoice>? onVoiceChanged;
   final String? unavailableMessage;
+  final double rate;
+  final int repetitions;
+  final bool autoplay;
 
   @override
   State<PracticeAudio> createState() => _PracticeAudioState();
@@ -44,6 +50,16 @@ class _PracticeAudioState extends State<PracticeAudio> {
   int _generation = 0;
 
   @override
+  void initState() {
+    super.initState();
+    if (widget.autoplay && _playback.supported) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _generation == 0) _play();
+      });
+    }
+  }
+
+  @override
   void dispose() {
     _playback.stop();
     super.dispose();
@@ -57,7 +73,13 @@ class _PracticeAudioState extends State<PracticeAudio> {
     });
     try {
       final bytes = await widget.load(_voice);
-      if (mounted && _generation == generation) await _playback.play(bytes);
+      for (var i = 0; i < widget.repetitions; i++) {
+        if (i > 0) {
+          await Future<void>.delayed(const Duration(milliseconds: 500));
+        }
+        if (!mounted || _generation != generation) return;
+        await _playback.play(bytes, rate: widget.rate);
+      }
     } catch (_) {
       if (mounted && _generation == generation) setState(() => _failed = true);
     } finally {

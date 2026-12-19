@@ -67,13 +67,14 @@ class ParentChildPanel extends ConsumerWidget {
               children: [
                 ChildHeader(
                   child: selected,
+                  showGrade: true,
                   picker: children.length < 2
                       ? null
                       : (identity) => InkWell(
                           borderRadius: BorderRadius.circular(10),
                           onTap: () async {
                             final selectionModel = ref.read(selection.notifier);
-                            final id = await showSelectableSheet<String>(
+                            final id = await showWorkspaceDialog<String>(
                               context: context,
                               builder: (dialogContext) => SheetPanel(
                                 title: CloseSheetTitle(
@@ -111,5 +112,23 @@ class ParentChildPanel extends ConsumerWidget {
             );
           },
         );
+  }
+}
+
+class LearnerLabel extends ConsumerWidget {
+  const LearnerLabel({super.key, required this.session, required this.child});
+  final IdentitySession session;
+  final String child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final learner = ref
+        .watch(familyChildrenProvider(session))
+        .value
+        ?.where((item) => item.id == child)
+        .firstOrNull;
+    return learner == null
+        ? const SizedBox.shrink()
+        : StatusLabel(learner.alias, Icons.person_outline);
   }
 }

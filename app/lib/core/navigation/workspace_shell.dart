@@ -14,6 +14,7 @@ import 'package:ai_tutor/features/tasks/presentation/views/task_library.dart';
 import 'package:ai_tutor/features/tasks/presentation/views/exercise_author_page.dart';
 import 'package:ai_tutor/features/tasks/presentation/views/exercise_exit_guard.dart';
 import 'package:ai_tutor/features/tasks/presentation/views/dictation_player.dart';
+import 'package:ai_tutor/features/tasks/presentation/views/english_player.dart';
 import 'package:ai_tutor/features/tasks/presentation/views/dictation_paper_page.dart';
 import 'package:ai_tutor/features/progress/presentation/views/progress_report.dart';
 import 'package:ai_tutor/features/progress/data/models/progress_contract.dart';
@@ -90,7 +91,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
             (!showDrawer
                 ? 0
                 : expandedRail
-                ? 218
+                ? 232
                 : 88) >=
         tutorHistoryBreakpoint;
     final tutor = tutorChild == null
@@ -181,6 +182,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
         toolbarHeight: MediaQuery.textScalerOf(context).scale(20) > 30
             ? 80
             : kToolbarHeight,
+        titleSpacing: phone && leading.isEmpty ? 18 : 10,
         shape: Border(bottom: BorderSide(color: context.color.outlineVariant)),
         actions: [
           if (tutor != null && (!tutorInline || !tutorHeader!.$2))
@@ -212,8 +214,8 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                 onPressed: () => context.push(WorkspaceScreen.progress.path),
               ),
           if (screen == WorkspaceScreen.dictation ||
+              screen == WorkspaceScreen.player ||
               screen == WorkspaceScreen.exercise ||
-              screen == WorkspaceScreen.tasks ||
               screen == WorkspaceScreen.dictationPaper)
             ValueListenableBuilder(
               valueListenable: _actions,
@@ -225,20 +227,21 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
           if (screen == WorkspaceScreen.tasks)
             Padding(
               padding: const EdgeInsetsDirectional.only(end: 12),
-              child:
-                  width < MediaQuery.textScalerOf(context).scale(compactWidth)
-                  ? IconButton(
-                      tooltip: c.exerciseCreate,
-                      onPressed: () =>
-                          context.push(WorkspaceScreen.exercise.path),
-                      icon: const Icon(Icons.add),
-                    )
-                  : FilledButton.tonalIcon(
-                      onPressed: () =>
-                          context.push(WorkspaceScreen.exercise.path),
-                      icon: const Icon(Icons.add),
-                      label: Text(c.exerciseCreate),
-                    ),
+              child: Tooltip(
+                message: c.exerciseCreate,
+                child: width < MediaQuery.textScalerOf(context).scale(340)
+                    ? IconButton(
+                        onPressed: () =>
+                            context.push(WorkspaceScreen.exercise.path),
+                        icon: const Icon(Icons.add),
+                      )
+                    : FilledButton.icon(
+                        onPressed: () =>
+                            context.push(WorkspaceScreen.exercise.path),
+                        icon: const Icon(Icons.add),
+                        label: Text(c.createActivity),
+                      ),
+              ),
             ),
         ],
       ),
@@ -269,7 +272,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
             if (showDrawer)
               SelectionArea(
                 child: Drawer(
-                  width: expandedRail ? 218 : 88,
+                  width: expandedRail ? 232 : 88,
                   shape: const RoundedRectangleBorder(),
                   elevation: 0,
                   child: _Navigation(
@@ -348,8 +351,8 @@ class WorkspacePage extends StatelessWidget {
       );
     }
     final phone = MediaQuery.sizeOf(context).width < compactWidth;
-    final inset = phone ? 16.0 : 32.0;
-    final top = phone ? 12.0 : 24.0;
+    final inset = phone ? 14.0 : 28.0;
+    final top = phone ? 16.0 : 28.0;
     return SingleChildScrollView(
       key: PageStorageKey(screen.path),
       padding: EdgeInsets.fromLTRB(inset, top, inset, 40),
@@ -359,11 +362,12 @@ class WorkspacePage extends StatelessWidget {
             constraints: BoxConstraints(
               maxWidth: switch (screen) {
                 WorkspaceScreen.overview ||
+                WorkspaceScreen.today ||
                 WorkspaceScreen.characters ||
                 WorkspaceScreen.progress ||
                 WorkspaceScreen.progressDetail => 760,
                 WorkspaceScreen.exercise || WorkspaceScreen.dictation => 920,
-                _ => screen.isParent ? 1160 : 920,
+                _ => 960,
               },
             ),
             child: SizedBox(
@@ -481,6 +485,18 @@ class WorkspacePage extends StatelessWidget {
         session: identity,
         child: child,
       ),
+      WorkspaceScreen.player when query['english'] != null => EnglishPlayer(
+        key: ValueKey((child, query['english'])),
+        session: identity,
+        child: child,
+        assignment: query['english']!,
+        practice: switch (GoRouterState.of(context).extra) {
+          final TypedPractice practice => practice,
+          _ => null,
+        },
+        exitGuard: exerciseGuard!,
+        finish: () => _backToWorkspace(context, WorkspaceScreen.today.path),
+      ),
       WorkspaceScreen.player when assignment == null => Text(
         context.copy.practiceSourceUnavailable,
       ),
@@ -489,6 +505,7 @@ class WorkspacePage extends StatelessWidget {
         session: identity,
         childId: child,
         deck: PracticeDeck.assigned,
+        exitGuard: exerciseGuard,
         assignment: assignment,
         onFinish: () => _backToWorkspace(context, WorkspaceScreen.today.path),
       ),
@@ -547,13 +564,11 @@ class _Navigation extends StatelessWidget {
         child: bottom
             ? Row(children: [for (final item in items) Expanded(child: item)])
             : SizedBox(
-                width: expanded ? 218 : 88,
+                width: expanded ? 232 : 88,
                 child: SingleChildScrollView(
-                  padding: EdgeInsets.fromLTRB(
-                    expanded ? 16 : 6,
-                    24,
-                    expanded ? 16 : 6,
-                    16,
+                  padding: EdgeInsets.symmetric(
+                    horizontal: expanded ? 14 : 2,
+                    vertical: 18,
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -563,11 +578,13 @@ class _Navigation extends StatelessWidget {
                           padding: EdgeInsets.only(left: 8, bottom: 28),
                           child: TutorBrand(),
                         ),
-                      for (final item in items)
+                      for (final (index, item) in items.indexed) ...[
+                        if (index == routes.length) const Divider(height: 28),
                         Padding(
-                          padding: const EdgeInsets.only(bottom: 4),
+                          padding: const EdgeInsets.only(bottom: 6),
                           child: item,
                         ),
+                      ],
                     ],
                   ),
                 ),
@@ -594,25 +611,30 @@ class _NavItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ink = selected
-        ? context.color.onPrimaryContainer
+        ? context.color.onPrimary
         : context.color.onSurfaceVariant;
-    final glyph = ExcludeSemantics(child: Icon(icon, color: ink, size: 21));
+    final compactLabel =
+        !horizontal && MediaQuery.textScalerOf(context).scale(14) > 18;
+    final glyph = ExcludeSemantics(child: Icon(icon, color: ink, size: 22));
     final text = Text(
       label,
       textAlign: horizontal ? TextAlign.start : TextAlign.center,
-      maxLines: horizontal ? null : 2,
+      maxLines: horizontal ? null : 3,
       overflow: horizontal ? null : TextOverflow.ellipsis,
       style: (horizontal ? context.type.titleMedium : context.type.labelLarge)
           ?.copyWith(
-            color: ink,
+            color: selected && !horizontal ? context.color.primary : ink,
             fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
           ),
     );
     return Semantics(
       button: true,
       selected: selected,
+      label: compactLabel ? label : null,
       child: Material(
-        color: selected ? context.color.primaryContainer : Colors.transparent,
+        color: selected && horizontal
+            ? context.color.primary
+            : Colors.transparent,
         borderRadius: BorderRadius.circular(horizontal ? 10 : 8),
         child: InkWell(
           borderRadius: BorderRadius.circular(10),
@@ -635,7 +657,28 @@ class _NavItem extends StatelessWidget {
                   : Column(
                       mainAxisSize: MainAxisSize.min,
                       mainAxisAlignment: MainAxisAlignment.center,
-                      children: [glyph, const SizedBox(height: 4), text],
+                      children: [
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: selected ? context.color.primary : null,
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: SizedBox(
+                            width: 56,
+                            height: 28,
+                            child: Center(
+                              child: compactLabel
+                                  ? Tooltip(
+                                      message: label,
+                                      excludeFromSemantics: true,
+                                      child: glyph,
+                                    )
+                                  : glyph,
+                            ),
+                          ),
+                        ),
+                        if (!compactLabel) ...[const SizedBox(height: 4), text],
+                      ],
                     ),
             ),
           ),

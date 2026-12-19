@@ -21,6 +21,12 @@ abstract class TaskApi {
     @Body() HouseholdTask body,
   );
 
+  @POST('tasks/draft/prompt')
+  Future<ExercisePrompt> exercisePrompt(@Body() TaskDraft draft);
+
+  @POST('tasks/draft/import')
+  Future<HouseholdTask> importExercise(@Body() DraftImport body);
+
   @GET('tasks/draft-jobs')
   Future<ExerciseDraftJobs> draftJobs();
 
@@ -83,13 +89,8 @@ abstract class TaskApi {
     @Path() String voice,
   );
 
-  @POST('tasks/{task}/audio/{version}/{position}/{voice}/retry')
-  Future<HouseholdTask> retryAudio(
-    @Path() String task,
-    @Path() int version,
-    @Path() int position,
-    @Path() String voice,
-  );
+  @POST('tasks/{task}/audio/{version}/retry')
+  Future<HouseholdTask> retryAudio(@Path() String task, @Path() int version);
 
   @GET('children/{child}/tasks')
   Future<List<AssignedTask>> childTasks(@Path() String child);
@@ -98,6 +99,7 @@ abstract class TaskApi {
   Future<DictationSetup> dictationSetup(
     @Path() String child,
     @Path() String assignment,
+    @Query('include_words') bool includeWords,
   );
 
   @POST('children/{child}/tasks/{assignment}/dictation')
@@ -179,5 +181,45 @@ abstract class TaskApi {
     @Path() String assignment,
     @Path() String run,
     @Path() int position,
+  );
+
+  @POST('children/{child}/tasks/{assignment}/english')
+  Future<EnglishTurn> english(
+    @Path() String child,
+    @Path() String assignment,
+    @Header('Idempotency-Key') String key,
+    @Body() EnglishAction body,
+  );
+  @POST('children/{child}/tasks/{assignment}/english/{prompt}/audio')
+  @DioResponseType(ResponseType.bytes)
+  Future<Uint8List> englishAudio(
+    @Path() String child,
+    @Path() String assignment,
+    @Path() String prompt,
+    @Header('Idempotency-Key') String key,
+    @Query('voice') String? voice,
+  );
+  @GET('children/{child}/english')
+  Future<List<EnglishRecord>> englishHistory(@Path() String child);
+  @POST('children/{child}/english/paper')
+  Future<void> englishPaper(
+    @Path() String child,
+    @Header('Idempotency-Key') String key,
+    @Body() EnglishPaper body,
+  );
+  @POST('children/{child}/english/{prompt}/correction')
+  Future<void> englishCorrect(
+    @Path() String child,
+    @Path() String prompt,
+    @Header('Idempotency-Key') String key,
+    @Body() EnglishCorrection body,
+  );
+
+  @POST('children/{child}/english/{prompt}/retry')
+  Future<void> englishRetry(
+    @Path() String child,
+    @Path() String prompt,
+    @Query('different') bool different,
+    @Header('Idempotency-Key') String key,
   );
 }

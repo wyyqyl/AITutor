@@ -30,7 +30,7 @@ class DictationWordEditor extends StatefulWidget {
   final bool busy;
   final ValueChanged<List<String>> onChanged;
   final ValueChanged<ImageSource> importWords;
-  final ValueChanged<AudioIssue> retry;
+  final Widget retry;
 
   @override
   State<DictationWordEditor> createState() => _DictationWordEditorState();
@@ -221,11 +221,10 @@ class _DictationWordEditorState extends State<DictationWordEditor> {
         : existing.length < _rows.length
         ? c.dictationAudioAfterSave
         : issues.isNotEmpty
-        ? c.dictationAudioRetry
+        ? null
         : ready.length < existing.length * 2
         ? c.dictationAudioPending
         : null;
-    final hasFailure = issues.isNotEmpty && existing.length == _rows.length;
     final voices = chinese
         ? [('yue', '粵'), ('cmn', '普')]
         : [('en', 'US'), ('uk', 'UK')];
@@ -257,12 +256,8 @@ class _DictationWordEditorState extends State<DictationWordEditor> {
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
-                      backgroundColor: hasFailure
-                          ? context.color.errorContainer
-                          : context.color.secondaryContainer,
-                      textColor: hasFailure
-                          ? context.color.onErrorContainer
-                          : context.color.onSecondaryContainer,
+                      backgroundColor: context.color.secondaryContainer,
+                      textColor: context.color.onSecondaryContainer,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 8,
                         vertical: 2,
@@ -291,6 +286,8 @@ class _DictationWordEditorState extends State<DictationWordEditor> {
             ],
           ],
         ),
+        if (issues.isNotEmpty)
+          Align(alignment: Alignment.centerLeft, child: widget.retry),
         if (_editAsText)
           TextField(
             key: const ValueKey('dictation-word-list-text'),
@@ -532,20 +529,18 @@ class _DictationWordEditorState extends State<DictationWordEditor> {
     final playing = _playing == clip;
     return IconButton(
       tooltip: failed
-          ? '${c.retry} · $label'
+          ? '$label · ${c.progressAudioUnavailable}'
           : playing
           ? c.practiceStopAudio
           : c.dictationPlayReading(label),
       onPressed: widget.busy
           ? null
-          : failed && widget.task.enabled
-          ? () => widget.retry(clip)
           : ready.contains(clip)
           ? () => _play(clip)
           : null,
       icon: Icon(
         failed
-            ? Icons.refresh
+            ? Icons.volume_off_outlined
             : playing
             ? Icons.stop
             : Icons.volume_up_outlined,

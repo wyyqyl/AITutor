@@ -24,11 +24,13 @@ class LibraryFilter {
                   : 'practice') ==
               type) &&
       task.title.toLowerCase().contains(title.trim().toLowerCase()) &&
-      [
-        ...task.words,
-        ...task.questions.map((q) => q.prompt),
-        ...task.passages.map((p) => p.text),
-      ].join(' ').toLowerCase().contains(content.trim().toLowerCase());
+      (content.trim().isEmpty ||
+          [
+            ...task.words,
+            ...task.sentences.map((q) => q.prompt),
+            ...task.questions.map((q) => q.prompt),
+            ...task.passages.map((p) => p.text),
+          ].join(' ').toLowerCase().contains(content.trim().toLowerCase()));
 }
 
 class LibraryFilterSheet extends StatefulWidget {

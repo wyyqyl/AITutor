@@ -64,7 +64,9 @@ class _ChildAssignmentsState extends State<ChildAssignments> {
         await context.push(
           Uri(
             path: WorkspaceScreen.player.path,
-            queryParameters: {'set': task.practiceId, 'version': '1'},
+            queryParameters: task.englishPack != null
+                ? {'english': task.id}
+                : {'set': task.practiceId, 'version': '1'},
           ).toString(),
         );
     }
@@ -93,162 +95,154 @@ class _ChildAssignmentsState extends State<ChildAssignments> {
         if (b.completedAt != null) return -1;
         return (a.dueOn ?? '9999').compareTo(b.dueOn ?? '9999');
       });
-    final done = visible?.where((task) => task.completedAt != null).length ?? 0;
+    final todo =
+        visible?.where((task) => task.completedAt == null).toList() ?? [];
+    final done =
+        visible?.where((task) => task.completedAt != null).toList() ?? [];
+    final next = todo.firstOrNull;
+    final total = todo.length + done.length;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 12,
       children: [
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            TaskFilterChips(
-              value: period,
-              onChanged: (value) => setState(() => _period = value),
-            ),
-            if (done > 0)
-              StatusLabel(
-                c.taskCompletedCount(done, visible!.length),
-                Icons.check_circle_outline,
-                accent: successColor(context),
-              ),
-          ],
-        ),
         if (assigned.error case final error?)
           IdentityLoadError(error: error, retry: refresh),
         if (assigned.isLoading && !assigned.hasValue && !assigned.hasError)
           const LoadingSkeleton.rows(),
-        if (visible case final list?) ...[
-          if (list.isEmpty && !assigned.hasError)
-            EmptyPanel(
-              hasPending ? Icons.event_available_outlined : Icons.task_alt,
-              hasPending
-                  ? c.tasksNoneToday
-                  : tasks!.isEmpty
-                  ? c.tasksNoneInView
-                  : c.tasksCaughtUp,
-              action: hasPending
-                  ? FilledButton(
-                      onPressed: () =>
-                          setState(() => _period = TaskPeriod.pending),
-                      child: Text(c.tasksSeePending),
-                    )
-                  : widget.openReviews == null
-                  ? null
-                  : FilledButton(
-                      onPressed: widget.openReviews,
-                      child: Text(c.tasksOpenReviews),
-                    ),
-            ),
-          for (final (index, task) in list.indexed)
-            if (index == 0 && task.completedAt == null)
-              _nextTask(context, task)
-            else
-              Panel(
-                padding: EdgeInsets.zero,
-                child: ListTile(
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 4,
+        if (next != null)
+          _nextTask(context, next, done.length, total)
+        else if (visible != null && !assigned.hasError)
+          EmptyPanel(
+            hasPending ? Icons.event_available_outlined : Icons.task_alt,
+            hasPending
+                ? c.tasksNoneToday
+                : tasks!.isEmpty
+                ? c.tasksNoneInView
+                : c.tasksCaughtUp,
+            action: hasPending
+                ? FilledButton(
+                    onPressed: () =>
+                        setState(() => _period = TaskPeriod.pending),
+                    child: Text(c.tasksSeePending),
+                  )
+                : widget.openReviews == null
+                ? null
+                : FilledButton(
+                    onPressed: widget.openReviews,
+                    child: Text(c.tasksOpenReviews),
                   ),
-                  leading: IconTile.subject(context, task.subject),
-                  title: Text(task.title, style: context.type.titleMedium),
-                  subtitle: Text(assignmentDetails(context, task)),
-                  trailing: task.completedAt == null
-                      ? const Icon(Icons.chevron_right)
-                      : Tooltip(
-                          message: c.done,
-                          child: Icon(
-                            Icons.check_circle,
-                            color: successColor(context),
-                          ),
-                        ),
-                  onTap: () => _open(context, task),
-                ),
-              ),
-        ],
+          ),
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          children: [
+            if (todo.length > 1)
+              Text(c.taskUpNext, style: context.type.titleMedium),
+            TaskFilterChips(
+              value: period,
+              onChanged: (value) => setState(() => _period = value),
+            ),
+          ],
+        ),
+        if (todo.length > 1 || done.isNotEmpty)
+          Panel(
+            padding: EdgeInsets.zero,
+            child: Column(
+              children: [
+                for (final task in todo.skip(1)) _row(context, task),
+                if (done.isNotEmpty) ...[
+                  ListTile(
+                    leading: Icon(
+                      Icons.check_circle_outline,
+                      color: successColor(context),
+                    ),
+                    title: Text('${c.done} · ${done.length}'),
+                  ),
+                  for (final task in done) _row(context, task),
+                ],
+              ],
+            ),
+          ),
       ],
     );
   }
 
-  Widget _nextTask(BuildContext context, AssignedTask task) {
+  Widget _row(BuildContext context, AssignedTask task) => ListTile(
+    leading: IconTile.subject(context, task.subject),
+    title: Text(task.title, style: context.type.titleMedium),
+    subtitle: Text(assignmentDetails(context, task)),
+    trailing: const Icon(Icons.chevron_right),
+    onTap: () => _open(context, task),
+  );
+
+  Widget _nextTask(
+    BuildContext context,
+    AssignedTask task,
+    int done,
+    int total,
+  ) {
     final c = context.copy;
-    const blue = Color(0xFF213E8A);
-    return Material(
-      color: blue,
-      borderRadius: BorderRadius.circular(20),
-      clipBehavior: Clip.antiAlias,
-      child: LayoutBuilder(
-        builder: (context, bounds) {
-          final art =
-              bounds.maxWidth < MediaQuery.textScalerOf(context).scale(320)
-              ? 0.0
-              : bounds.maxWidth * .4;
-          return Stack(
+    final large = MediaQuery.textScalerOf(context).scale(14) > 20;
+    return Panel(
+      tinted: true,
+      padding: EdgeInsets.zero,
+      child: InkWell(
+        onTap: () => _open(context, task),
+        borderRadius: BorderRadius.circular(18),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 12,
             children: [
-              if (art > 0)
-                Positioned(
-                  top: 0,
-                  bottom: 0,
-                  right: 0,
-                  width: art,
-                  child: Ink(
-                    decoration: const BoxDecoration(
-                      image: DecorationImage(
-                        image: readingArt,
-                        fit: BoxFit.cover,
-                      ),
-                    ),
-                    child: Ink(
-                      decoration: const BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [blue, Color(0x00213E8A)],
-                          stops: [0, .48],
+              Row(
+                spacing: 12,
+                children: [
+                  if (!large) IconTile.subject(context, task.subject),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          task.title,
+                          style: large || MediaQuery.sizeOf(context).width < 360
+                              ? context.type.titleLarge
+                              : context.type.headlineSmall,
                         ),
-                      ),
+                        Text(
+                          assignmentDetails(context, task),
+                          style: context.type.bodyMedium?.copyWith(
+                            color: context.color.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ),
-              ListTile(
-                contentPadding: EdgeInsets.fromLTRB(20, 12, 16 + art * .78, 12),
-                textColor: Colors.white,
-                title: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 6,
-                  children: [
-                    Text(
-                      c.taskUpNext,
-                      style: context.type.labelLarge?.copyWith(
-                        color: const Color(0xFFFFD794),
-                      ),
-                    ),
-                    Text(
-                      task.title,
-                      style: context.type.headlineSmall?.copyWith(
-                        color: Colors.white,
-                      ),
-                    ),
-                  ],
-                ),
-                subtitle: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 16,
-                  children: [
-                    Text(assignmentDetails(context, task)),
-                    StatusLabel(
-                      c.taskOpen,
-                      Icons.play_circle_fill_rounded,
-                      accent: Colors.white,
-                    ),
-                  ],
-                ),
-                onTap: () => _open(context, task),
+                  const Icon(Icons.chevron_right),
+                ],
               ),
+              if (total > 1 && done > 0)
+                Row(
+                  spacing: 12,
+                  children: [
+                    Expanded(
+                      child: LinearProgressIndicator(value: done / total),
+                    ),
+                    Flexible(
+                      child: Text(
+                        large
+                            ? '$done / $total'
+                            : c.taskCompletedCount(done, total),
+                        semanticsLabel: c.taskCompletedCount(done, total),
+                        style: context.type.labelLarge,
+                      ),
+                    ),
+                  ],
+                ),
             ],
-          );
-        },
+          ),
+        ),
       ),
     );
   }

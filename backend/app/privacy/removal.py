@@ -20,6 +20,7 @@ CHILD_TABLES = (
     "focus_sessions",
     "focus_policies",
     "review_open_requests",
+    "english_events",
     "learning_attempts",
     "learning_exercises",
     "dictation_rounds",

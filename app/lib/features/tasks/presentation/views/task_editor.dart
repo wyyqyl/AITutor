@@ -3,10 +3,8 @@ import 'package:ai_tutor/core/navigation/workspace_screen.dart';
 import 'package:go_router/go_router.dart';
 import 'package:ai_tutor/core/api/api_transport.dart';
 import 'package:ai_tutor/core/ui/design.dart';
-import 'package:ai_tutor/core/ui/question_labels.dart';
 import 'package:ai_tutor/core/ui/question_navigator.dart';
 import 'package:ai_tutor/core/ui/save_download.dart';
-import 'package:ai_tutor/features/learning/presentation/views/practice_audio.dart';
 import 'package:ai_tutor/features/practice_sets/data/models/practice_set_models.dart';
 import 'package:ai_tutor/features/practice_sets/presentation/views/practice_set_error.dart';
 import 'package:ai_tutor/features/practice_sets/presentation/views/question_fields.dart';
@@ -24,6 +22,7 @@ import 'exercise_exit_guard.dart';
 import 'exercise_preview.dart';
 import 'word_list_input.dart';
 import 'task_audio_status.dart';
+import 'sentence_fields.dart';
 import 'task_filters.dart';
 
 IconData taskIcon(String kind) =>
@@ -172,24 +171,17 @@ class _TaskEditorState extends State<TaskEditor> {
       _draft =
           language != null &&
               language != DictationLanguage.mixed &&
+              _draft.englishPack == null &&
               language.name != _draft.subject
           ? _draft.copyWith(
               words: words,
               subject: language.name,
+              patterns: language == DictationLanguage.english,
               language: language == DictationLanguage.chinese ? 'zh-HK' : 'en',
               voice: null,
             )
           : _draft.copyWith(words: words);
     });
-  }
-
-  void _newQuestion(PracticeQuestionDraft question) {
-    setState(() {
-      _questions.add(question);
-      _index = _questions.length - 1;
-      _questionVersion++;
-    });
-    _showQuestion();
   }
 
   void _showQuestion() {
@@ -202,12 +194,14 @@ class _TaskEditorState extends State<TaskEditor> {
 
   Future<void> _save() async {
     if (!_form.currentState!.validate()) return;
-    if (_draft.kind == 'dictation' &&
+    if ((_draft.kind == 'dictation' || _draft.englishPack == 'spelling') &&
         (_wordValues.isEmpty || _wordValues.length != _draft.words.length)) {
       setState(() => _error = const IdentityFailure('DICTATION_WORD_INVALID'));
       return;
     }
-    if (_draft.kind == 'practice' && _questions.isEmpty) {
+    if (_draft.kind == 'practice' &&
+        _draft.englishPack == null &&
+        _questions.isEmpty) {
       setState(
         () => _error = const IdentityFailure('PRACTICE_INVALID_QUESTIONS'),
       );
@@ -252,7 +246,7 @@ class _TaskEditorState extends State<TaskEditor> {
     var title = question.section?.title ?? '';
     var instructions = question.section?.instructions ?? '';
     final form = GlobalKey<FormState>();
-    final saved = await showSelectableSheet<bool>(
+    final saved = await showWorkspaceDialog<bool>(
       context: context,
       builder: (sheet) => SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
@@ -355,10 +349,14 @@ class _TaskEditorState extends State<TaskEditor> {
   @override
   Widget build(BuildContext context) {
     final c = context.copy;
-    final dictation = _draft.kind == 'dictation';
+    final manual = _draft.englishPack == 'spelling';
+    final sentences = _draft.englishPack == 'custom';
+    final dictation = _draft.kind == 'dictation' || manual;
     final language = dictation ? detectDictationLanguage(_wordValues) : null;
     final inputError = dictation
-        ? dictationInputError(context, _wordValues, language)
+        ? manual && language == DictationLanguage.chinese
+              ? c.dictationMixedLanguage
+              : dictationInputError(context, _wordValues, language)
         : null;
     final title = TextFormField(
       key: const ValueKey('exercise-title'),
@@ -391,7 +389,7 @@ class _TaskEditorState extends State<TaskEditor> {
                       );
                     },
             ),
-          if (!dictation)
+          if (!dictation && !sentences)
             PopupMenuButton<String>(
               tooltip: c.exercisePaperLayout,
               enabled: !_busy && _questions.isNotEmpty,
@@ -420,7 +418,7 @@ class _TaskEditorState extends State<TaskEditor> {
                 ),
               ],
             ),
-          if (!dictation)
+          if (!dictation && !sentences)
             IconButton(
               tooltip: c.exercisePreview,
               icon: const Icon(Icons.preview_outlined),
@@ -428,7 +426,7 @@ class _TaskEditorState extends State<TaskEditor> {
                   ? null
                   : () {
                       _editorFocus.requestFocus();
-                      showSelectableSheet<void>(
+                      showWorkspaceDialog<void>(
                         context: context,
                         expanded: true,
                         maxWidth: 980,
@@ -472,21 +470,41 @@ class _TaskEditorState extends State<TaskEditor> {
                       children: [
                         title,
                         DictationLanguageLabel(language: language),
-                        TaskDateButton(
-                          label: c.taskDictationDate,
-                          value: _draft.dictationDate,
-                          enabled: !_busy,
-                          change: (value) => setState(
-                            () =>
-                                _draft = _draft.copyWith(dictationDate: value),
+                        if (manual) Text(c.enManualHelp),
+                        if (!manual && language == DictationLanguage.english)
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(c.enPatterns),
+                            subtitle: Text(c.enAdaptiveHelp),
+                            value: _draft.patterns,
+                            onChanged: _busy
+                                ? null
+                                : (value) => setState(
+                                    () => _draft = _draft.copyWith(
+                                      patterns: value,
+                                    ),
+                                  ),
                           ),
-                        ),
+                        if (!manual)
+                          TaskDateButton(
+                            label: c.taskDictationDate,
+                            value: _draft.dictationDate,
+                            enabled: !_busy,
+                            change: (value) => setState(
+                              () => _draft = _draft.copyWith(
+                                dictationDate: value,
+                              ),
+                            ),
+                          ),
                       ],
                     ),
                   ),
                 if (dictation)
                   Panel(child: _wordList())
-                else ...[
+                else if (sentences) ...[
+                  title,
+                  _sentenceEditor(context),
+                ] else ...[
                   Theme(
                     data: Theme.of(context).copyWith(
                       inputDecorationTheme: Theme.of(context)
@@ -518,32 +536,10 @@ class _TaskEditorState extends State<TaskEditor> {
                           taskAudioStatus(context, widget.task),
                           style: context.type.titleSmall,
                         ),
-                        for (final issue in widget.task.audioIssues)
-                          ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: Text(
-                              widget.task.spokenWord(issue.position),
-                              style: widget.task.subject == 'chinese'
-                                  ? chineseDictationStyle(
-                                      context.type.titleMedium,
-                                    )
-                                  : null,
-                            ),
-                            subtitle: Text(
-                              practiceVoiceLabel(context, issue.voice),
-                            ),
-                            trailing: IconButton(
-                              tooltip: c.retry,
-                              icon: const Icon(Icons.refresh),
-                              onPressed: _busy || !widget.task.enabled
-                                  ? null
-                                  : () => _apply(() async {
-                                      await widget.commands.retryAudio(
-                                        widget.task,
-                                        issue,
-                                      );
-                                    }),
-                            ),
+                        if (widget.task.audioIssues.isNotEmpty)
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: _retryButton(context),
                           ),
                       ],
                     ),
@@ -562,6 +558,83 @@ class _TaskEditorState extends State<TaskEditor> {
     );
   }
 
+  Widget _questionControls(int count, {required bool sentences}) => Wrap(
+    alignment: WrapAlignment.spaceBetween,
+    crossAxisAlignment: WrapCrossAlignment.center,
+    spacing: 8,
+    children: [
+      QuestionNavigator(
+        position: _index + 1,
+        total: count,
+        enabled: !_busy,
+        onJump: (number) => _selectQuestion(number - 1),
+      ),
+      if (count > 1)
+        IconButton(
+          tooltip: context.copy.taskRemoveQuestion,
+          color: context.color.error,
+          onPressed: _busy
+              ? null
+              : () {
+                  setState(() {
+                    if (sentences) {
+                      _draft = _draft.copyWith(
+                        sentences: [..._draft.sentences]..removeAt(_index),
+                      );
+                    } else {
+                      _questions.removeAt(_index);
+                    }
+                    _index = _index.clamp(0, count - 2);
+                    _questionVersion++;
+                  });
+                  _showQuestion();
+                },
+          icon: const Icon(Icons.delete_outline),
+        ),
+    ],
+  );
+
+  Widget _sentenceEditor(BuildContext context) {
+    final c = context.copy;
+    final rows = _draft.sentences;
+    return Panel(
+      key: _questionAnchor,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 12,
+        children: [
+          Text(c.enEditHelp, style: context.type.bodyMedium),
+          if (rows.length > 1) _questionControls(rows.length, sentences: true),
+          SentenceFields(
+            key: ValueKey(_questionVersion),
+            question: rows[_index],
+            enabled: !_busy,
+            onChanged: (question) => setState(() {
+              _draft = _draft.copyWith(
+                sentences: [...rows]..[_index] = question,
+              );
+            }),
+          ),
+          FilledButton.icon(
+            onPressed: _busy ? null : _save,
+            icon: const Icon(Icons.save_outlined),
+            label: Text(c.planSave),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _retryButton(BuildContext context) => OutlinedButton.icon(
+    onPressed: _busy || !widget.task.enabled
+        ? null
+        : () => _apply(() async {
+            await widget.commands.retryAudio(widget.task);
+          }),
+    icon: const Icon(Icons.refresh),
+    label: Text(context.copy.dictationAudioRetry),
+  );
+
   Widget _wordList() => DictationWordEditor(
     task: widget.task,
     commands: widget.commands,
@@ -570,9 +643,7 @@ class _TaskEditorState extends State<TaskEditor> {
     busy: _busy,
     onChanged: _updateWords,
     importWords: _import,
-    retry: (issue) => _apply(() async {
-      await widget.commands.retryAudio(widget.task, issue);
-    }),
+    retry: _retryButton(context),
   );
 
   void _selectQuestion(int index) {
@@ -584,113 +655,8 @@ class _TaskEditorState extends State<TaskEditor> {
     _showQuestion();
   }
 
-  Future<void> _addQuestion() async {
-    if (!_form.currentState!.validate()) return;
-    final c = context.copy;
-    final formats = exerciseFormatLabels(context)..remove('dictation');
-    final format = await showSelectableSheet<String>(
-      context: context,
-      builder: (context) => SheetPanel(
-        title: Text(c.taskAddQuestion),
-        content: SizedBox(
-          width: 460,
-          child: Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            children: [
-              for (final entry in formats.entries)
-                ActionChip(
-                  label: Text(entry.value),
-                  onPressed: () => Navigator.pop(context, entry.key),
-                ),
-              if (_draft.subject == 'math')
-                for (final (operation, expression) in [
-                  ('add', '+'),
-                  ('subtract', '−'),
-                  ('multiply', '×'),
-                  ('divide', '÷'),
-                  ('add_fractions', '½ + ¼'),
-                ])
-                  ActionChip(
-                    label: Text(expression),
-                    tooltip: c.exerciseSourceOperation(operation),
-                    onPressed: () => Navigator.pop(context, operation),
-                  ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
-          ),
-        ],
-      ),
-    );
-    if (!mounted || format == null) return;
-    final blank = PracticeQuestionDraft(format: format, prompt: '');
-    final question = switch (format) {
-      'single_choice' => blank.copyWith(
-        choices: ['', '', ''],
-        correctChoice: 0,
-      ),
-      'multiple_choice' => blank.copyWith(choices: ['', '', '']),
-      'true_false' => blank.copyWith(
-        choices: switch (_draft.language) {
-          'zh-HK' => ['正確', '錯誤'],
-          'zh-Hans' => ['正确', '错误'],
-          _ => ['True', 'False'],
-        },
-        correctChoice: 0,
-      ),
-      'matching' || 'classification' => blank.copyWith(
-        choices: ['', ''],
-        targets: ['', ''],
-        correctChoices: [-1, -1],
-      ),
-      'ordering' => blank.copyWith(
-        choices: ['', '', ''],
-        correctChoices: [0, 1, 2],
-      ),
-      'word_bank' => blank.copyWith(choices: ['', ''], correctChoices: [-1]),
-      'long_answer' => blank.copyWith(answer: '', rubric: ['']),
-      'drawing' || 'spoken_answer' => blank.copyWith(answer: '', rubric: ['']),
-      'read_aloud' || 'graph_plotting' => blank,
-      'listening' ||
-      'image_choice' => blank.copyWith(choices: ['', ''], correctChoice: 0),
-      'select_text' => blank.copyWith(choices: ['', '']),
-      'label_diagram' => blank.copyWith(
-        choices: ['1', '2'],
-        targets: ['', ''],
-        correctChoices: [0, 1],
-      ),
-      'table_completion' || 'multi_step' => blank.copyWith(
-        blankAnswers: [
-          [''],
-          [''],
-        ],
-      ),
-      'add' ||
-      'subtract' ||
-      'multiply' ||
-      'divide' ||
-      'add_fractions' => PracticeQuestionDraft(
-        format: 'numeric_answer',
-        calculation: PracticeCalculation(
-          operation: format,
-          operands: format == 'add_fractions' ? [1, 2, 1, 4] : [12, 3],
-        ),
-      ),
-      _ => blank.copyWith(answer: ''),
-    };
-    _newQuestion(question);
-  }
-
   Widget _questionEditor(BuildContext context) {
     final c = context.copy;
-    final compactActions =
-        MediaQuery.sizeOf(context).width < compactWidth &&
-        _questions.isNotEmpty;
     final item = _questions.isEmpty ? null : _questions[_index];
     final passage = _draft.passages
         .where((p) => p.id == item?.passageId)
@@ -699,65 +665,18 @@ class _TaskEditorState extends State<TaskEditor> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 14,
       children: [
-        Wrap(
+        OverflowBar(
           key: _questionAnchor,
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
+          alignment: MainAxisAlignment.spaceBetween,
           spacing: 8,
-          runSpacing: 4,
+          overflowSpacing: 4,
           children: [
-            Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 8,
-              runSpacing: 4,
-              children: [
-                MetadataBadge(
-                  subjectLabel(context, _draft.subject),
-                  minHeight: QuestionNavigator.controlHeight,
-                ),
-                if (item != null)
-                  QuestionNavigator(
-                    position: _index + 1,
-                    total: _questions.length,
-                    enabled: !_busy,
-                    onJump: (number) => _selectQuestion(number - 1),
-                  ),
-              ],
+            MetadataBadge(
+              subjectLabel(context, _draft.subject),
+              minHeight: QuestionNavigator.controlHeight,
             ),
-            Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                if (_questions.length < maxExerciseQuestions)
-                  if (compactActions)
-                    IconButton(
-                      tooltip: c.taskAddQuestion,
-                      onPressed: _busy ? null : _addQuestion,
-                      icon: const Icon(Icons.add),
-                    )
-                  else
-                    TextButton.icon(
-                      onPressed: _busy ? null : _addQuestion,
-                      icon: const Icon(Icons.add),
-                      label: Text(c.taskAddQuestion),
-                    ),
-                if (item != null)
-                  IconButton(
-                    tooltip: c.taskRemoveQuestion,
-                    onPressed: _busy
-                        ? null
-                        : () {
-                            setState(() {
-                              _questions.removeAt(_index);
-                              _index = _questions.isEmpty
-                                  ? 0
-                                  : _index.clamp(0, _questions.length - 1);
-                              _questionVersion++;
-                            });
-                          },
-                    icon: const Icon(Icons.delete_outline),
-                  ),
-              ],
-            ),
+            if (item != null)
+              _questionControls(_questions.length, sentences: false),
           ],
         ),
         if (item == null)

@@ -23,7 +23,7 @@ Future<MaterialFile?> showDictationPhotoCrop(
   final prepared =
       photo ?? (throw const IdentityFailure('EXERCISE_ATTACHMENT_INVALID'));
   if (!context.mounted) return null;
-  final bytes = await showSelectableSheet<Uint8List>(
+  final bytes = await showWorkspaceDialog<Uint8List>(
     context: context,
     expanded: true,
     maxWidth: 840,

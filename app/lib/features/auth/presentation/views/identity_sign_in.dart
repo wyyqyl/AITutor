@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -116,13 +117,12 @@ class _EntryForm extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final wide = MediaQuery.sizeOf(context).width >= 900;
     final form = Padding(
-      padding: EdgeInsets.all(wide ? 40 : 18),
+      padding: EdgeInsets.all(20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
-        spacing: 14,
+        spacing: 12,
         children: [
           if (state.busy && !session.connected)
             const LoadingSkeleton.form()
@@ -130,6 +130,13 @@ class _EntryForm extends StatelessWidget {
             ..._signedInInvitation(context)
           else
             ..._entry(context),
+          if (kIsWeb && session.connected && !registering.value)
+            Text(
+              context.copy.identityPersistent,
+              style: context.type.bodySmall?.copyWith(
+                color: context.color.onSurfaceVariant,
+              ),
+            ),
           if (!session.connected && !state.busy)
             OutlinedButton(
               onPressed: model.connect,
@@ -137,12 +144,6 @@ class _EntryForm extends StatelessWidget {
             ),
         ],
       ),
-    );
-    const illustration = Image(
-      image: readingArt,
-      fit: BoxFit.cover,
-      alignment: Alignment(0, .12),
-      excludeFromSemantics: true,
     );
     return Scaffold(
       appBar: AppBar(
@@ -154,48 +155,37 @@ class _EntryForm extends StatelessWidget {
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: EdgeInsets.fromLTRB(14, 10, 14, wide ? 56 : 24),
+            padding: const EdgeInsets.all(16),
             child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: wide ? 1040 : 464),
-              child: Material(
-                color: context.color.surface,
-                shape: RoundedRectangleBorder(
-                  side: BorderSide(color: context.color.outlineVariant),
-                  borderRadius: BorderRadius.circular(24),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: wide
-                    ? Stack(
-                        children: [
-                          const Positioned.fill(
-                            right: 460,
-                            child: illustration,
-                          ),
-                          Align(
-                            alignment: Alignment.centerRight,
-                            child: SizedBox(
-                              width: 460,
-                              child: ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  minHeight: 580,
-                                ),
-                                child: Center(child: form),
-                              ),
-                            ),
-                          ),
-                        ],
-                      )
-                    : Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          const AspectRatio(
-                            aspectRatio: 2.45,
-                            child: illustration,
-                          ),
-                          form,
-                        ],
+              constraints: const BoxConstraints(maxWidth: 896),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final card = Panel(padding: EdgeInsets.zero, child: form);
+                  if (constraints.maxWidth < 780) {
+                    return Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 448),
+                        child: card,
                       ),
+                    );
+                  }
+                  return Row(
+                    spacing: 44,
+                    children: [
+                      Expanded(
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(32),
+                          child: const Image(
+                            image: readingArt,
+                            fit: BoxFit.cover,
+                            excludeFromSemantics: true,
+                          ),
+                        ),
+                      ),
+                      Expanded(child: card),
+                    ],
+                  );
+                },
               ),
             ),
           ),

@@ -29,7 +29,7 @@ class StudyLimits extends ConsumerWidget {
   ) async {
     final provider = studyLimitsViewModelProvider(session, child);
     final model = ref.read(provider.notifier);
-    final saved = await showSelectableSheet<bool>(
+    final saved = await showWorkspaceDialog<bool>(
       context: context,
       builder: (_) => PolicyEditor(
         policy: policy,

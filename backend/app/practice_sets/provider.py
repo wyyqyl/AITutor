@@ -73,6 +73,11 @@ EXERCISE_TYPES = {line.split(":", 1)[0]: line for line in exercise_types.splitli
 BATCH_SIZE = 10
 
 
+def exercise_instructions(counts):
+    formats = "\n".join(EXERCISE_TYPES[kind] for kind in counts)
+    return "\n\n".join((EXERCISE_BASE, formats, EXERCISE_OUTPUT))
+
+
 def schema_issues(error: ValidationError, fields):
     for item in error.errors(include_url=False, include_context=False, include_input=False):
         field = next(iter(item["loc"]), "question")
@@ -152,14 +157,13 @@ class GatewayDraftProvider:
         }
         if context.repair_checks:
             brief["repair_checks"] = context.repair_checks
-        format_instructions = "\n".join(EXERCISE_TYPES[kind] for kind in context.counts)
         payload = {
             "response_format": {"type": "json_object"},
             "max_completion_tokens": 4800,
             "messages": [
                 {
                     "role": "system",
-                    "content": "\n\n".join((EXERCISE_BASE, format_instructions, EXERCISE_OUTPUT)),
+                    "content": exercise_instructions(context.counts),
                 },
                 {"role": "user", "content": context.user_content(brief)},
             ],

@@ -111,7 +111,7 @@ class ChildPrivacy extends ConsumerWidget {
                             ? null
                             : () async {
                                 final value =
-                                    await showSelectableSheet<
+                                    await showWorkspaceDialog<
                                       RetentionPreferences
                                     >(
                                       context: context,

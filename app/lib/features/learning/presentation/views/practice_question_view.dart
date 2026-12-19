@@ -46,6 +46,63 @@ class PracticeQuestionView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Published sets separate a shared passage and its prompt with a blank line.
+    final boundary = question.prompt.lastIndexOf('\n\n');
+    if (boundary > 0 && question.prompt.substring(boundary).trim().isNotEmpty) {
+      final passage = question.prompt.substring(0, boundary);
+      final item = question.copyWith(
+        prompt: question.prompt.substring(boundary + 2),
+      );
+      return LayoutBuilder(
+        builder: (context, bounds) {
+          final split =
+              bounds.maxWidth >= MediaQuery.textScalerOf(context).scale(720);
+          final width = split ? (bounds.maxWidth - 16) / 2 : bounds.maxWidth;
+          return Wrap(
+            spacing: 16,
+            runSpacing: 12,
+            children: [
+              SizedBox(
+                width: width,
+                child: Panel(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: ExpansionTile(
+                    key: PageStorageKey(('reading', question.id)),
+                    tilePadding: EdgeInsets.zero,
+                    childrenPadding: const EdgeInsets.only(bottom: 16),
+                    initiallyExpanded: true,
+                    maintainState: true,
+                    title: Text(
+                      context.copy.exercisePassage,
+                      style: context.type.titleMedium,
+                    ),
+                    children: [
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxHeight:
+                              MediaQuery.sizeOf(context).height *
+                              (split ? 0.55 : 0.32),
+                        ),
+                        child: SingleChildScrollView(
+                          primary: false,
+                          key: PageStorageKey(('passage', question.id)),
+                          child: Text(passage, style: context.type.bodyLarge),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              SizedBox(width: width, child: _content(context, item)),
+            ],
+          );
+        },
+      );
+    }
+    return _content(context, question);
+  }
+
+  Widget _content(BuildContext context, PracticeQuestion question) {
     final format = question.format;
     final interaction = question.interaction;
     final structured = format == AnswerFormat.choice || format.isIndexed;
@@ -331,7 +388,8 @@ class PracticeViewport extends StatelessWidget {
     builder: (context, constraints) {
       final width = MediaQuery.sizeOf(context).width;
       final compact = width < compactWidth;
-      final inlineAction = width >= desktopWidth;
+      final inlineAction =
+          constraints.maxHeight < MediaQuery.textScalerOf(context).scale(220);
       final inset = compact
           ? 16.0
           : constraints.maxWidth < 900
@@ -350,7 +408,7 @@ class PracticeViewport extends StatelessWidget {
       );
       return Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 964),
+          constraints: const BoxConstraints(maxWidth: 920),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

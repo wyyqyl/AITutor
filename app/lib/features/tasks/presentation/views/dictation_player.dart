@@ -1,3 +1,4 @@
+import 'package:ai_tutor/core/navigation/workspace_actions.dart';
 import 'package:ai_tutor/core/session/identity_session.dart';
 import 'package:ai_tutor/core/ui/design.dart';
 import 'package:ai_tutor/features/auth/presentation/views/identity_components.dart';
@@ -164,60 +165,18 @@ class _DictationPlayerState extends ConsumerState<DictationPlayer> {
   ) async {
     if (_editingOptions) return;
     _editingOptions = true;
-    final c = context.copy;
     final exam = turn.mode == 'exam';
     final restore = exam ? null : actions.holdForExit();
     final before = (options: actions.options, rate: ref.read(_provider).rate);
-    var options = before.options;
-    var rate = before.rate;
     try {
-      final updated =
-          await showSelectableSheet<
-            ({DictationModeOptions options, double rate})
-          >(
-            context: context,
-            builder: (dialog) => StatefulBuilder(
-              builder: (context, setOptions) => SheetPanel(
-                title: Text(c.identitySettings),
-                content: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: 16,
-                  children: [
-                    DictationAudioOptions(
-                      voices: widget.task.voices,
-                      voice: exam ? turn.voice : options.voice ?? turn.voice,
-                      rate: rate,
-                      onVoiceChanged: exam
-                          ? null
-                          : (voice) => setOptions(
-                              () => options = options.copyWith(voice: voice),
-                            ),
-                      onRateChanged: (value) => setOptions(() => rate = value),
-                    ),
-                    if (!exam)
-                      DictationOptionsView(
-                        mode: turn.mode,
-                        options: options,
-                        onChanged: (value) => setOptions(() => options = value),
-                      ),
-                  ],
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(dialog),
-                    child: Text(
-                      MaterialLocalizations.of(context).cancelButtonLabel,
-                    ),
-                  ),
-                  FilledButton(
-                    onPressed: () =>
-                        Navigator.pop(dialog, (options: options, rate: rate)),
-                    child: Text(c.planSave),
-                  ),
-                ],
-              ),
-            ),
-          );
+      final updated = await showDictationOptions(
+        context,
+        mode: turn.mode,
+        voice: turn.voice,
+        voices: widget.task.voices,
+        options: before.options,
+        rate: before.rate,
+      );
       if (!mounted) return;
       if (updated != null && updated != before) {
         await _run(
@@ -245,96 +204,101 @@ class _DictationPlayerState extends ConsumerState<DictationPlayer> {
     final chinese = widget.task.subject == 'chinese';
     _examInProgress = turn?.mode == 'exam' && !turn!.finished;
     widget.exitGuard?.confirm = turn != null || state.busy ? _back : null;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 16,
-      children: [
-        if (state.error case final error?)
-          Semantics(
-            liveRegion: true,
-            child: Text(
-              identityMessage(context, error),
-              style: TextStyle(color: context.color.error),
-            ),
-          ),
-        if (turn == null)
-          DictationSetupView(
-            session: widget.session,
-            task: widget.task,
-            run: actions,
-            busy: state.busy,
-          )
-        else if (turn.finished)
-          Panel(
-            child: Wrap(
-              spacing: 12,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                const IconTile(Icons.check_circle_outline),
-                Text(c.dictationFinished, style: context.type.titleMedium),
-                FilledButton.tonal(
-                  onPressed: actions.leave,
-                  child: Text(c.dictationModes),
+    final lesson = Center(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: turn?.mode == 'learn' ? 920 : 640,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 12,
+          children: [
+            if (state.error case final error?)
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  identityMessage(context, error),
+                  style: TextStyle(color: context.color.error),
                 ),
-              ],
-            ),
-          )
-        else ...[
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 12,
-            runSpacing: 4,
-            children: [
-              SectionTitle(switch (turn.mode) {
-                'learn' => c.dictationLearn,
-                'exam' => c.dictationExam,
-                _ => c.practice,
-              }),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                spacing: 8,
-                children: [
-                  TextButton.icon(
-                    style: TextButton.styleFrom(
-                      minimumSize: const Size(0, 52),
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                    ),
-                    icon: _pending == _DictationAction.settings
-                        ? const ActionSpinner(size: 20)
-                        : const Icon(Icons.tune),
-                    onPressed: state.busy
-                        ? null
-                        : () => _editOptions(turn, actions),
-                    label: Text(c.identitySettings),
-                  ),
-                  Flexible(
-                    child: Semantics(
-                      liveRegion: true,
-                      child: Text(
-                        c.dictationWordProgress(turn.position + 1, turn.total),
-                        style: context.type.labelLarge?.copyWith(
-                          color: context.color.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
               ),
+            if (turn == null)
+              DictationSetupView(
+                session: widget.session,
+                task: widget.task,
+                run: actions,
+                busy: state.busy,
+              )
+            else if (turn.finished)
+              Panel(
+                child: Wrap(
+                  spacing: 12,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    const IconTile(Icons.check_circle_outline),
+                    Text(c.dictationFinished, style: context.type.titleMedium),
+                    FilledButton.tonal(
+                      onPressed: actions.leave,
+                      child: Text(c.dictationModes),
+                    ),
+                  ],
+                ),
+              )
+            else ...[
+              DictationRoundHeader(
+                mode: turn.mode,
+                position: turn.position + 1,
+                total: turn.total,
+                saving: _pending == _DictationAction.settings,
+                onSettings: state.busy
+                    ? null
+                    : () => _editOptions(turn, actions),
+              ),
+              _lesson(context, turn, state, actions, chinese),
             ],
-          ),
-          LinearProgressIndicator(
-            value: (turn.position + 1) / turn.total,
-            borderRadius: BorderRadius.circular(6),
-            minHeight: 6,
-            semanticsLabel: c.dictationWordProgress(
-              turn.position + 1,
-              turn.total,
-            ),
-          ),
-          _lesson(context, turn, state, actions, chinese),
-        ],
+          ],
+        ),
+      ),
+    );
+    if (turn?.mode != 'practice' || turn!.finished) return lesson;
+    return WorkspaceActions(
+      actions: [
+        TextButton.icon(
+          icon: const Icon(Icons.pause),
+          label: Text(c.pause),
+          onPressed: state.busy
+              ? null
+              : () async {
+                  final resume = actions.holdForExit();
+                  final leave = await showConfirmationDialog(
+                    context: context,
+                    builder: (dialog) => AlertDialog(
+                      scrollable: true,
+                      title: Text(c.practicePaused),
+                      content: Text(
+                        c.dictationWordProgress(turn.position + 1, turn.total),
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(dialog, true),
+                          child: Text(c.dictationModes),
+                        ),
+                        FilledButton(
+                          onPressed: () => Navigator.pop(dialog, false),
+                          child: Text(c.resume),
+                        ),
+                      ],
+                    ),
+                  );
+                  if (!mounted || ref.read(provider).turn != turn) return;
+                  if (leave == true) {
+                    await _returnToModes();
+                  } else {
+                    resume();
+                  }
+                },
+        ),
       ],
+      child: lesson,
     );
   }
 
@@ -469,6 +433,7 @@ class _DictationPlayerState extends ConsumerState<DictationPlayer> {
     final wordStyle = context.type.displayMedium?.copyWith(
       color: context.color.onPrimaryContainer,
     );
+    final practice = turn.mode == 'practice';
     final controls = [
       if (!exam)
         _control(
@@ -489,7 +454,7 @@ class _DictationPlayerState extends ConsumerState<DictationPlayer> {
               ? null
               : () => _run(_DictationAction.pause, actions.toggleExamPause),
         )
-      else
+      else if (!practice)
         _control(
           label: state.playing ? c.practiceStopAudio : c.practicePlayAudio,
           icon: state.playing ? Icons.stop : Icons.volume_up_outlined,
@@ -552,7 +517,7 @@ class _DictationPlayerState extends ConsumerState<DictationPlayer> {
                           word ?? c.dictationWrite,
                           textAlign: TextAlign.center,
                           style: word == null
-                              ? context.type.titleMedium
+                              ? context.type.titleLarge
                               : chinese
                               ? chineseDictationStyle(wordStyle)
                               : wordStyle,
@@ -565,15 +530,23 @@ class _DictationPlayerState extends ConsumerState<DictationPlayer> {
               c.dictationTimeLeft(state.writing!),
               style: context.type.displaySmall,
             ),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
-            child: Row(
-              spacing: 8,
-              children: [
-                for (final control in controls) Expanded(child: control),
-              ],
+          if (practice) ...[
+            FilledButton.icon(
+              onPressed: state.busy
+                  ? null
+                  : state.playing
+                  ? actions.stop
+                  : actions.play,
+              style: FilledButton.styleFrom(minimumSize: const Size(176, 56)),
+              icon: Icon(
+                state.playing ? Icons.stop : Icons.volume_up_outlined,
+                size: 26,
+              ),
+              label: Text(
+                state.playing ? c.practiceStopAudio : c.practicePlayAudio,
+              ),
             ),
-          ),
+          ],
           if (!exam && state.writing != null)
             Text(
               c.dictationTimeLeft(state.writing!),
@@ -599,9 +572,9 @@ class _DictationPlayerState extends ConsumerState<DictationPlayer> {
                       }
                     },
             ),
-          if (turn.mode == 'practice')
-            TextButton.icon(
-              style: TextButton.styleFrom(minimumSize: const Size(0, 52)),
+          if (practice)
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(minimumSize: const Size(176, 52)),
               icon: _pending == _DictationAction.reveal
                   ? const ActionSpinner()
                   : Icon(
@@ -621,6 +594,16 @@ class _DictationPlayerState extends ConsumerState<DictationPlayer> {
                 word == null ? c.practiceShowAnswer : c.practiceHideAnswer,
               ),
             ),
+          if (practice) const Divider(),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Row(
+              spacing: 8,
+              children: [
+                for (final control in controls) Expanded(child: control),
+              ],
+            ),
+          ),
         ],
       ),
     );

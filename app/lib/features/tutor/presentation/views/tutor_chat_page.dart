@@ -102,10 +102,7 @@ class TutorChatPage extends HookConsumerWidget {
       await model.pick(action);
     }
 
-    final welcome = _TutorWelcome(
-      pick: view.busy ? null : pick,
-      fill: view.busy ? null : fill,
-    );
+    final welcome = _TutorWelcome(fill: view.busy ? null : fill);
     return LayoutBuilder(
       builder: (context, size) {
         final inline = size.maxWidth >= tutorHistoryBreakpoint;
@@ -309,8 +306,7 @@ bool get _camera =>
     defaultTargetPlatform == TargetPlatform.iOS;
 
 class _TutorWelcome extends StatelessWidget {
-  const _TutorWelcome({required this.pick, required this.fill});
-  final ValueChanged<TutorPick>? pick;
+  const _TutorWelcome({required this.fill});
   final ValueChanged<String>? fill;
 
   @override
@@ -323,9 +319,9 @@ class _TutorWelcome extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const Center(
-            child: CircleAvatar(radius: 40, backgroundImage: readingArt),
+            child: CircleAvatar(radius: 28, backgroundImage: readingArt),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           Text(
             c.tutorChatWelcome,
             textAlign: TextAlign.center,
@@ -333,107 +329,23 @@ class _TutorWelcome extends StatelessWidget {
               fontWeight: FontWeight.w700,
             ),
           ),
-          const SizedBox(height: 8),
-          Text(
-            c.tutorChatWelcomeHint,
-            textAlign: TextAlign.center,
-            style: context.type.bodyMedium?.copyWith(
-              color: context.color.onSurfaceVariant,
-            ),
-          ),
           const SizedBox(height: 20),
-          LayoutBuilder(
-            builder: (context, size) {
-              final stacked =
-                  size.maxWidth < 328 ||
-                  MediaQuery.textScalerOf(context).scale(14) > 20;
-              final actions = [
-                for (final (action, icon, label) in _actions(context))
-                  Tooltip(
-                    message: action == TutorPick.camera && !_camera
-                        ? c.tutorChatCameraUnavailable
-                        : label,
-                    child: OutlinedButton(
-                      onPressed:
-                          pick == null ||
-                              (action == TutorPick.camera && !_camera)
-                          ? null
-                          : () => pick!(action),
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: Size(48, stacked ? 48 : 86),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 8,
-                        ),
-                        side: BorderSide(color: context.color.outlineVariant),
-                        backgroundColor: context.color.surface,
-                      ),
-                      child: stacked
-                          ? Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              spacing: 8,
-                              children: [
-                                Icon(icon, size: 20),
-                                Flexible(
-                                  child: Text(
-                                    label,
-                                    textAlign: TextAlign.center,
-                                  ),
-                                ),
-                              ],
-                            )
-                          : Column(
-                              mainAxisSize: MainAxisSize.min,
-                              spacing: 8,
-                              children: [
-                                Icon(icon, size: 24),
-                                Text(label, textAlign: TextAlign.center),
-                              ],
-                            ),
-                    ),
-                  ),
-              ];
-              return stacked
-                  ? Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      spacing: 6,
-                      children: actions,
-                    )
-                  : Row(
-                      spacing: 8,
-                      children: [
-                        for (final action in actions) Expanded(child: action),
-                      ],
-                    );
-            },
-          ),
-          const SizedBox(height: 20),
-          Text(
-            c.tutorChatTryAsking,
-            style: context.type.labelMedium?.copyWith(
-              color: context.color.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(height: 6),
-          for (final label in [
-            c.tutorChatExplainPrompt,
-            c.tutorChatStepsPrompt,
-            c.tutorChatCheckPrompt,
-          ])
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: Material(
-                color: context.color.surface,
-                borderRadius: BorderRadius.circular(8),
-                child: ListTile(
-                  minTileHeight: 48,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-                  title: Text(label, style: context.type.bodyMedium),
-                  trailing: const Icon(Icons.north_east, size: 17),
-                  onTap: fill == null ? null : () => fill!(label),
-                ),
+          for (final (label, icon) in [
+            (c.tutorChatExplainPrompt, Icons.lightbulb_outline),
+            (c.tutorChatStepsPrompt, Icons.format_list_numbered),
+            (c.tutorChatCheckPrompt, Icons.fact_check_outlined),
+          ]) ...[
+            Panel(
+              padding: EdgeInsets.zero,
+              child: ListTile(
+                leading: IconTile(icon),
+                title: Text(label, style: context.type.titleMedium),
+                trailing: const Icon(Icons.north_east, size: 18),
+                onTap: fill == null ? null : () => fill!(label),
               ),
             ),
+            const SizedBox(height: 8),
+          ],
         ],
       ),
     );
@@ -498,7 +410,7 @@ class _Composer extends StatelessWidget {
       final mime = file.local.mime;
       if (file.review case final review?) {
         final id = draft.capture!.id!;
-        showSelectableSheet<void>(
+        showWorkspaceDialog<void>(
           context: context,
           builder: (_) => TutorQuestionPicker(
             review: review,
@@ -660,7 +572,7 @@ class _Composer extends StatelessWidget {
                       ? c.tutorChatAttach
                       : c.tutorChatNewAttachment,
                   enabled: available,
-                  icon: const Icon(Icons.add),
+                  icon: const Icon(Icons.attach_file_outlined),
                   onSelected: pick,
                   itemBuilder: (_) => [
                     for (final (action, icon, label) in _actions(context))
@@ -709,7 +621,7 @@ class _Composer extends StatelessWidget {
                   tooltip: c.tutorChatSend,
                   onPressed: canSend ? send : null,
                   style: IconButton.styleFrom(
-                    minimumSize: const Size.square(46),
+                    minimumSize: const Size.square(48),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(8),
                     ),

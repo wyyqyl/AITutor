@@ -31,7 +31,7 @@ class _FamilyAccessPageState extends ConsumerState<FamilyAccessPage> {
     final model = ref.read(
       familyAccessViewModelProvider(widget.session).notifier,
     );
-    final link = await showSelectableSheet<Uri>(
+    final link = await showWorkspaceDialog<Uri>(
       context: context,
       dismissible: false,
       builder: (_) => _ParentAccessEditor(
@@ -47,7 +47,7 @@ class _FamilyAccessPageState extends ConsumerState<FamilyAccessPage> {
       ),
     );
     if (mounted && link != null) {
-      await showSelectableSheet<void>(
+      await showWorkspaceDialog<void>(
         context: context,
         builder: (_) => _ShareInvite(link: link),
       );

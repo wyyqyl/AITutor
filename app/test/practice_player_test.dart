@@ -535,7 +535,7 @@ void main() {
       );
       expect(
         find.ancestor(of: submit, matching: find.byType(SingleChildScrollView)),
-        findsOneWidget,
+        findsNothing,
       );
       await _tap(tester, 'Swiftly');
       await tester.tap(submit);
@@ -572,7 +572,7 @@ void main() {
       );
       expect(
         find.ancestor(of: next, matching: find.byType(SingleChildScrollView)),
-        findsOneWidget,
+        findsNothing,
       );
 
       await _tap(tester, 'Next');
@@ -670,7 +670,7 @@ void main() {
         width: 390,
         assignedQuestion: const PracticeQuestion(
           id: 'bank',
-          prompt: 'Read.\n\nWe ____ the leaves and ____ what changed.',
+          prompt: 'A science class compares the colours of leaves over several days.\n\nWe ____ the leaves and ____ what changed.',
           format: AnswerFormat.wordBank,
           choices: [
             AnswerChoice(id: 'see', label: 'observe'),
@@ -696,6 +696,16 @@ void main() {
         findsOneWidget,
       );
       expect(tester.widget<FilledButton>(submit).onPressed, isNull);
+      await _tap(tester, 'Shared passage');
+      expect(find.textContaining('A science class'), findsNothing);
+      tester.view.physicalSize = const Size(1024, 800);
+      await tester.pumpAndSettle();
+      await _tap(tester, 'Shared passage');
+      expect(find.textContaining('A science class'), findsOneWidget);
+      expect(
+        find.descendant(of: first, matching: find.text('observe')),
+        findsOneWidget,
+      );
       tester.view.physicalSize = const Size(320, 600);
       tester.platformDispatcher.textScaleFactorTestValue = 2;
       await tester.pumpAndSettle();
@@ -779,6 +789,10 @@ void main() {
           .onPressed,
       isNotNull,
     );
+    await _tap(tester, '2. Find paper');
+    await _tap(tester, '1. Prepare the paint');
+    await _tap(tester, 'Undo');
+    expect(find.text('1. Prepare the paint'), findsOneWidget);
     await _tap(tester, '2. Find paper');
     await _tap(tester, '1. Prepare the paint');
     await _tap(tester, 'Submit');
@@ -965,7 +979,7 @@ void main() {
     final previous = find.byTooltip('Previous question');
     final next = find.byTooltip('Next question');
     expect(tester.getSize(navigation).height, lessThanOrEqualTo(48));
-    expect(tester.getSize(number).height, lessThan(40));
+    expect(tester.getSize(number), const Size.square(48));
     expect(tester.getCenter(previous).dy, tester.getCenter(next).dy);
     await tester.enterText(answer, 'My first draft');
     await tester.ensureVisible(number);

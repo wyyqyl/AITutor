@@ -30,22 +30,20 @@ class FirebaseIdentityService implements IdentityCredentials {
   Future<void>? _nativeGoogle;
   FirebaseAuth? _googleAuth;
   bool _signedOut = false;
+  String? _uid;
   late final _preferences = SharedPreferencesAsync();
   Future<void> _googleSessionWrite = Future.value();
 
   String get _googleSessionKey =>
       'aitutor.google-app.${_config.firebase.projectId}';
 
-  Future<String?> _savedGoogleApp() async => kIsWeb
-      ? rememberedGoogleApp
-      : await _preferences.getString(_googleSessionKey);
+  Future<String?> _savedGoogleApp() =>
+      _preferences.getString(_googleSessionKey);
 
   Future<void> _saveGoogleApp(String? name, {String? discard}) {
     final write = _googleSessionWrite.then((_) async {
       if (discard != null && await _savedGoogleApp() != discard) return;
-      if (kIsWeb) {
-        rememberedGoogleApp = name;
-      } else if (name == null) {
+      if (name == null) {
         await _preferences.remove(_googleSessionKey);
       } else {
         await _preferences.setString(_googleSessionKey, name);
@@ -75,7 +73,7 @@ class FirebaseIdentityService implements IdentityCredentials {
       final auth = FirebaseAuth.instanceFor(app: app);
       if (kIsWeb) {
         await auth.setPersistence(
-          name == null || restore ? Persistence.SESSION : Persistence.NONE,
+          name == null || restore ? Persistence.LOCAL : Persistence.NONE,
         );
       }
       return auth;
@@ -92,7 +90,8 @@ class FirebaseIdentityService implements IdentityCredentials {
     if (_googleAuth == null && appName != null) {
       _googleAuth = await _connect(name: appName, restore: true);
     }
-    if (await (await _active()).authStateChanges().first != null) return true;
+    _uid = (await (await _active()).authStateChanges().first)?.uid;
+    if (_uid != null) return true;
     if (appName != null) await _saveGoogleApp(null, discard: appName);
     await _releaseGoogle();
     return false;
@@ -101,15 +100,19 @@ class FirebaseIdentityService implements IdentityCredentials {
   @override
   Future<String?> token() => _translate(() async {
     if (_signedOut) return null;
-    return (await _active()).currentUser?.getIdToken();
+    // A different tab can replace the persisted Firebase user.
+    final user = (await _active()).currentUser;
+    if (user == null || user.uid != _uid) return null;
+    return user.getIdToken();
   });
 
   @override
   Future<void> signIn(String email, String password) => _translate(() async {
-    await (await _defaultAuth()).signInWithEmailAndPassword(
+    final account = await (await _defaultAuth()).signInWithEmailAndPassword(
       email: email,
       password: password,
     );
+    _uid = account.user!.uid;
     _signedOut = false;
   });
 
@@ -143,7 +146,7 @@ class FirebaseIdentityService implements IdentityCredentials {
       final actor = await authorize(token);
       if (popup.cancelled) return null;
       if (kIsWeb) {
-        await candidate.setPersistence(Persistence.SESSION);
+        await candidate.setPersistence(Persistence.LOCAL);
       }
       if (popup.cancelled) return null;
       await _saveGoogleApp(appName);
@@ -151,6 +154,7 @@ class FirebaseIdentityService implements IdentityCredentials {
         await _saveGoogleApp(null, discard: appName);
         return null;
       }
+      _uid = candidate.currentUser!.uid;
       _googleAuth = candidate;
       _signedOut = false;
       candidate = null;
@@ -217,20 +221,26 @@ class FirebaseIdentityService implements IdentityCredentials {
 
   @override
   Future<void> exchange(String customToken) => _translate(() async {
-    await (await _defaultAuth()).signInWithCustomToken(customToken);
+    final account = await (await _defaultAuth()).signInWithCustomToken(
+      customToken,
+    );
+    _uid = account.user!.uid;
     _signedOut = false;
   });
 
   @override
   Future<void> signOut() => _translate(() async {
     _signedOut = true;
+    final auth = _googleAuth;
+    final uid = _uid;
+    _uid = null;
     try {
-      final auth = _googleAuth;
       if (auth != null) await auth.signOut();
-      await (await _defaultAuth()).signOut();
+      final main = await _defaultAuth();
+      if (uid == null || main.currentUser?.uid == uid) await main.signOut();
     } finally {
       try {
-        await _saveGoogleApp(null);
+        if (auth != null) await _saveGoogleApp(null, discard: auth.app.name);
       } finally {
         await _releaseGoogle();
       }

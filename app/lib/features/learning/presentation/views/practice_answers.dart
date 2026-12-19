@@ -26,6 +26,7 @@ class PracticeChoiceAnswer extends StatefulWidget {
 
 class _PracticeChoiceAnswerState extends State<PracticeChoiceAnswer> {
   int? _activeSlot;
+  String? _previousOrder;
 
   @override
   Widget build(BuildContext context) {
@@ -51,8 +52,7 @@ class _PracticeChoiceAnswerState extends State<PracticeChoiceAnswer> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 8,
         children: [
-          if (editable && response.isEmpty)
-            Text(multiple ? c.exerciseChooseMany : c.practicePickAnswer),
+          if (editable && multiple) Text(c.exerciseChooseMany),
           for (final (index, item) in options.indexed)
             _option(
               context,
@@ -102,13 +102,35 @@ class _PracticeChoiceAnswerState extends State<PracticeChoiceAnswer> {
         spacing: 8,
         children: [
           if (editable)
-            Text(c.exerciseOrderInstruction, style: context.type.bodySmall),
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  c.exerciseOrderInstruction,
+                  style: context.type.bodyMedium,
+                ),
+                TextButton.icon(
+                  icon: const Icon(Icons.undo),
+                  label: Text(c.undoOrder),
+                  onPressed: _previousOrder == null
+                      ? null
+                      : () {
+                          widget.onChanged!(_previousOrder);
+                          setState(() => _previousOrder = null);
+                        },
+                ),
+              ],
+            ),
           OrderedAnswers<String>(
             order: order,
             vertical: true,
             label: (id) => labels[id] ?? id,
             onChanged: editable
-                ? (ids) => widget.onChanged!(ids.join(','))
+                ? (ids) {
+                    setState(() => _previousOrder = order.join(','));
+                    widget.onChanged!(ids.join(','));
+                  }
                 : null,
             positionFeedback: (index) => switch (status(index, order[index])) {
               final correct? => _GradeIcon(correct),
@@ -377,7 +399,10 @@ Widget _option(
                 ],
               ),
             ),
-            if (status != null) _GradeIcon(correct),
+            if (status != null)
+              _GradeIcon(correct)
+            else if (selected)
+              const Icon(Icons.check),
             if (inline) ?caption,
           ],
         );
@@ -414,7 +439,7 @@ Widget _button(
         backgroundColor: background,
         disabledBackgroundColor: background,
         side: BorderSide(
-          color: accent ?? (selected ? color.outline : color.outlineVariant),
+          color: accent ?? (selected ? color.primary : color.outline),
         ),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
       ),
@@ -516,10 +541,11 @@ class PracticeFeedback extends StatelessWidget {
     return Semantics(
       liveRegion: true,
       child: Panel(
-        padding: const EdgeInsets.all(12),
+        tinted: correct,
+        padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 6,
+          spacing: 8,
           children: [
             Row(
               spacing: 8,

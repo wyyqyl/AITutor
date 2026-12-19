@@ -166,6 +166,15 @@ async def setup(db, assigned):
     )
 
 
+def selected_positions(positions, total):
+    if positions is None:
+        return None
+    selected = sorted(set(positions))
+    if len(selected) != len(positions) or selected[-1] >= total:
+        raise Failure.INVALID_REQUEST.error()
+    return selected if len(selected) < total else None
+
+
 async def start(db, assigned, body, key, now):
     spec = dto.TaskInput.model_validate(assigned["snapshot"])
     if spec.kind != "dictation":
@@ -173,13 +182,7 @@ async def start(db, assigned, body, key, now):
     exam = await exam_in_progress(db, assigned["id"])
     if exam and body.mode != "exam":
         raise Failure.EXAM_IN_PROGRESS.error()
-    positions = None
-    if body.positions is not None:
-        selected = sorted(set(body.positions))
-        if len(selected) != len(body.positions) or selected[-1] >= len(spec.words):
-            raise Failure.INVALID_REQUEST.error()
-        if len(selected) != len(spec.words):
-            positions = selected
+    positions = selected_positions(body.positions, len(spec.words))
     run_id = uuid5(assigned["id"], f"dictation:{key}")
     prior = await row(
         db,
