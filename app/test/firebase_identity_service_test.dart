@@ -116,12 +116,23 @@ class _User extends UserPlatform {
         InternalUserDetails(
           userInfo: InternalUserInfo(
             uid: uid,
+            email: 'parent@example.test',
             isAnonymous: false,
             isEmailVerified: true,
           ),
           providerData: [],
         ),
       );
+
+  @override
+  Future<UserCredentialPlatform> linkWithCredential(
+    AuthCredential credential,
+  ) async {
+    expect(uid, 'synthetic-parent');
+    expect((credential as EmailAuthCredential).email, 'parent@example.test');
+    expect(credential.password, 'synthetic-password');
+    return _Credential(auth: auth, user: this);
+  }
 
   @override
   Future<String?> getIdToken(bool forceRefresh) async =>
@@ -183,6 +194,8 @@ void main() {
 
       final restored = FirebaseIdentityService(config);
       expect(await restored.restore(), isTrue);
+      expect(restored.passwordLinkEmail, 'parent@example.test');
+      await restored.addPassword('synthetic-password');
       expect(await restored.token(), 'synthetic-firebase-token');
       await restored.signOut();
       expect(await storage.getString(key), isNull);
@@ -192,6 +205,11 @@ void main() {
       final child = FirebaseIdentityService(config);
       expect(await child.restore(), isTrue);
       expect(await child.token(), 'synthetic-child-id-token');
+      expect(child.passwordLinkEmail, isNull);
+      await expectLater(
+        child.addPassword('synthetic-password'),
+        throwsA(anything),
+      );
       final main = _Auth.mainAuth;
       main.currentUser = _User(main);
       expect(await child.token(), isNull);

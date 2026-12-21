@@ -64,6 +64,22 @@ class FirebaseIdentity:
     async def resolve(self, bearer_token: str) -> VerifiedIdentity | None:
         return await asyncio.to_thread(self._verify, bearer_token)
 
+    async def verified_emails(self, uids: list[str]) -> dict[str, str]:
+        try:
+            result = await asyncio.to_thread(
+                auth.get_users, [auth.UidIdentifier(uid) for uid in uids], app=self._app
+            )
+        except exceptions.FirebaseError:
+            raise IdentityUnavailable from None
+        return {
+            user.uid: user.email.lower()
+            for user in result.users
+            if not user.disabled
+            and user.email_verified
+            and user.email
+            and not user.uid.startswith("device-")
+        }
+
     def _verify(self, token: str) -> VerifiedIdentity | None:
         try:
             claims = auth.verify_id_token(token, app=self._app, check_revoked=True)
@@ -74,11 +90,15 @@ class FirebaseIdentity:
             if not 0 < signed_in <= issued <= now < expires:
                 return None
             email = claims.get("email")
+            if not isinstance(email, str):
+                email = None
+            verified = claims.get("email_verified") is True
             return VerifiedIdentity(
                 claims["uid"],
                 datetime.fromtimestamp(signed_in, UTC),
                 datetime.fromtimestamp(expires, UTC),
-                email if claims.get("email_verified") is True and isinstance(email, str) else None,
+                email if verified else None,
+                None if verified else email,
             )
         except (auth.InvalidIdTokenError, auth.UserDisabledError, auth.UserNotFoundError):
             return None

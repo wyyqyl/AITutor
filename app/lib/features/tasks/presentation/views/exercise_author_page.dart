@@ -954,6 +954,7 @@ class _CreateExerciseState extends ConsumerState<_CreateExercise> {
   Widget _practiceForm(BuildContext context, double width) {
     final c = context.copy;
     final labels = exerciseFormatLabels(context)..remove('dictation');
+    final minutes = _examMinutes;
     final counts = _sentences ? {'short_answer': _count} : _counts();
     final total = counts.values.fold(0, (a, b) => a + b);
     final validTotal = _count >= 1 && _count <= maxExerciseQuestions;
@@ -1026,6 +1027,9 @@ class _CreateExerciseState extends ConsumerState<_CreateExercise> {
                 _updateSettings(() => _advanced = value),
             leading: const Icon(Icons.tune),
             title: Text(c.exerciseAdvanced),
+            subtitle: !_advanced && minutes != null
+                ? Text(c.timedPaperMinutes(minutes))
+                : null,
             tilePadding: EdgeInsets.zero,
             children: [
               Column(
@@ -1077,7 +1081,7 @@ class _CreateExerciseState extends ConsumerState<_CreateExercise> {
                         ? null
                         : (value) => _updateSettings(() => _shuffle = value),
                   ),
-                  if (_examMinutes case final minutes?)
+                  if (minutes != null)
                     _choices(c.exerciseDuration, minutes, {
                       for (final n in [5, 10, 15, 20, 30, 45, 60]) n: '$n',
                     }, (value) => _minutes = value),
@@ -1095,15 +1099,6 @@ class _CreateExerciseState extends ConsumerState<_CreateExercise> {
             style: TextStyle(color: context.color.error),
           ),
         const Divider(height: 1),
-        Text(
-          [
-            c.exerciseCount(_count),
-            c.exerciseTypesSelected(_types.length),
-            difficulty[_difficulty]!,
-            if (_examMinutes case final minutes?) c.timedPaperMinutes(minutes),
-          ].join(' · '),
-          style: context.type.bodySmall,
-        ),
         if (!_external) ?_completionNotifications(),
         if (_external && _references.isNotEmpty) Text(c.aiNoFiles),
         _button(

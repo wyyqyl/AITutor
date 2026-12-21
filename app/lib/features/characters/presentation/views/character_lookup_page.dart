@@ -153,13 +153,6 @@ class _CharacterSearch extends HookConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 spacing: 12,
                 children: [
-                  Semantics(
-                    header: true,
-                    child: Text(
-                      c.findCharacter,
-                      style: context.type.headlineSmall,
-                    ),
-                  ),
                   TextField(
                     controller: input,
                     enabled: !busy.value,

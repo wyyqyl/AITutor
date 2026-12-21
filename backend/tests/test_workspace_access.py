@@ -3,6 +3,7 @@ from datetime import timedelta
 from uuid import uuid4
 
 from sqlalchemy import create_engine, text
+from test_family_access import enter, invite
 from test_identity import create_child, issue, key, redeem
 
 from app.settings import Settings
@@ -28,9 +29,13 @@ def test_administrator_approves_verified_registrations(world):
         unverified = provider.credential(applicant_uid)
         refused = client.post(PARENT_ACCESS, headers=unverified)
         assert refused.json()["code"] == "EMAIL_VERIFICATION_REQUIRED"
+        signup = provider.credential(applicant_uid, unverified=email)
+        requests = f"{PARENT_ACCESS}/requests"
+        provider.verified.pop(applicant_uid)
         for _ in range(2):
-            waiting = client.post(PARENT_ACCESS, headers=applicant)
-            assert waiting.json()["code"] == "PARENT_APPROVAL_REQUIRED"
+            assert client.post(requests, headers=signup).status_code == 204
+        assert not any(r["email"] == email for r in client.get(requests, headers=owner).json())
+        provider.verified[applicant_uid] = email
         assert client.get("/api/v1/me", headers=applicant).status_code == 401
         assert client.get(f"{PARENT_ACCESS}/requests", headers=applicant).status_code == 401
         assert (
@@ -48,6 +53,9 @@ def test_administrator_approves_verified_registrations(world):
         pending = client.get(f"{PARENT_ACCESS}/requests", headers=owner).json()
         [request] = [record for record in pending if record["email"] == email]
         approval = f"{PARENT_ACCESS}/requests/{request['id']}/approve"
+        provider.verified[applicant_uid] = "changed@example.test"
+        assert client.post(approval, headers=owner).status_code == 404
+        provider.verified[applicant_uid] = email
         stale = provider.credential(owner_uid, age=timedelta(minutes=6))
         assert (
             client.post(approval, headers=provider.credential(other_uid)).json()["code"]
@@ -68,6 +76,7 @@ def test_administrator_approves_verified_registrations(world):
         )
         for admin in (stale, pin_admin):
             assert client.post(approval, headers=admin).status_code == 204
+        assert client.get(WORKSPACE, headers=applicant).status_code == 401
         assert client.post(PARENT_ACCESS, headers=applicant).status_code == 200
         assert client.get(WORKSPACE, headers=applicant).json()["can_approve"] is False
         assert client.get(f"/api/v1/children/{owned}", headers=applicant).status_code == 404
@@ -75,6 +84,26 @@ def test_administrator_approves_verified_registrations(world):
             item["id"] != request["id"]
             for item in client.get(f"{PARENT_ACCESS}/requests", headers=owner).json()
         )
+
+        link = invite(client, owner, email, owned)
+        assert enter(client, applicant, link).status_code == 200
+        assert client.get(WORKSPACE, headers=applicant).json()["is_family_owner"] is False
+        assert client.get(f"/api/v1/children/{owned}", headers=applicant).status_code == 200
+        assert enter(client, applicant, link).status_code == 404
+
+        # A family with a child must stay intact even if it originated from an approval.
+        second_email = f"{uuid4()}@example.test"
+        second = provider.credential(str(uuid4()), email=second_email)
+        assert client.post(requests, headers=second).status_code == 204
+        pending = client.get(requests, headers=owner).json()
+        [item] = [r for r in pending if r["email"] == second_email]
+        assert client.post(f"{requests}/{item['id']}/approve", headers=owner).status_code == 204
+        assert client.post(PARENT_ACCESS, headers=second).status_code == 200
+        own_child = create_child(client, second, "Synthetic retained child")
+        link = invite(client, owner, second_email, owned)
+        assert enter(client, second, link).json()["code"] == "PARENT_ALREADY_MEMBER"
+        assert client.get(f"/api/v1/children/{own_child}", headers=second).status_code == 200
+        assert client.get(f"/api/v1/children/{owned}", headers=second).status_code == 404
     finally:
         with engine.begin() as connection:
             connection.execute(

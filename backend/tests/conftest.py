@@ -25,16 +25,24 @@ class FakeIdentity:
     def __init__(self, clock):
         self.clock = clock
         self.tokens = {}
+        self.verified = {}
         self.fail_mint = False
 
-    def credential(self, uid, *, age=timedelta(0), lifetime=timedelta(hours=1), email=None):
+    def credential(
+        self, uid, *, age=timedelta(0), lifetime=timedelta(hours=1), email=None, unverified=None
+    ):
         token = str(uuid4())
         now = self.clock.now()
-        self.tokens[token] = VerifiedIdentity(uid, now - age, now + lifetime, email)
+        self.tokens[token] = VerifiedIdentity(uid, now - age, now + lifetime, email, unverified)
+        if email:
+            self.verified[uid] = email.lower()
         return {"Authorization": f"Bearer {token}"}
 
     async def resolve(self, token):
         return self.tokens.get(token)
+
+    async def verified_emails(self, uids):
+        return {uid: self.verified[uid] for uid in uids if uid in self.verified}
 
     async def mint_device_token(self, uid):
         if self.fail_mint:

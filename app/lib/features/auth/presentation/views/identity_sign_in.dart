@@ -276,14 +276,19 @@ class _EntryForm extends StatelessWidget {
           style: context.type.headlineMedium,
         ),
       ),
-      if (invitation != null) Text(copy.familyInviteMatchAccount),
-      if (state.failure != null) _errorMessage(context),
+      if (state.failure != null)
+        _errorMessage(context)
+      else if (invitation != null && state.notice == null)
+        Text(copy.familyInviteMatchAccount),
       if (state.notice case final notice?)
         Semantics(
           liveRegion: true,
           child: Text(switch (notice) {
             SignInNotice.resetSent => copy.identityResetReady,
-            SignInNotice.verifyEmail => copy.identityVerifyNewAccount,
+            SignInNotice.verifyEmail =>
+              invitation == null
+                  ? copy.identityVerifyNewAccount
+                  : copy.familyVerifyInvitation,
           }),
         ),
       if (parent) ...[
@@ -338,13 +343,7 @@ class _EntryForm extends StatelessWidget {
           ),
         ),
       ] else
-        _field(
-          copy.identityPairingCode,
-          _code,
-          secret: true,
-          helper: copy.identityPairingHelp,
-          onSubmit: _pair,
-        ),
+        _field(copy.identityPairingCode, _code, secret: true, onSubmit: _pair),
       FilledButton(
         onPressed: !_enabled
             ? null
@@ -457,8 +456,6 @@ class _EntryForm extends StatelessWidget {
     bool secret = false,
     bool obscured = true,
     TextInputAction? inputAction,
-    String? hint,
-    String? helper,
     Widget? suffix,
     Future<void> Function()? onSubmit,
   }) => TextField(
@@ -473,12 +470,6 @@ class _EntryForm extends StatelessWidget {
     autocorrect: !secret,
     enableSuggestions: !secret,
     enableIMEPersonalizedLearning: !secret,
-    decoration: InputDecoration(
-      labelText: label,
-      hintText: hint,
-      helperText: helper,
-      helperMaxLines: 3,
-      suffixIcon: suffix,
-    ),
+    decoration: InputDecoration(labelText: label, suffixIcon: suffix),
   );
 }

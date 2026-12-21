@@ -27,6 +27,9 @@ abstract class IdentityApi {
     @Body() InvitationEntryDto invitation,
   );
 
+  @POST('parent-access/requests')
+  Future<void> registerParent(@Header('Authorization') String credential);
+
   @GET('parent-access/requests')
   Future<List<ParentAccessDto>> parentAccessRequests();
 

@@ -57,6 +57,10 @@ class _Credentials implements IdentityCredentials {
   String? _token = 'parent-token';
 
   @override
+  Future<String> register(String email, String password) async =>
+      'signup-token';
+
+  @override
   Future<bool> restore() async => _token != null;
 
   @override
@@ -94,6 +98,32 @@ void main() {
       () => SharedPreferencesAsyncPlatform.instance = savedPreferences,
     );
   });
+
+  test(
+    'registration submits only the new Firebase token before sign-in',
+    () async {
+      final credentials = _Credentials();
+      final transport = ApiTransport(localhost, credentials.token);
+      addTearDown(transport.close);
+      var calls = 0;
+      transport.dio.httpClientAdapter = _Adapter((request, bytes) {
+        calls++;
+        expect(request.method, 'POST');
+        expect(request.uri.path, '/api/v1/parent-access/requests');
+        expect(request.headers['Authorization'], 'Bearer signup-token');
+        expect(bytes, isEmpty);
+        return _json(null, 204);
+      });
+      final repo = FirebaseIdentityRepository(
+        credentials,
+        transport,
+        IdentityApi(transport.dio),
+        _Session(),
+      );
+      await repo.registerParent('parent@example.test', 'synthetic-password');
+      expect(calls, 1);
+    },
+  );
 
   test('reloading restores the PIN workspace only after checking the same device and the grant', () async {
     final credentials = _Credentials().._token = 'child-token';

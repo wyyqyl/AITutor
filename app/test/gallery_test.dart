@@ -76,9 +76,18 @@ class _Repository
   String? approvedRequest;
   final profiles = <Child>[];
   String? registeredEmail;
+  String? registrationFailure;
+  @override
+  String? passwordLinkEmail;
+  @override
+  Future<void> addPassword(String password) async {
+    expect(password, 'synthetic-password');
+    passwordLinkEmail = null;
+  }
 
   @override
   Future<void> registerParent(String email, String password) async {
+    if (registrationFailure case final code?) throw IdentityFailure(code);
     registeredEmail = email;
   }
 
@@ -1949,10 +1958,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(composer, '再講一次');
     await tester.pumpAndSettle();
-    expect(find.text('Find a character'), findsNothing);
+    expect(find.byTooltip('Find characters'), findsNothing);
     await tester.tap(find.text('Characters'));
     await tester.pumpAndSettle();
-    expect(find.text('Find a character'), findsOneWidget);
+    expect(find.byTooltip('Find characters'), findsOneWidget);
     expect(composer, findsNothing);
     final provider = tutorChatViewModelProvider(session, 'child');
     expect(
@@ -2005,7 +2014,8 @@ void main() {
       scope.read(displayPreferencesProvider.notifier).setChinese(true);
       await tester.pumpAndSettle();
       expect(find.text('查字'), findsWidgets);
-      expect(find.text('查找漢字'), findsOneWidget);
+      expect(find.byTooltip('找字'), findsOneWidget);
+      expect(find.text('中文詞語、粵拼或漢語拼音'), findsOneWidget);
     },
   );
 
@@ -2108,6 +2118,11 @@ void main() {
       await tester.tap(find.text('Choose photo'));
       await tester.pumpAndSettle();
       expect(find.text('Homework.png'), findsOneWidget);
+      expect(find.text('Photo attached'), findsNothing);
+      expect(
+        find.bySemanticsLabel(RegExp('Homework.png, Photo attached')),
+        findsOneWidget,
+      );
       expect(session.repository.chatStarts, 0);
       await tester.tap(find.byTooltip('Remove attachment'));
       await tester.pumpAndSettle();
@@ -2213,10 +2228,13 @@ void main() {
       );
       container.read(appRouterProvider).go(identitySettingsPath);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Parents & access'));
+      expect(find.text('Account approvals (admin)'), findsNothing);
+      await tester.ensureVisible(find.text('Family invitations & access'));
+      await tester.tap(find.text('Family invitations & access'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Invite parent'));
       await tester.pumpAndSettle();
+      expect(find.text('Choose at least one child'), findsOneWidget);
       await tester.enterText(
         find.byType(TextFormField),
         'second-parent@example.test',
@@ -2236,15 +2254,44 @@ void main() {
       await tester.tap(find.byTooltip('Close'));
       await tester.pumpAndSettle();
       expect(find.text('second-parent@example.test'), findsOneWidget);
+      expect(find.text('Pending invitations'), findsOneWidget);
+      expect(find.text('Parents with access'), findsNothing);
       await tester.tap(find.byTooltip('Cancel invitation'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, 'Cancel invitation'));
       await tester.pumpAndSettle();
       expect(access.cancelled, 'invite');
-      expect(find.text('No pending invitations.'), findsOneWidget);
+      expect(find.text('Pending invitations'), findsNothing);
+      expect(find.text('No other parents have joined.'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('invited signup shows only the next verification step', (
+    tester,
+  ) async {
+    final session = _Session();
+    final container = await _pumpApp(tester, session, width: 320);
+    container
+        .read(appRouterProvider)
+        .go('$identitySignInPath?invite=synthetic');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Create an account'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byType(TextField).first,
+      'invited@example.test',
+    );
+    await tester.enterText(find.byType(TextField).last, 'synthetic-password');
+    await tester.tap(find.widgetWithText(FilledButton, 'Create an account'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('return here to sign in and join'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Use the invited email'), findsNothing);
+    expect(find.textContaining('request for approval'), findsNothing);
+  });
 
   testWidgets(
     'invite landing sends token with Google and opens the parent workspace',
@@ -2270,7 +2317,7 @@ void main() {
       expect(find.textContaining('Ask the family owner'), findsOneWidget);
       router.go(identitySettingsPath);
       await tester.pumpAndSettle();
-      expect(find.text('Parents & access'), findsNothing);
+      expect(find.text('Family invitations & access'), findsNothing);
       expect(find.widgetWithText(TextButton, 'Add child'), findsNothing);
     },
   );
@@ -2422,6 +2469,14 @@ void main() {
           closeTo(tester.getCenter(activity).dy, 1),
         );
       }
+      final panel = find.ancestor(of: activity, matching: find.byType(Panel));
+      await tester.tapAt(
+        Offset(tester.getTopRight(panel).dx - 6, tester.getCenter(delete).dy),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Edit exercise'), findsOneWidget);
+      router.pop();
+      await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     }
     await tap(assign);
@@ -4237,6 +4292,31 @@ void main() {
   });
 
   testWidgets(
+    'duplicate registration returns to Google sign-in and clears the password',
+    (tester) async {
+      final session = _Session();
+      session.repository.registrationFailure = 'ACCOUNT_EXISTS';
+      await _pumpApp(tester, session, width: 320);
+      await tester.tap(find.text('Create an account'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byType(TextField).first,
+        'parent@example.test',
+      );
+      await tester.enterText(find.byType(TextField).last, 'synthetic-password');
+      await tester.tap(find.widgetWithText(FilledButton, 'Create an account'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Add password in Settings'), findsOneWidget);
+      expect(find.text('Continue with Google'), findsOneWidget);
+      expect(
+        tester.widget<TextField>(find.byType(TextField).last).controller!.text,
+        isEmpty,
+      );
+      expect(session.actor, isNull);
+    },
+  );
+
+  testWidgets(
     'registration starts separately and clears the password on return',
     (tester) async {
       final session = _Session();
@@ -4985,6 +5065,85 @@ void main() {
     expect(find.text('Sample Sibling'), findsNothing);
   });
 
+  testWidgets('Google parent adds a matching password from Settings', (
+    tester,
+  ) async {
+    final session = _Session()..signedIn((isParent: true, childId: null));
+    session.repository.passwordLinkEmail = 'parent@example.test';
+    final scope = await _pumpApp(tester, session);
+    scope.read(appRouterProvider).go(identitySettingsPath);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Add password'));
+    await tester.tap(find.text('Add password'));
+    await tester.pumpAndSettle();
+    final save = find.widgetWithText(FilledButton, 'Add password');
+    await tester.enterText(find.byType(TextField).first, 'synthetic-password');
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(find.text('Passwords must match.'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).last, 'synthetic-password');
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(find.text('Add password'), findsNothing);
+    expect(
+      find.textContaining('sign in with Google or your password'),
+      findsOneWidget,
+    );
+  });
+
+  for (final width in [320.0, 850.0, 1280.0]) {
+    testWidgets('admin refreshes and invites a verified parent at $width', (
+      tester,
+    ) async {
+      final session = _Session()..signedIn((isParent: true, childId: null));
+      session.repository
+        ..canApprove = true
+        ..profiles.add(
+          const Child(id: 'first', alias: 'Synthetic first', grade: 3),
+        );
+      final access = _FamilyAccess();
+      final scope = await _pumpApp(
+        tester,
+        session,
+        width: width,
+        access: access,
+      );
+      scope.read(appRouterProvider).go(identitySettingsPath);
+      await tester.pumpAndSettle();
+      final approvals = find.text('Account approvals (admin)');
+      await tester.ensureVisible(approvals);
+      await tester.tap(approvals);
+      await tester.pumpAndSettle();
+      const email = 'synthetic-invited-parent@example.test';
+      session.repository.registrations.add(
+        ParentAccessDto(
+          id: 'pending',
+          email: email,
+          requestedAt: DateTime.utc(2026, 12, 21),
+        ),
+      );
+      await tester.tap(find.text('Refresh'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Invite to my family'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.widgetWithText(CheckboxListTile, 'Synthetic first'),
+      );
+      await tester.pump();
+      await tester.tap(find.text('Create link'));
+      await tester.pumpAndSettle();
+      expect(access.request?.email, email);
+      expect(access.request?.children, ['first']);
+      expect(session.repository.approvedRequest, isNull);
+      expect(find.text(access.link.toString()), findsOneWidget);
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Invitation pending'), findsOneWidget);
+      expect(find.text('Approve separate family'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets(
     'administrator can approve from Settings and a child can sign in as parent',
     (tester) async {
@@ -4998,22 +5157,30 @@ void main() {
             requestedAt: DateTime.utc(2026, 11, 26),
           ),
         );
-      final container = await _pumpApp(tester, session);
+      final container = await _pumpApp(
+        tester,
+        session,
+        access: _FamilyAccess(),
+      );
       container.read(appRouterProvider).go(identitySettingsPath);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Parent registrations'));
+      await tester.ensureVisible(find.text('Account approvals (admin)'));
+      await tester.tap(find.text('Account approvals (admin)'));
       await tester.pumpAndSettle();
       expect(find.text('synthetic-parent@example.test'), findsOneWidget);
-      await tester.tap(find.text('Approve'));
+      await tester.tap(find.text('Approve separate family'));
       await tester.pumpAndSettle();
       expect(session.repository.approvedRequest, 'registration');
-      expect(find.text('No registrations are waiting.'), findsOneWidget);
+      expect(
+        find.text('No verified accounts are waiting for approval.'),
+        findsOneWidget,
+      );
       await tester.tap(find.text('Close'));
       await tester.pumpAndSettle();
 
       session.signedIn((isParent: false, childId: 'child'));
       await tester.pumpAndSettle();
-      expect(find.text('Parent registrations'), findsNothing);
+      expect(find.text('Account approvals (admin)'), findsNothing);
       container.read(appRouterProvider).go(identitySettingsPath);
       await tester.pumpAndSettle();
       final action = find.widgetWithText(ListTile, 'Switch to parent').first;

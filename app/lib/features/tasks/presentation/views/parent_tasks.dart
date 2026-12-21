@@ -117,23 +117,16 @@ class _ParentTasksState extends ConsumerState<ParentTasks> {
                   spacing: 10,
                   children: [
                     if (widget.pendingOnly)
-                      Wrap(
-                        alignment: WrapAlignment.spaceBetween,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(
-                            context.copy.tasksToDo,
-                            style: context.type.titleMedium,
+                      Align(
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: TextButton.icon(
+                          onPressed: () => context.go(
+                            WorkspaceScreen.libraryAssignments.path,
                           ),
-                          TextButton.icon(
-                            onPressed: () => context.go(
-                              WorkspaceScreen.libraryAssignments.path,
-                            ),
-                            icon: const Icon(Icons.arrow_forward),
-                            iconAlignment: IconAlignment.end,
-                            label: Text(context.copy.tasksSeeAll),
-                          ),
-                        ],
+                          icon: const Icon(Icons.arrow_forward),
+                          iconAlignment: IconAlignment.end,
+                          label: Text(context.copy.tasksSeeAll),
+                        ),
                       ),
                     Panel(
                       padding: const EdgeInsetsDirectional.only(

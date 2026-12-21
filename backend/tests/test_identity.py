@@ -1,13 +1,40 @@
+import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import timedelta
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 
+from app.identity.firebase import FirebaseIdentity, auth
 from app.main import create_app
 from app.settings import Settings
+
+
+def test_registration_lookup_only_returns_enabled_verified_adults(monkeypatch):
+    provider = object.__new__(FirebaseIdentity)
+    provider._app = object()
+    uids = ["adult", "disabled", "unverified", "device-child", "missing"]
+
+    def lookup(identifiers, *, app):
+        assert app is provider._app
+        assert [identifier.uid for identifier in identifiers] == uids
+        return SimpleNamespace(
+            users=[
+                SimpleNamespace(
+                    uid=uid,
+                    email=f"{uid}@EXAMPLE.test",
+                    disabled=uid == "disabled",
+                    email_verified=uid != "unverified",
+                )
+                for uid in uids[:-1]
+            ]
+        )
+
+    monkeypatch.setattr(auth, "get_users", lookup)
+    assert asyncio.run(provider.verified_emails(uids)) == {"adult": "adult@example.test"}
 
 
 def key(headers=None):

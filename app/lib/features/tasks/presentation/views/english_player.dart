@@ -283,11 +283,10 @@ class _EnglishPlayerState extends ConsumerState<EnglishPlayer> {
                             if (turn.manual && !feedback) Text(c.enManual),
                             if (turn.context == 'cloze' && !feedback)
                               Text(c.enClue),
-                            if (!feedback || turn.prompt.isNotEmpty)
+                            if (turn.prompt.isNotEmpty ||
+                                (!feedback && !turn.manual))
                               Text(
-                                turn.prompt.isEmpty
-                                    ? (turn.manual ? c.enSpelling : c.enListen)
-                                    : turn.prompt,
+                                turn.prompt.isEmpty ? c.enListen : turn.prompt,
                                 style: context.type.titleLarge,
                               ),
                             if (turn.audio && !feedback)

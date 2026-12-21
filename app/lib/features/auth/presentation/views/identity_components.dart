@@ -40,6 +40,9 @@ String identityMessage(BuildContext context, Object error) {
   final copy = context.copy;
   return switch (code) {
     'EMAIL_REQUIRED' => copy.identityResetEmail,
+    'ACCOUNT_EXISTS' => copy.identityAccountExists,
+    'WEAK_PASSWORD' => copy.identityWeakPassword,
+    'REGISTRATION_INCOMPLETE' => copy.identityRegistrationIncomplete,
     'ACCOUNT_FIELDS_REQUIRED' => copy.identityAccountFields,
     'PARENT_ENROLLMENT_REQUIRED' ||
     'PARENT_APPROVAL_REQUIRED' => copy.identityParentEnrollment,

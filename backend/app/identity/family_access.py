@@ -115,6 +115,32 @@ async def cancel(service, actor, invitation):
             )
 
 
+async def _release_unused_family(db, uid, member):
+    if member["is_admin"] or not member["is_owner"] or member["revoked_at"] is not None:
+        raise Failure.PARENT_ALREADY_MEMBER.error()
+    # Lock before checking emptiness so concurrent child or library creation cannot be lost.
+    old = member["household_id"]
+    await row(db, "SELECT id FROM households WHERE id=:h FOR UPDATE", h=old)
+    unused = await row(
+        db,
+        """
+        SELECT 1 FROM parent_access_requests WHERE uid=:uid AND approved_at IS NOT NULL
+            AND NOT EXISTS (SELECT FROM parent_memberships WHERE household_id=:h AND uid<>:uid)
+            AND NOT EXISTS (SELECT FROM children WHERE household_id=:h)
+            AND NOT EXISTS (SELECT FROM identity_events WHERE household_id=:h)
+            AND NOT EXISTS (SELECT FROM family_invites WHERE household_id=:h)
+            AND NOT EXISTS (SELECT FROM household_tasks WHERE household_id=:h)
+            AND NOT EXISTS (SELECT FROM household_drafts WHERE household_id=:h)
+            AND NOT EXISTS (SELECT FROM exercise_draft_jobs WHERE household_id=:h)
+            AND NOT EXISTS (SELECT FROM exercise_skills WHERE household_id=:h)
+        """,
+        uid=uid,
+        h=old,
+    )
+    if not unused:
+        raise Failure.PARENT_ALREADY_MEMBER.error()
+
+
 async def accept(db, account, existing, token, now):
     invitation = await row(
         db,
@@ -127,8 +153,11 @@ async def accept(db, account, existing, token, now):
     if account.verified_email.lower() != invitation["email"]:
         raise Failure.INVITATION_EMAIL_MISMATCH.error()
     household = invitation["household_id"]
-    if existing and (existing["household_id"] != household or existing["revoked_at"] is None):
-        raise Failure.PARENT_ALREADY_MEMBER.error()
+    if existing:
+        if existing["household_id"] != household:
+            await _release_unused_family(db, account.uid, existing)
+        elif existing["revoked_at"] is None:
+            raise Failure.PARENT_ALREADY_MEMBER.error()
     children = await _children(
         db, household, invitation["children"], Failure.INVITATION_UNAVAILABLE
     )
@@ -138,20 +167,23 @@ async def accept(db, account, existing, token, now):
         """
         INSERT INTO parent_memberships(uid,id,household_id,is_owner,email)
         VALUES (:uid,:id,:h,false,:email)
-        ON CONFLICT (uid) DO UPDATE SET revoked_at=NULL,email=EXCLUDED.email
+        ON CONFLICT (uid) DO UPDATE SET revoked_at=NULL,email=EXCLUDED.email,
+            household_id=EXCLUDED.household_id,is_owner=false
         """,
         uid=account.uid,
         id=member,
         h=household,
         email=invitation["email"],
     )
+    if existing and existing["household_id"] != household:
+        await execute(db, "DELETE FROM households WHERE id=:h", h=existing["household_id"])
     await _replace_grants(db, household, member, children)
     await execute(
         db, "UPDATE family_invites SET closed_at=:now WHERE id=:id", now=now, id=invitation["id"]
     )
     await execute(
         db,
-        "UPDATE parent_access_requests SET approved_at=:now,approved_by=:inviter WHERE uid=:uid",
+        "UPDATE parent_access_requests SET approved_at=:now,approved_by=:inviter WHERE uid=:uid AND approved_at IS NULL",
         now=now,
         inviter=invitation["inviter_id"],
         uid=account.uid,

@@ -122,7 +122,10 @@ class SignInViewModel extends _$SignInViewModel {
       sent = true;
       if (ref.mounted) state = state.copyWith(notice: SignInNotice.verifyEmail);
     }, action: EntryAction.register);
-    return sent;
+    return sent ||
+        (ref.mounted &&
+            (state.failure == 'ACCOUNT_EXISTS' ||
+                state.failure == 'REGISTRATION_INCOMPLETE'));
   }
 
   Future<void> resetPassword(String email) => _run(() async {

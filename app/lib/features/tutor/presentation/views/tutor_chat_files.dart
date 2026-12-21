@@ -58,6 +58,9 @@ class TutorFileTile extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: context.type.labelLarge,
+              semanticsLabel: mime.startsWith('image/')
+                  ? '$name, ${context.copy.tutorChatPendingDraft}'
+                  : '$name, ${context.copy.tutorChatPendingFile}',
             ),
             subtitle: status == null
                 ? null
@@ -317,7 +320,7 @@ class _TutorQuestionPickerState extends State<TutorQuestionPicker> {
             minLines: 2,
             maxLines: 5,
             maxLength: 1200,
-            decoration: InputDecoration(labelText: c.tutorChatManualQuestion),
+            decoration: InputDecoration(labelText: c.exerciseQuestionText),
           ),
         ],
       ),

@@ -603,7 +603,6 @@ class _TaskEditorState extends State<TaskEditor> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 12,
         children: [
-          Text(c.enEditHelp, style: context.type.bodyMedium),
           if (rows.length > 1) _questionControls(rows.length, sentences: true),
           SentenceFields(
             key: ValueKey(_questionVersion),

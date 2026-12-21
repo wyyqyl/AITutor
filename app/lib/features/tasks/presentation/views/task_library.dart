@@ -239,12 +239,13 @@ class _TaskLibraryState extends ConsumerState<TaskLibrary> {
             )
           else
             Panel(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              padding: const EdgeInsets.symmetric(vertical: 4),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   for (final (index, task) in list.indexed) ...[
-                    if (index > 0) const Divider(height: 1),
+                    if (index > 0)
+                      const Divider(height: 1, indent: 12, endIndent: 12),
                     _activity(
                       task,
                       indexedJobs[task.id],
@@ -282,9 +283,10 @@ class _TaskLibraryState extends ConsumerState<TaskLibrary> {
         draft.state == 'queued' ? c.exerciseQueued : c.exerciseGenerating,
       if (job case final draft? when draft.saved < draft.requested)
         c.exerciseReadyCount(draft.saved, draft.requested)
-      else if (task.englishPack == 'spelling')
-        c.enManualHelp
-      else if (task.sentences.isNotEmpty)
+      else if (task.englishPack == 'spelling') ...[
+        if (task.title != c.enManualTitle) c.enManualTitle,
+        c.dictationPaperWordCount(task.words.length),
+      ] else if (task.sentences.isNotEmpty)
         '${c.enPack} · ${c.exerciseCount(task.sentences.length)}'
       else if (task.kind == 'practice')
         c.exerciseCount(task.questions.length),
@@ -315,7 +317,6 @@ class _TaskLibraryState extends ConsumerState<TaskLibrary> {
             ),
         ],
       ),
-      onTap: _busy || job?.active == true ? null : () => _open(task),
     );
     final actions = <Widget>[
       if (job != null) ?_jobAction(job, commands),
@@ -373,8 +374,7 @@ class _TaskLibraryState extends ConsumerState<TaskLibrary> {
           onPressed: _busy ? null : () => _delete(task, commands),
         ),
     ];
-    if (actions.isEmpty) return info;
-    return LayoutBuilder(
+    final row = LayoutBuilder(
       builder: (context, bounds) {
         final wide =
             bounds.maxWidth >= MediaQuery.textScalerOf(context).scale(550);
@@ -384,26 +384,33 @@ class _TaskLibraryState extends ConsumerState<TaskLibrary> {
           spacing: 4,
           children: actions,
         );
-        return Padding(
-          padding: const EdgeInsets.symmetric(vertical: 6),
-          child: wide
-              ? Row(
-                  children: [
-                    Expanded(child: info),
-                    ConstrainedBox(
-                      constraints: BoxConstraints(
-                        maxWidth: bounds.maxWidth * .55,
-                      ),
-                      child: controls,
+        return wide
+            ? Row(
+                children: [
+                  Expanded(child: info),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: bounds.maxWidth * .55,
                     ),
-                  ],
-                )
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [info, controls],
-                ),
-        );
+                    child: controls,
+                  ),
+                ],
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [info, controls],
+              );
       },
+    );
+    return InkWell(
+      onTap: _busy || job?.active == true ? null : () => _open(task),
+      child: Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: 12,
+          vertical: actions.isEmpty ? 0 : 6,
+        ),
+        child: actions.isEmpty ? info : row,
+      ),
     );
   }
 

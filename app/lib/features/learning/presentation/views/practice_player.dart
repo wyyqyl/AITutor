@@ -523,15 +523,11 @@ class PracticePlayer extends HookConsumerWidget {
         result: inExam ? null : result,
         panelPrompt: panelPrompt,
         audio: audio,
-        responseStatus: view.paper
-            ? Text(
-                result == null
-                    ? c.practicePaperInstruction
-                    : c.timedAnswerSaved,
-              )
+        responseStatus: view.paper && result == null && !data.submitted
+            ? Text(c.practicePaperInstruction)
             : unanswered
             ? Text(c.exerciseUnanswered)
-            : result?.skippedAudio == true
+            : view.paper || result?.skippedAudio == true
             ? const SizedBox.shrink()
             : null,
         onChoice: editable ? model.select : null,

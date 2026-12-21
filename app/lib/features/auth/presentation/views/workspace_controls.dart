@@ -1,5 +1,8 @@
 import 'package:flutter/services.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_hooks/flutter_hooks.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:ai_tutor/features/settings/presentation/views/family_access_page.dart';
+import 'package:ai_tutor/features/settings/presentation/view_models/family_access_view_model.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -159,17 +162,116 @@ class WorkspaceAccountControls extends ConsumerWidget {
               }
             },
           ),
+          if (ref.watch(workspaceCommandsProvider(session)).passwordLinkEmail
+              case final email?)
+            ListTile(
+              leading: const IconTile(Icons.password_outlined),
+              title: Text(copy.identityAddPassword),
+              onTap: () async {
+                final added = await showWorkspaceDialog<bool>(
+                  context: context,
+                  dismissible: false,
+                  builder: (_) => _AddPassword(session: session, email: email),
+                );
+                if (added == true && context.mounted) {
+                  ref.invalidate(provider);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text(copy.identityPasswordLinked)),
+                  );
+                }
+              },
+            ),
           if (value.canApprove)
             ListTile(
               leading: const IconTile(Icons.how_to_reg_outlined),
               title: Text(copy.workspaceRegistrations),
-
               onTap: () => showWorkspaceDialog<void>(
                 context: context,
                 dismissible: false,
                 builder: (_) => _Registrations(session: session),
               ),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AddPassword extends HookConsumerWidget {
+  const _AddPassword({required this.session, required this.email});
+  final IdentitySession session;
+  final String email;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final copy = context.copy;
+    final password = useTextEditingController();
+    final confirm = useTextEditingController();
+    final busy = useState(false);
+    final error = useState<String?>(null);
+    Future<void> save() async {
+      if (busy.value) return;
+      if (password.text.isEmpty || password.text != confirm.text) {
+        error.value = copy.identityPasswordMismatch;
+        return;
+      }
+      busy.value = true;
+      error.value = null;
+      try {
+        await ref
+            .read(workspaceCommandsProvider(session))
+            .addPassword(password.text);
+        if (context.mounted) Navigator.pop(context, true);
+      } catch (failure) {
+        if (context.mounted) {
+          error.value = identityMessage(context, failure);
+          busy.value = false;
+        }
+      }
+    }
+
+    return PopScope(
+      canPop: !busy.value,
+      child: SheetPanel(
+        title: CloseSheetTitle(copy.identityAddPassword, enabled: !busy.value),
+        content: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 12,
+          children: [
+            Text(email),
+            for (final field in [password, confirm])
+              TextField(
+                enabled: !busy.value,
+                controller: field,
+                obscureText: true,
+                autocorrect: false,
+                enableSuggestions: false,
+                enableIMEPersonalizedLearning: false,
+                textInputAction: field == password
+                    ? TextInputAction.next
+                    : TextInputAction.done,
+                onSubmitted: field == password ? null : (_) => save(),
+                decoration: InputDecoration(
+                  labelText: field == password
+                      ? copy.identityPassword
+                      : copy.identityConfirmPassword,
+                ),
+              ),
+            if (error.value case final message?)
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  message,
+                  style: TextStyle(color: context.color.error),
+                ),
+              ),
+          ],
+        ),
+        actions: [
+          FilledButton(
+            onPressed: busy.value ? null : save,
+            child: ActionLabel(copy.identityAddPassword, busy: busy.value),
+          ),
         ],
       ),
     );
@@ -431,45 +533,102 @@ class _RegistrationsState extends ConsumerState<_Registrations> {
   Widget build(BuildContext context) {
     final copy = context.copy;
     final provider = parentAccessRequestsProvider(widget.session);
+    final pending = ref.watch(provider);
+    final accessProvider = familyAccessViewModelProvider(widget.session);
+    final access = ref.watch(accessProvider);
+    final profiles = ref.watch(familyChildrenProvider(widget.session));
+    final children = profiles.value;
+    final invited = access.value?.invitations.map((i) => i.email).toSet() ?? {};
     return SheetPanel(
       title: Text(copy.workspaceRegistrations),
-      content: ref
-          .watch(provider)
-          .when(
-            loading: () => const LoadingSkeleton.rows(),
-            error: (error, _) => IdentityLoadError(
-              error: error,
-              retry: () => ref.invalidate(provider),
-            ),
-            data: (requests) => requests.isEmpty
-                ? Text(copy.workspaceNoRegistrations)
-                : Column(
-                    mainAxisSize: MainAxisSize.min,
-                    spacing: 12,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (_error case final error?) _ActionError(error),
-                      for (final request in requests)
-                        Wrap(
-                          spacing: 12,
-                          runSpacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            Text(request.email),
-                            TextButton(
-                              onPressed: _approving == null
-                                  ? () => _approve(request.id)
-                                  : null,
-                              child: _approving == request.id
-                                  ? const _BusyIndicator()
-                                  : Text(copy.workspaceApprove),
+      content: pending.when(
+        skipLoadingOnRefresh: false,
+        loading: () => const LoadingSkeleton.rows(),
+        error: (error, _) => IdentityLoadError(
+          error: error,
+          retry: () => ref.invalidate(provider),
+        ),
+        data: (requests) => requests.isEmpty
+            ? Text(copy.workspaceNoRegistrations)
+            : Column(
+                spacing: 12,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_error case final error?) _ActionError(error),
+                  if (profiles.hasError || access.hasError)
+                    IdentityLoadError(
+                      error: profiles.error ?? access.error!,
+                      retry: () {
+                        ref.invalidate(accessProvider);
+                        ref.invalidate(familyChildrenProvider(widget.session));
+                      },
+                    )
+                  else if (children != null && children.isEmpty)
+                    Text(copy.familyAddChildFirst),
+                  for (final request in requests)
+                    Panel(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: 8,
+                        children: [
+                          Text(request.email, style: context.type.titleMedium),
+                          Text(
+                            MaterialLocalizations.of(
+                              context,
+                            ).formatMediumDate(request.requestedAt.toLocal()),
+                          ),
+                          if (invited.contains(request.email.toLowerCase()))
+                            Text(copy.workspaceInvited)
+                          else
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 4,
+                              children: [
+                                FilledButton.tonal(
+                                  onPressed:
+                                      _approving != null ||
+                                          children == null ||
+                                          children.isEmpty ||
+                                          !access.hasValue ||
+                                          access.isLoading
+                                      ? null
+                                      : () => showParentAccessEditor(
+                                          context,
+                                          ref.read(accessProvider.notifier),
+                                          children,
+                                          email: request.email,
+                                        ),
+                                  child: Text(copy.workspaceInvite),
+                                ),
+                                OutlinedButton(
+                                  onPressed: _approving == null
+                                      ? () => _approve(request.id)
+                                      : null,
+                                  child: ActionLabel(
+                                    copy.workspaceApprove,
+                                    busy: _approving == request.id,
+                                  ),
+                                ),
+                              ],
                             ),
-                          ],
-                        ),
-                    ],
-                  ),
-          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+      ),
       actions: [
+        TextButton.icon(
+          onPressed: _approving != null || pending.isLoading
+              ? null
+              : () {
+                  setState(() => _error = null);
+                  ref.invalidate(provider);
+                  ref.invalidate(accessProvider);
+                },
+          icon: const Icon(Icons.refresh),
+          label: Text(copy.workspaceRefresh),
+        ),
         TextButton(
           onPressed: _approving == null
               ? () => Navigator.of(context).pop()

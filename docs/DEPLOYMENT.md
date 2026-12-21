@@ -133,13 +133,21 @@ server {
 }
 ```
 
+## Parent accounts and family invitations
+
 Approved Google and email sign-ins use [Firebase local persistence](https://firebase.google.com/docs/auth/web/auth-state-persistence). The app has no idle or fixed sign-in timer. The SDK refreshes short-lived tokens. Signing out, clearing site data or losing access can require signing in again. Refreshing a page keeps the requested route when the restored identity can access it.
 
 A parent can set or change the six-digit PIN without signing in again. Changing it ends other PIN unlocks. After five incorrect guesses, wait five seconds between tries. **Switch to the child or sign out before handing over the device.** Parent access stays open across web tabs and browser restarts in the same profile. The browser keeps a random marker in local storage and an HttpOnly cookie for up to a year. It never saves the PIN. The API rechecks the device, family access and PIN version. Blocking cookies or local storage can require entering the PIN after a reload. Native PIN unlocks last for the running app session.
 
 Update the API, worker and client together. Revision 13 clears old temporary unlocks once and keeps existing PINs. An audited focus override still requires authentication within five minutes. An override challenge leaves the rest of the parent workspace open.
 
-The first adult to complete verified Firebase sign-in on an empty app database becomes administrator. For email and password registration, verify the address and then sign in. For Google, sign in with the intended adult account. Claim the first account over localhost or a private connection before exposing the site. Later adults request access when they sign in. The administrator approves them in **Settings → Parent registrations**. Approved adults get separate households. Existing installations keep their current administrator.
+The first adult to complete verified Firebase sign-in on an empty app database becomes administrator. For email and password registration, verify the address and then sign in. For Google, sign in with the intended adult account. Claim the first account over localhost or a private connection before exposing the site. Existing installations keep their current administrator.
+
+- **Use Google and a password on one account.** Sign in directly with Google and choose **Settings → Add password**. Confirm the password for the email shown. Both methods use the same [Firebase account](https://firebase.google.com/docs/auth/flutter/account-linking). A shared device unlocked with a parent PIN cannot add a password.
+- **Invite a parent to your family.** In **Settings → Family invitations & access**, select **Invite parent**, enter their email and choose the children to share. Send the one-time link privately. The recipient opens the link and signs in with the verified address within seven days. They can register from that page. No separate administrator approval is needed.
+- **Review new accounts.** New email registrations appear in **Settings → Account approvals (admin)** once verified. Open or refresh the list to check verification. Google sign-in submits the request directly. The administrator can choose **Invite to my family** or **Approve separate family**. A separate family is created on the next ordinary sign-in. An invited parent can still join if their automatically created family is unused. Families with records stay separate.
+
+Update the API and app together. The registration endpoint uses the Firebase token to record the request. The API checks verification for those accounts with Firebase Admin when listing and approving requests. For older registrations that never reached the API, use an invitation link or sign in once to request independent access.
 
 An operator can also approve a verified adult directly from `backend/`. If no administrator exists, that account becomes the administrator.
 

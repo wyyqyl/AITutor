@@ -320,32 +320,25 @@ class ChildProgress extends HookConsumerWidget {
                   LearnerLabel(session: session, child: child),
                 if (parent && detail == 'answers')
                   Wrap(
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 8,
+                    alignment: WrapAlignment.end,
+                    spacing: 4,
                     children: [
-                      Text(c.recentAnswers, style: context.type.titleMedium),
-                      Wrap(
-                        spacing: 4,
-                        children: [
-                          TextButton(
-                            onPressed: () async {
-                              final seed = await showEnglishHistory(
-                                context,
-                                session,
-                                child,
-                              );
-                              if (seed != null && context.mounted) {
-                                _revise(context, seed);
-                              }
-                            },
-                            child: Text(c.enHistory),
-                          ),
-                          TextButton(
-                            onPressed: () => _go(context, 'mistakes'),
-                            child: Text(c.progressMistakes),
-                          ),
-                        ],
+                      TextButton(
+                        onPressed: () async {
+                          final seed = await showEnglishHistory(
+                            context,
+                            session,
+                            child,
+                          );
+                          if (seed != null && context.mounted) {
+                            _revise(context, seed);
+                          }
+                        },
+                        child: Text(c.enHistory),
+                      ),
+                      TextButton(
+                        onPressed: () => _go(context, 'mistakes'),
+                        child: Text(c.progressMistakes),
                       ),
                     ],
                   ),

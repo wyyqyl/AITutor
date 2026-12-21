@@ -21,6 +21,7 @@ class VerifiedIdentity:
     auth_time: datetime
     expires_at: datetime
     verified_email: str | None = None
+    unverified_email: str | None = None
 
 
 class IdentityUnavailable(Exception):
@@ -28,12 +29,17 @@ class IdentityUnavailable(Exception):
 
 
 class IdentityProvider(Protocol):
+    async def verified_emails(self, uids: list[str]) -> dict[str, str]: ...
+
     async def resolve(self, bearer_token: str) -> VerifiedIdentity | None: ...
 
     async def mint_device_token(self, uid: str) -> str: ...
 
 
 class DenyAllIdentity:
+    async def verified_emails(self, uids: list[str]) -> dict[str, str]:
+        raise IdentityUnavailable
+
     async def resolve(self, bearer_token: str) -> VerifiedIdentity | None:
         return None
 

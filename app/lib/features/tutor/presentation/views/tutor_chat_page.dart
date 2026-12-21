@@ -397,13 +397,10 @@ class _Composer extends StatelessWidget {
       await model.send(language);
     }
 
-    String fileStatus(TutorDraftFile file) {
+    String? fileStatus(TutorDraftFile file) {
       if (file.error != null) return c.tutorChatFileFailed;
       if (file.review != null) return c.tutorChatOpenQuestion;
-      if (file.uploaded?.active == true) return c.tutorChatPreparing;
-      return file.local.mime.startsWith('image/')
-          ? c.tutorChatPendingDraft
-          : c.tutorChatPendingFile;
+      return null;
     }
 
     void openFile(TutorDraftFile file) {

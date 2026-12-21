@@ -16,7 +16,9 @@ abstract interface class IdentityCredentials {
   Future<String?> token();
   Future<void> signIn(String email, String password);
   GoogleAttempt<T> googleSignIn<T>(Future<T> Function(String) authorize);
-  Future<void> register(String email, String password);
+  Future<String> register(String email, String password);
+  String? get passwordLinkEmail;
+  Future<void> addPassword(String password);
   Future<void> resetPassword(String email);
   Future<void> exchange(String customToken);
   Future<void> signOut();
@@ -200,18 +202,46 @@ class FirebaseIdentityService implements IdentityCredentials {
   }
 
   @override
-  Future<void> register(String email, String password) => _translate(() async {
-    final auth = await _defaultAuth();
-    final account = await auth.createUserWithEmailAndPassword(
-      email: email,
-      password: password,
-    );
-    _signedOut = true;
-    try {
-      await account.user!.sendEmailVerification();
-    } finally {
-      await auth.signOut();
+  Future<String> register(String email, String password) =>
+      _translate(() async {
+        final auth = await _defaultAuth();
+        final account = await auth.createUserWithEmailAndPassword(
+          email: email,
+          password: password,
+        );
+        _signedOut = true;
+        try {
+          await account.user!.sendEmailVerification();
+          final token = await account.user!.getIdToken();
+          if (token == null) throw const IdentityFailure('FIREBASE_AUTH');
+          return token;
+        } finally {
+          await auth.signOut();
+        }
+      });
+
+  @override
+  String? get passwordLinkEmail {
+    final user = _googleAuth?.currentUser;
+    if (_signedOut ||
+        user == null ||
+        user.uid != _uid ||
+        !user.emailVerified ||
+        user.providerData.any(
+          (provider) => provider.providerId == 'password',
+        )) {
+      return null;
     }
+    return user.email;
+  }
+
+  @override
+  Future<void> addPassword(String password) => _translate(() async {
+    final email = passwordLinkEmail;
+    if (email == null) throw const IdentityFailure('REAUTH_REQUIRED');
+    await _googleAuth!.currentUser!.linkWithCredential(
+      EmailAuthProvider.credential(email: email, password: password),
+    );
   });
 
   @override
@@ -260,6 +290,11 @@ class FirebaseIdentityService implements IdentityCredentials {
       return await operation();
     } on FirebaseAuthException catch (error) {
       throw IdentityFailure(switch (error.code) {
+        'email-already-in-use' ||
+        'provider-already-linked' ||
+        'credential-already-in-use' => 'ACCOUNT_EXISTS',
+        'requires-recent-login' => 'REAUTH_REQUIRED',
+        'weak-password' => 'WEAK_PASSWORD',
         'configuration-not-found' ||
         'operation-not-allowed' => 'SERVICE_CONFIGURATION_REQUIRED',
         'unauthorized-domain' => 'GOOGLE_CONFIGURATION_REQUIRED',

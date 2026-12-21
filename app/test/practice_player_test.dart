@@ -915,6 +915,8 @@ void main() {
       await _tap(tester, 'Submit');
       expect(session.practice.modes, [PracticeResponseMode.paper]);
       expect(find.text('Needs review'), findsOneWidget);
+      expect(find.text('Answer saved'), findsNothing);
+      expect(find.byType(TextField), findsNothing);
       expect(find.text('Show answer'), findsOneWidget);
     },
   );

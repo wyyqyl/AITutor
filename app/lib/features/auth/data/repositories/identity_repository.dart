@@ -23,6 +23,8 @@ abstract interface class IdentityRepository {
   });
   GoogleSignIn signInParentWithGoogle({String? invitation});
   Future<void> registerParent(String email, String password);
+  String? get passwordLinkEmail;
+  Future<void> addPassword(String password);
   Future<void> resetPassword(String email);
   Future<IdentityActor> pairDevice(String code);
   Future<List<ParentAccessDto>> parentAccessRequests();
@@ -158,8 +160,21 @@ class FirebaseIdentityRepository implements IdentityRepository {
   }
 
   @override
-  Future<void> registerParent(String email, String password) =>
-      _credentials.register(email, password);
+  Future<void> registerParent(String email, String password) async {
+    final token = await _credentials.register(email, password);
+    try {
+      await _transport.read(() => _api.registerParent('Bearer $token'));
+    } on IdentityFailure {
+      throw const IdentityFailure('REGISTRATION_INCOMPLETE');
+    }
+  }
+
+  @override
+  String? get passwordLinkEmail => _credentials.passwordLinkEmail;
+
+  @override
+  Future<void> addPassword(String password) =>
+      _credentials.addPassword(password);
 
   @override
   Future<void> resetPassword(String email) => _credentials.resetPassword(email);

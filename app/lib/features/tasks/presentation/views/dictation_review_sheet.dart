@@ -213,10 +213,8 @@ class _WordReviewState extends State<_WordReview> {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    _cards.isEmpty ? c.empty : c.dictationPickHint,
-                    style: context.type.bodyLarge,
-                  ),
+                  if (_cards.isEmpty)
+                    Text(c.empty, style: context.type.bodyLarge),
                   if (widget.chinese && _lines.any((words) => words.length > 1))
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
@@ -446,11 +444,12 @@ class _WordReviewState extends State<_WordReview> {
           children: [
             const IconTile(Icons.task_alt, size: 56),
             Text(
-              again.isEmpty ? c.dictationReviewedAll : c.dictationTryAgain,
+              again.isEmpty
+                  ? c.dictationReviewedAll
+                  : c.dictationRetryCount(again.length),
               style: context.type.headlineSmall,
               textAlign: TextAlign.center,
             ),
-            if (again.isNotEmpty) Text(c.dictationRetryCount(again.length)),
           ],
         ),
       ),

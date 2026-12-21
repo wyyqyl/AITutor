@@ -129,6 +129,11 @@ async def remove_parent(member: UUID, actor: FamilyOwner, service: Service) -> N
     await family_access.change(service, actor, member, None)
 
 
+@router.post("/parent-access/requests", operation_id="registerParent", status_code=204)
+async def register_parent(service: Service, token: BearerToken) -> None:
+    await access.register(service, token)
+
+
 @router.get("/parent-access/requests", operation_id="pendingParentAccess")
 async def parent_access_requests(
     actor: Administrator, service: Service

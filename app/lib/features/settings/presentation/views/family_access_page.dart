@@ -11,6 +11,37 @@ import '../view_models/family_access_view_model.dart';
 import '../view_models/family_view_models.dart';
 import 'family_settings.dart';
 
+Future<void> showParentAccessEditor(
+  BuildContext context,
+  FamilyAccessViewModel model,
+  List<Child> children, {
+  String? member,
+  String? email,
+  List<String> selected = const [],
+}) async {
+  final link = await showWorkspaceDialog<Uri>(
+    context: context,
+    dismissible: false,
+    builder: (_) => _ParentAccessEditor(
+      children: children,
+      email: email,
+      selected: selected,
+      editing: member != null,
+      save: (address, grants) async {
+        if (member == null) return model.invite(address, grants);
+        await model.updateGrants(member, grants);
+        return null;
+      },
+    ),
+  );
+  if (context.mounted && link != null) {
+    await showWorkspaceDialog<void>(
+      context: context,
+      builder: (_) => _ShareInvite(link: link),
+    );
+  }
+}
+
 class FamilyAccessPage extends ConsumerStatefulWidget {
   const FamilyAccessPage({super.key, required this.session});
   final IdentitySession session;
@@ -21,38 +52,6 @@ class FamilyAccessPage extends ConsumerStatefulWidget {
 
 class _FamilyAccessPageState extends ConsumerState<FamilyAccessPage> {
   String? _removing;
-
-  Future<void> _change(
-    List<Child> children, {
-    String? member,
-    String? email,
-    List<String> selected = const [],
-  }) async {
-    final model = ref.read(
-      familyAccessViewModelProvider(widget.session).notifier,
-    );
-    final link = await showWorkspaceDialog<Uri>(
-      context: context,
-      dismissible: false,
-      builder: (_) => _ParentAccessEditor(
-        children: children,
-        email: email,
-        selected: selected,
-        editing: member != null,
-        save: (address, grants) async {
-          if (member == null) return model.invite(address, grants);
-          await model.updateGrants(member, grants);
-          return null;
-        },
-      ),
-    );
-    if (mounted && link != null) {
-      await showWorkspaceDialog<void>(
-        context: context,
-        builder: (_) => _ShareInvite(link: link),
-      );
-    }
-  }
 
   Future<void> _remove({
     required String id,
@@ -120,22 +119,30 @@ class _FamilyAccessPageState extends ConsumerState<FamilyAccessPage> {
             },
           ),
         if (access.value case final family?) ...[
-          Row(
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
             spacing: 8,
+            runSpacing: 8,
             children: [
-              Expanded(child: SectionTitle(copy.familyParents)),
+              SectionTitle(
+                family.parents.isEmpty && family.invitations.isNotEmpty
+                    ? copy.familyPending
+                    : copy.familyParents,
+              ),
               FilledButton.tonalIcon(
                 onPressed: busy || children.isEmpty
                     ? null
-                    : () => _change(children),
+                    : () => showParentAccessEditor(context, model, children),
                 icon: const Icon(Icons.person_add_alt),
                 label: Text(copy.familyInvite),
               ),
             ],
           ),
-          if (children.isEmpty && !profiles.isLoading)
-            Text(copy.familyAddChildFirst, style: context.type.bodyMedium),
-          if (family.parents.isEmpty) Text(copy.familyNoParents),
+          if (profiles.hasValue && children.isEmpty)
+            Text(copy.familyAddChildFirst)
+          else if (family.parents.isEmpty && family.invitations.isEmpty)
+            Text(copy.familyNoParents),
           for (final parent in family.parents)
             _AccessTile(
               email: parent.email,
@@ -144,7 +151,9 @@ class _FamilyAccessPageState extends ConsumerState<FamilyAccessPage> {
               removing: _removing == parent.id,
               onEdit: busy || children.isEmpty
                   ? null
-                  : () => _change(
+                  : () => showParentAccessEditor(
+                      context,
+                      model,
                       children,
                       member: parent.id,
                       email: parent.email,
@@ -161,8 +170,8 @@ class _FamilyAccessPageState extends ConsumerState<FamilyAccessPage> {
               editLabel: copy.familyEdit,
               removeLabel: copy.familyRevoke,
             ),
-          SectionTitle(copy.familyPending),
-          if (family.invitations.isEmpty) Text(copy.familyNoInvites),
+          if (family.parents.isNotEmpty && family.invitations.isNotEmpty)
+            SectionTitle(copy.familyPending),
           for (final invitation in family.invitations)
             _AccessTile(
               email: invitation.email,
@@ -177,7 +186,9 @@ class _FamilyAccessPageState extends ConsumerState<FamilyAccessPage> {
               removing: _removing == invitation.id,
               onEdit: busy || children.isEmpty
                   ? null
-                  : () => _change(
+                  : () => showParentAccessEditor(
+                      context,
+                      model,
                       children,
                       email: invitation.email,
                       selected: invitation.children,
@@ -218,30 +229,46 @@ class _AccessTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Panel(
-    padding: EdgeInsets.zero,
-    child: ListTile(
-      leading: IconTile(icon),
-      title: Text(email, maxLines: 2, overflow: TextOverflow.ellipsis),
-      subtitle: details.isEmpty ? null : Text(details),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          IconButton(
-            tooltip: editLabel,
-            onPressed: onEdit,
-            icon: Icon(
-              icon == Icons.mail_outline ? Icons.link : Icons.edit_outlined,
+    child: OverflowBar(
+      alignment: MainAxisAlignment.spaceBetween,
+      overflowAlignment: OverflowBarAlignment.end,
+      spacing: 12,
+      overflowSpacing: 8,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 12,
+          children: [
+            IconTile(icon),
+            Flexible(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(email, style: context.type.titleMedium),
+                  if (details.isNotEmpty) Text(details),
+                ],
+              ),
             ),
-          ),
-          IconButton(
-            tooltip: removeLabel,
-            onPressed: onRemove,
-            icon: removing
-                ? const ActionSpinner(size: 20)
-                : const Icon(Icons.person_remove_outlined),
-          ),
-        ],
-      ),
+          ],
+        ),
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            TextButton(onPressed: onEdit, child: Text(editLabel)),
+            IconButton(
+              tooltip: removeLabel,
+              onPressed: onRemove,
+              icon: removing
+                  ? const ActionSpinner(size: 20)
+                  : Icon(
+                      icon == Icons.mail_outline
+                          ? Icons.close
+                          : Icons.person_remove_outlined,
+                    ),
+            ),
+          ],
+        ),
+      ],
     ),
   );
 }
@@ -297,7 +324,7 @@ class _ParentAccessEditorState extends State<_ParentAccessEditor> {
   @override
   Widget build(BuildContext context) {
     final copy = context.copy;
-    final replacing = widget.email != null && !widget.editing;
+    final replacing = widget.selected.isNotEmpty && !widget.editing;
     return PopScope(
       canPop: !_busy,
       child: SheetPanel(
@@ -315,13 +342,16 @@ class _ParentAccessEditorState extends State<_ParentAccessEditor> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: 4,
             children: [
-              if (widget.editing || replacing)
+              if (widget.email != null)
                 Text(widget.email!)
               else
                 TextFormField(
                   controller: _email,
                   enabled: !_busy,
-                  decoration: InputDecoration(labelText: copy.identityEmail),
+                  decoration: InputDecoration(
+                    labelText: copy.identityEmail,
+                    counterText: '',
+                  ),
                   keyboardType: TextInputType.emailAddress,
                   maxLength: 320,
                   validator: (value) =>
@@ -331,7 +361,7 @@ class _ParentAccessEditorState extends State<_ParentAccessEditor> {
                       : copy.familyInvalidEmail,
                 ),
               if (replacing) Text(copy.familyReplaceNotice),
-              SectionTitle(copy.identityChildren),
+              SectionTitle(copy.familyChooseChildren),
               for (final child in widget.children)
                 CheckboxListTile(
                   controlAffinity: ListTileControlAffinity.leading,

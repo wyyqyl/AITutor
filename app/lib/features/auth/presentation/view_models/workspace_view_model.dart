@@ -39,6 +39,11 @@ class WorkspaceCommands {
       (await _session.withIdentity((repo) => repo.workspaceOptions()))
           .canUnlock;
 
+  String? get passwordLinkEmail => _session.repository.passwordLinkEmail;
+
+  Future<void> addPassword(String password) =>
+      _session.withIdentity((repo) => repo.addPassword(password));
+
   Future<void> setPin(String pin) =>
       _session.withIdentity((repo) => repo.setWorkspacePin(pin));
 
