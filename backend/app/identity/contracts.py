@@ -121,4 +121,3 @@ class WorkspacePin(BaseModel):
 
 class WorkspaceGrant(BaseModel):
     token: Annotated[str, Field(repr=False)]
-    expires_at: datetime

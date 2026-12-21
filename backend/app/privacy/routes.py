@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from app.focus.ledger import execute, row
 from app.identity.contracts import IdentityProblem
 from app.identity.errors import Failure
-from app.identity.routes import FreshOwner, Parent, Service, no_store
+from app.identity.routes import FamilyOwner, Parent, Service, no_store
 from app.materials.files import file_path
 from app.privacy import contracts as dto
 from app.privacy.export import export_child
@@ -52,7 +52,7 @@ async def retention(
 async def set_retention(
     child: UUID,
     body: dto.RetentionChange,
-    actor: FreshOwner,
+    actor: FamilyOwner,
     service: Service,
     request: Request,
 ) -> dto.RetentionView:
@@ -87,7 +87,7 @@ async def set_retention(
 
 
 @router.get("/export", operation_id="exportChildData")
-async def export(child: UUID, actor: FreshOwner, service: Service) -> dto.ChildExport:
+async def export(child: UUID, actor: FamilyOwner, service: Service) -> dto.ChildExport:
     return await export_child(service, actor, child)
 
 
@@ -106,7 +106,7 @@ async def export(child: UUID, actor: FreshOwner, service: Service) -> dto.ChildE
 async def export_file(
     child: UUID,
     material: UUID,
-    actor: FreshOwner,
+    actor: FamilyOwner,
     service: Service,
     request: Request,
 ) -> Response:
@@ -145,7 +145,7 @@ async def export_file(
 async def delete(
     child: UUID,
     body: dto.DeleteChild,
-    actor: FreshOwner,
+    actor: FamilyOwner,
     service: Service,
 ) -> dto.DeletionReceipt:
     scope = {"household": actor.household_id, "child": child}
@@ -163,7 +163,7 @@ async def delete(
 
 
 @router.get("/deletion", operation_id="getChildDeletionReceipt")
-async def deletion(child: UUID, actor: FreshOwner, service: Service) -> dto.DeletionReceipt:
+async def deletion(child: UUID, actor: FamilyOwner, service: Service) -> dto.DeletionReceipt:
     async with service.engine.connect() as db:
         return await _receipt(db, {"household": actor.household_id, "child": child})
 

@@ -9,6 +9,16 @@ import 'package:ai_tutor/core/navigation/paths.dart';
 import 'package:ai_tutor/features/settings/presentation/views/identity_settings.dart';
 import 'package:ai_tutor/features/settings/presentation/views/family_access_page.dart';
 
+Future<String?> restoreRoute(IdentitySession session, Uri uri) async {
+  // Keep the original URL until the server has resolved the signed-in role.
+  try {
+    await session.connect();
+  } catch (_) {
+    // The sign-in screen provides connection errors and retry.
+  }
+  return redirectIdentity(session, uri);
+}
+
 String? redirectIdentity(IdentitySession session, Uri uri) {
   final path = uri.normalizePath().path;
   final screen = WorkspaceScreen.forPath(path);

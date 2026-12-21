@@ -49,7 +49,6 @@ def test_administrator_approves_verified_registrations(world):
         [request] = [record for record in pending if record["email"] == email]
         approval = f"{PARENT_ACCESS}/requests/{request['id']}/approve"
         stale = provider.credential(owner_uid, age=timedelta(minutes=6))
-        assert client.post(approval, headers=stale).json()["code"] == "REAUTH_REQUIRED"
         assert (
             client.post(approval, headers=provider.credential(other_uid)).json()["code"]
             == "ADMIN_REQUIRED"
@@ -67,8 +66,8 @@ def test_administrator_approves_verified_registrations(world):
             item["id"] == request["id"]
             for item in client.get(f"{PARENT_ACCESS}/requests", headers=pin_admin).json()
         )
-        for _ in range(2):
-            assert client.post(approval, headers=pin_admin).status_code == 204
+        for admin in (stale, pin_admin):
+            assert client.post(approval, headers=admin).status_code == 204
         assert client.post(PARENT_ACCESS, headers=applicant).status_code == 200
         assert client.get(WORKSPACE, headers=applicant).json()["can_approve"] is False
         assert client.get(f"/api/v1/children/{owned}", headers=applicant).status_code == 404
@@ -85,7 +84,52 @@ def test_administrator_approves_verified_registrations(world):
         engine.dispose()
 
 
-def test_switch_and_pin_enforce_device_scope_fresh_actions_and_expiry(world):
+def test_browser_reload_rechecks_the_original_workspace_grant(world):
+    client, provider, (uid, _) = world
+    parent = provider.credential(uid)
+    pin = {"pin": "582741"}
+    assert client.put(f"{WORKSPACE}/pin", headers=parent, json=pin).status_code == 204
+    child = create_child(client, parent, "Synthetic shared child")
+    path = f"/api/v1/children/{child}/workspace"
+    opened = client.post(path, headers=key(parent)).json()
+    shared = provider.exchange(opened)
+    other = provider.exchange(client.post(path, headers=key(parent)).json())
+    unlock = f"{WORKSPACE}/unlock"
+    tab = {**shared, "X-Workspace-Session": str(uuid4())}
+    assert client.get(unlock, headers=tab).status_code == 403
+    issued = client.post(unlock, headers=tab, json=pin)
+    cookie = issued.headers["set-cookie"].lower()
+    assert "httponly" in cookie and "samesite=strict" in cookie and f"path={unlock}" in cookie
+    assert client.get("/api/v1/me", headers=shared).json()["role"] == "child"
+    for invalid in (shared, {**tab, "X-Workspace-Session": str(uuid4())}, {**tab, **other}):
+        assert client.get(unlock, headers=invalid).json()["code"] == "WORKSPACE_LOCKED"
+    provider.clock.instant += timedelta(days=120)
+    assert client.get(unlock, headers=tab).status_code == 401
+    shared = provider.exchange(opened)
+    tab.update(shared)
+    resumed = client.get(unlock, headers=tab)
+    assert resumed.status_code == 200 and resumed.json() == issued.json()
+    assert "set-cookie" not in resumed.headers and resumed.headers["cache-control"] == "no-store"
+    assert (
+        client.delete(
+            unlock, headers={**shared, "X-Workspace-Unlock": resumed.json()["token"]}
+        ).status_code
+        == 204
+    )
+    assert client.get(unlock, headers=tab).status_code == 403
+    assert client.post(unlock, headers=tab, json=pin).status_code == 200
+    assert (
+        client.put(
+            f"{WORKSPACE}/pin",
+            headers=provider.credential(uid, age=timedelta(days=120)),
+            json={"pin": "734825"},
+        ).status_code
+        == 204
+    )
+    assert client.get(unlock, headers=tab).status_code == 403
+
+
+def test_pin_keeps_current_device_and_revokes_other_grants(world):
     client, provider, (uid, foreign_uid) = world
     parent = provider.credential(uid)
     stale_parent = provider.credential(uid, age=timedelta(minutes=6))
@@ -96,10 +140,9 @@ def test_switch_and_pin_enforce_device_scope_fresh_actions_and_expiry(world):
     first_key = key(stale_parent)
     assert client.post(path, headers=key(foreign)).status_code == 404
     assert (
-        client.put(f"{WORKSPACE}/pin", headers=stale_parent, json={"pin": "582741"}).json()["code"]
-        == "REAUTH_REQUIRED"
+        client.put(f"{WORKSPACE}/pin", headers=stale_parent, json={"pin": "582741"}).status_code
+        == 204
     )
-    assert client.put(f"{WORKSPACE}/pin", headers=parent, json={"pin": "582741"}).status_code == 204
     opened = client.post(path, headers=first_key).json()
     assert client.post(path, headers=first_key).json()["device_id"] == opened["device_id"]
     shared = provider.exchange(opened)
@@ -130,7 +173,7 @@ def test_switch_and_pin_enforce_device_scope_fresh_actions_and_expiry(world):
         client.post(f"{WORKSPACE}/unlock", headers=sibling, json={"pin": "582741"}).status_code
         == 429
     )
-    provider.clock.instant += timedelta(minutes=15)
+    provider.clock.instant += timedelta(seconds=5)
 
     def unlock():
         result = client.post(f"{WORKSPACE}/unlock", headers=shared, json={"pin": "582741"})
@@ -149,24 +192,34 @@ def test_switch_and_pin_enforce_device_scope_fresh_actions_and_expiry(world):
         )
     provider.clock.instant += timedelta(minutes=5)
     assert client.get("/api/v1/children", headers=parent_on_shared).status_code == 200
-    assert issue(client, parent_on_shared, child).json()["code"] == "REAUTH_REQUIRED"
+    assert issue(client, parent_on_shared, child).status_code == 201
+    override = client.post(
+        f"/api/v1/children/{child}/overrides",
+        headers=key(parent_on_shared),
+        json={"session_id": str(uuid4()), "duration_minutes": 1},
+    )
+    assert override.json()["code"] == "REAUTH_REQUIRED"
     assert client.delete(f"{WORKSPACE}/unlock", headers=parent_on_shared).status_code == 204
     assert client.get("/api/v1/me", headers=parent_on_shared).json()["code"] == "WORKSPACE_LOCKED"
     assert client.get("/api/v1/me", headers=shared).json()["role"] == "child"
 
     old_unlock = unlock()
+    other = client.post(f"{WORKSPACE}/unlock", headers=sibling, json={"pin": "582741"}).json()
+    sibling_grant = {**sibling, "X-Workspace-Unlock": other["token"]}
+    provider.clock.instant += timedelta(minutes=30)
     assert (
         client.put(f"{WORKSPACE}/pin", headers=old_unlock, json={"pin": "734825"}).status_code
         == 204
     )
-    assert client.get("/api/v1/me", headers=old_unlock).json()["code"] == "WORKSPACE_LOCKED"
+    assert client.get("/api/v1/me", headers=old_unlock).json()["role"] == "parent"
+    assert client.get("/api/v1/me", headers=sibling_grant).json()["code"] == "WORKSPACE_LOCKED"
+    assert (
+        client.post(f"{WORKSPACE}/unlock", headers=shared, json={"pin": "582741"}).json()["code"]
+        == "INCORRECT_PIN"
+    )
     result = client.post(f"{WORKSPACE}/unlock", headers=shared, json={"pin": "734825"})
-    fresh_unlock = {**shared, "X-Workspace-Unlock": result.json()["token"]}
-    provider.clock.instant += timedelta(minutes=30)
-    assert client.get("/api/v1/me", headers=fresh_unlock).json()["code"] == "WORKSPACE_LOCKED"
-    token = client.post(f"{WORKSPACE}/unlock", headers=shared, json={"pin": "734825"}).json()[
-        "token"
-    ]
+    token = result.json()["token"]
+    assert client.get("/api/v1/me", headers=old_unlock).json()["code"] == "WORKSPACE_LOCKED"
     assert (
         client.delete(
             f"/api/v1/devices/{opened['device_id']}",

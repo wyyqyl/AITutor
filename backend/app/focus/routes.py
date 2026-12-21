@@ -8,7 +8,7 @@ from app.focus import ledger, policy, sessions
 from app.focus.support import Locale, SupportAction, SupportSignal, feedback, fixed_support
 from app.identity.contracts import IdentityProblem
 from app.identity.errors import Failure
-from app.identity.routes import FreshParent, Parent, RequestKey, Service, SignedIn, no_store
+from app.identity.routes import Parent, RequestKey, Service, SignedIn, no_store
 
 router = APIRouter(
     prefix="/api/v1/children/{child_id}",
@@ -53,13 +53,12 @@ async def get_policy(child_id: UUID, actor: SignedIn, service: Service) -> dto.P
 async def put_policy(
     child_id: UUID,
     change: dto.PolicyChange,
-    actor: FreshParent,
+    actor: Parent,
     service: Service,
     key: RequestKey,
 ) -> dto.PolicyView:
     async with service.engine.begin() as db:
         await service.scoped_child(db, actor, child_id, lock=True)
-        service.require_fresh_parent(actor)
         return await policy.change(db, child_id, actor, change, key, service.clock.now())
 
 
@@ -74,7 +73,7 @@ async def get_usage(child_id: UUID, actor: Parent, service: Service) -> dto.Usag
 async def grant_override(
     child_id: UUID,
     change: dto.OverrideChange,
-    actor: FreshParent,
+    actor: Parent,
     service: Service,
     key: RequestKey,
 ) -> dto.OverrideView:
@@ -92,11 +91,10 @@ async def grant_override(
     status_code=204,
 )
 async def approve_next_activity(
-    child_id: UUID, exercise_id: UUID, actor: FreshParent, service: Service, key: RequestKey
+    child_id: UUID, exercise_id: UUID, actor: Parent, service: Service, key: RequestKey
 ) -> Response:
     async with service.engine.begin() as db:
         child = await service.scoped_child(db, actor, child_id, lock=True)
-        service.require_fresh_parent(actor)
         if not child["enabled"]:
             raise Failure.CHILD_DISABLED.error()
         await sessions.approve_next(db, child_id, exercise_id, actor, key, service.clock.now())

@@ -428,14 +428,9 @@ class _Repository
       (isParent: false, childId: id);
 
   @override
-  Future<({IdentityActor actor, DateTime expiresAt})> unlockParentWorkspace(
-    String pin,
-  ) async {
+  Future<IdentityActor> unlockParentWorkspace(String pin) async {
     if (pin != '582741') throw const IdentityFailure('INCORRECT_PIN');
-    return (
-      actor: (isParent: true, childId: null),
-      expiresAt: DateTime.now().add(const Duration(minutes: 30)),
-    );
+    return (isParent: true, childId: null);
   }
 
   @override
@@ -4951,7 +4946,7 @@ void main() {
     await expectLater(
       session.request(
         Future.value(null),
-        (_) async => throw const IdentityFailure('REAUTH_REQUIRED'),
+        (_) async => throw const IdentityFailure('WORKSPACE_LOCKED'),
       ),
       throwsA(isA<IdentityFailure>()),
     );

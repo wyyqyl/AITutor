@@ -57,7 +57,6 @@ def test_export_delete_retry_and_restore_replay(world, tmp_path):
     assert paper.status_code == 204
     private_url = f"{privacy}/files/{private_id}"
     stale = identity.credential(owner, age=timedelta(minutes=10))
-    assert client.get(f"{privacy}/export", headers=stale).status_code == 403
     assert client.get(f"{privacy}/export", headers=profile).status_code == 403
     assert client.get(f"{privacy}/export", headers=other).status_code == 404
     assert client.get(f"{privacy}/files/{sibling_id}", headers=parent).status_code == 404
@@ -79,7 +78,7 @@ def test_export_delete_retry_and_restore_replay(world, tmp_path):
             )
 
     generated = client.portal.call(generate_tutor_question)
-    exported = client.get(f"{privacy}/export", headers=parent)
+    exported = client.get(f"{privacy}/export", headers=stale)
     assert exported.status_code == 200, exported.text
     assert exported.headers["cache-control"] == "no-store"
     payload = exported.json()
@@ -96,7 +95,6 @@ def test_export_delete_retry_and_restore_replay(world, tmp_path):
     assert "Synthetic sibling" not in exported.text
 
     body = {"confirmation": "Synthetic privacy child"}
-    assert client.post(f"{privacy}/delete", headers=stale, json=body).status_code == 403
     assert client.post(f"{privacy}/delete", headers=other, json=body).status_code == 404
     assert (
         client.post(f"{privacy}/delete", headers=parent, json={"confirmation": "wrong"}).status_code
@@ -104,7 +102,7 @@ def test_export_delete_retry_and_restore_replay(world, tmp_path):
     )
     job = client.portal.call(jobs.claim, engine, identity.clock)
     assert job and str(job["id"]) == private_id
-    deleted = client.post(f"{privacy}/delete", headers=parent, json=body)
+    deleted = client.post(f"{privacy}/delete", headers=stale, json=body)
     assert deleted.status_code == 202, deleted.text
     assert deleted.json()["state"] == "queued"
     assert client.post(f"{privacy}/delete", headers=parent, json=body).json() == deleted.json()

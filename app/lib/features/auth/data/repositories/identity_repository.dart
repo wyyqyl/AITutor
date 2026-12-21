@@ -10,11 +10,12 @@ import 'package:ai_tutor/features/settings/data/models/family.dart';
 
 import '../services/firebase_identity_service.dart';
 import '../services/identity_api.dart';
+import '../services/workspace_session.dart';
 
 part 'identity_repository.g.dart';
 
 abstract interface class IdentityRepository {
-  Future<IdentityActor?> restore();
+  Future<RestoredIdentity?> restore();
   Future<IdentityActor> signInParent(
     String email,
     String password, {
@@ -31,7 +32,7 @@ abstract interface class IdentityRepository {
   Future<void> setWorkspacePin(String pin);
   Future<String> childWorkspaceToken(String id);
   Future<IdentityActor> activateChildWorkspace(String token, String id);
-  Future<WorkspaceAccess> unlockParentWorkspace(String pin);
+  Future<IdentityActor> unlockParentWorkspace(String pin);
   void forgetWorkspaceUnlock();
   Future<void> signOut();
 }
@@ -44,11 +45,19 @@ Future<IdentityRepository> identityRepository(Ref ref) async {
     await credentials,
     transport,
     IdentityApi(transport.dio),
+    WorkspaceSession(),
   );
 }
 
 class FirebaseIdentityRepository implements IdentityRepository {
-  FirebaseIdentityRepository(this._credentials, this._transport, this._api);
+  FirebaseIdentityRepository(
+    this._credentials,
+    this._transport,
+    this._api,
+    this._session,
+  );
+
+  final WorkspaceSession _session;
 
   final IdentityCredentials _credentials;
   final ApiTransport _transport;
@@ -58,10 +67,28 @@ class FirebaseIdentityRepository implements IdentityRepository {
   final _workspacePreferences = SharedPreferencesAsync();
 
   @override
-  Future<IdentityActor?> restore() async {
-    if (!await _credentials.restore()) return null;
+  Future<RestoredIdentity?> restore() async {
+    if (!await _credentials.restore()) {
+      _session.clear();
+      return null;
+    }
     try {
-      return await _currentActor();
+      final actor = await _currentActor();
+      final session = _session.id;
+      if (actor.isParent || session == null) {
+        _session.clear();
+        return (actor: actor, workspace: null);
+      }
+      try {
+        final grant = await _transport.read(
+          () => _api.resumeWorkspace(session),
+        );
+        return (actor: actor, workspace: await _activateWorkspace(grant));
+      } on IdentityFailure catch (error) {
+        if (error.code != 'WORKSPACE_LOCKED') rethrow;
+        forgetWorkspaceUnlock();
+        return (actor: actor, workspace: null);
+      }
     } on IdentityFailure catch (error) {
       if (error.code != 'AUTH_REQUIRED') rethrow;
       await signOut();
@@ -71,11 +98,12 @@ class FirebaseIdentityRepository implements IdentityRepository {
 
   @override
   Future<void> signOut() async {
+    _session.clear();
     if (_transport.workspaceUnlocked) {
       try {
         await _transport.read(_api.lockWorkspace);
       } on IdentityFailure {
-        // The server grant also expires independently of this client.
+        // The browser marker was cleared even if the server is offline.
       } finally {
         forgetWorkspaceUnlock();
       }
@@ -225,15 +253,24 @@ class FirebaseIdentityRepository implements IdentityRepository {
   }
 
   @override
-  Future<WorkspaceAccess> unlockParentWorkspace(String pin) async {
+  Future<IdentityActor> unlockParentWorkspace(String pin) async {
+    final session = _session.create();
     final grant = await _transport.read(
-      () => _api.unlockWorkspace(PinRequest(pin: pin)),
+      () => _api.unlockWorkspace(PinRequest(pin: pin), session),
     );
+    final parent = await _activateWorkspace(grant);
+    if (session != null) _session.save(session);
+    return parent;
+  }
+
+  Future<IdentityActor> _activateWorkspace(WorkspaceGrantDto grant) async {
     _transport.setWorkspaceGrant(grant.token);
     try {
       final parent = await _currentActor();
-      if (!parent.isParent) throw const IdentityFailure('AUTH_REQUIRED');
-      return (actor: parent, expiresAt: grant.expiresAt);
+      if (!parent.isParent) {
+        throw const IdentityFailure('WORKSPACE_LOCKED');
+      }
+      return parent;
     } catch (_) {
       forgetWorkspaceUnlock();
       rethrow;
@@ -241,7 +278,10 @@ class FirebaseIdentityRepository implements IdentityRepository {
   }
 
   @override
-  void forgetWorkspaceUnlock() => _transport.setWorkspaceGrant(null);
+  void forgetWorkspaceUnlock() {
+    _session.clear();
+    _transport.setWorkspaceGrant(null);
+  }
 
   static IdentityActor _actor(ActorDto value) =>
       (isParent: value.role == 'parent', childId: value.childId);

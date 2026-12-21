@@ -17,7 +17,6 @@ from app.runtime import Clock, IdentityProvider, VerifiedIdentity
 
 PAIRING_TTL = timedelta(minutes=5)
 FRESH_AUTH = timedelta(minutes=5)
-WORKSPACE_GRANT_TTL = timedelta(minutes=30)
 MAX_PAIRING_ATTEMPTS = 12
 
 
@@ -180,20 +179,18 @@ class IdentityService:
     async def _unlocked_parent(self, connection, device, unlock: str, children) -> Actor:
         if not re.fullmatch(r"[A-Za-z0-9_-]{43}", unlock):
             raise Failure.WORKSPACE_LOCKED.error()
-        now = self.clock.now()
         grant = await _row(
             connection,
             """
-            SELECT w.parent_id, w.grant_digest, w.grant_expires_at, m.is_admin
+            SELECT w.parent_id, w.grant_digest, w.grant_issued_at, m.is_admin
             FROM shared_workspaces w
             JOIN workspace_pins p ON p.parent_id = w.parent_id AND p.version = w.pin_version
             JOIN parent_memberships m ON m.id = w.parent_id
             WHERE w.device_id = :device AND m.household_id = :household
-                AND w.grant_expires_at > :now AND m.revoked_at IS NULL
+                AND w.grant_issued_at IS NOT NULL AND m.revoked_at IS NULL
             """,
             device=device["id"],
             household=device["household_id"],
-            now=now,
         )
         if grant is None or not hmac.compare_digest(
             grant["grant_digest"], self._digest("workspace-grant", device["id"], unlock)
@@ -203,7 +200,7 @@ class IdentityService:
             grant["parent_id"],
             device["household_id"],
             "parent",
-            grant["grant_expires_at"] - WORKSPACE_GRANT_TTL,
+            grant["grant_issued_at"],
             is_admin=grant["is_admin"],
             pin_device_id=device["id"],
             child_ids=children,
@@ -374,7 +371,7 @@ class IdentityService:
                 )
                 await db.execute(
                     text("""
-                    UPDATE shared_workspaces w SET grant_digest=NULL,grant_expires_at=NULL,pin_version=NULL
+                    UPDATE shared_workspaces w SET grant_digest=NULL,grant_issued_at=NULL,pin_version=NULL
                     FROM devices d WHERE d.id=w.device_id AND d.household_id=:household AND d.child_id=:child
                 """),
                     scope,

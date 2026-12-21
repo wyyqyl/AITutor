@@ -9,10 +9,10 @@ from sqlalchemy import text
 
 from app.identity import contracts as dto
 from app.identity.errors import Failure
-from app.identity.service import WORKSPACE_GRANT_TTL, Actor, IdentityService, _event, _row
+from app.identity.service import Actor, IdentityService, _event, _row
 
 PIN_ATTEMPTS = 5
-PIN_WINDOW = timedelta(minutes=15)
+PIN_RETRY_SECONDS = 5
 
 
 async def options(service: IdentityService, actor: Actor) -> dto.WorkspaceOptions:
@@ -155,7 +155,7 @@ async def _pin_digest(service: IdentityService, parent_id: UUID, pin: str, salt:
     return await asyncio.to_thread(hashlib.pbkdf2_hmac, "sha256", peppered, salt, 600_000)
 
 
-async def set_pin(service: IdentityService, actor: Actor, pin: str) -> None:
+async def set_pin(service: IdentityService, actor: Actor, pin: str, token: str) -> None:
     salt = secrets.token_bytes(16)
     digest = await _pin_digest(service, actor.id, pin, salt)
     async with service.engine.begin() as connection:
@@ -169,6 +169,24 @@ async def set_pin(service: IdentityService, actor: Actor, pin: str) -> None:
             """),
             {"id": actor.id, "salt": salt, "digest": digest},
         )
+        if actor.pin_device_id is not None:
+            # Only the session changing its own PIN survives the version bump.
+            updated = await connection.execute(
+                text("""
+                    UPDATE shared_workspaces w SET pin_version = p.version
+                    FROM workspace_pins p
+                    WHERE w.parent_id = p.parent_id AND p.parent_id = :parent
+                        AND w.device_id = :device AND w.grant_digest = :digest
+                        AND w.pin_version = p.version - 1
+                """),
+                {
+                    "parent": actor.id,
+                    "device": actor.pin_device_id,
+                    "digest": service._digest("workspace-grant", actor.pin_device_id, token),
+                },
+            )
+            if not updated.rowcount:
+                raise Failure.WORKSPACE_LOCKED.error()
         await _event(
             connection,
             actor.household_id,
@@ -199,9 +217,9 @@ async def unlock_parent(service: IdentityService, actor: Actor, pin: str) -> dto
         now = service.clock.now()
         window = record["window_started_at"]
         failures = record["failures"]
-        if window is None or window + PIN_WINDOW <= now:
-            window, failures = now, 0
-        if failures >= PIN_ATTEMPTS:
+        if window is None or window + timedelta(minutes=1) <= now:
+            failures = 0
+        elif failures >= PIN_ATTEMPTS and window + timedelta(seconds=PIN_RETRY_SECONDS) > now:
             raise Failure.PIN_RATE_LIMIT.error()
         actual = await _pin_digest(service, record["parent_id"], pin, record["salt"])
         valid = hmac.compare_digest(actual, record["digest"])
@@ -212,23 +230,22 @@ async def unlock_parent(service: IdentityService, actor: Actor, pin: str) -> dto
             """),
             {
                 "id": record["parent_id"],
-                "failures": 0 if valid else failures + 1,
-                "window": None if valid else window,
+                "failures": 0 if valid else min(failures + 1, PIN_ATTEMPTS),
+                "window": None if valid else now,
             },
         )
         if valid:
             token = secrets.token_urlsafe(32)
-            expires = now + WORKSPACE_GRANT_TTL
             await connection.execute(
                 text("""
                     UPDATE shared_workspaces
-                    SET grant_digest = :digest, grant_expires_at = :expires, pin_version = :version
+                    SET grant_digest = :digest, grant_issued_at = :now, pin_version = :version
                     WHERE device_id = :device
                 """),
                 {
                     "device": actor.id,
                     "digest": service._digest("workspace-grant", actor.id, token),
-                    "expires": expires,
+                    "now": now,
                     "version": record["version"],
                 },
             )
@@ -240,7 +257,7 @@ async def unlock_parent(service: IdentityService, actor: Actor, pin: str) -> dto
                 "workspace_unlocked",
                 now,
             )
-            return dto.WorkspaceGrant(token=token, expires_at=expires)
+            return dto.WorkspaceGrant(token=token)
     # Return the error after committing the failed attempt.
     raise Failure.INCORRECT_PIN.error()
 
@@ -251,7 +268,7 @@ async def lock_parent(service: IdentityService, actor: Actor, token: str) -> Non
     async with service.engine.begin() as connection:
         await connection.execute(
             text("""
-                UPDATE shared_workspaces SET grant_digest = NULL, grant_expires_at = NULL, pin_version = NULL
+                UPDATE shared_workspaces SET grant_digest = NULL, grant_issued_at = NULL, pin_version = NULL
                 WHERE device_id = :device AND parent_id = :parent AND grant_digest = :digest
             """),
             {

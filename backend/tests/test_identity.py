@@ -121,9 +121,8 @@ def test_reauth_idempotency_revocation_and_disable(world):
         ).status_code
         == 409
     )
-    assert issue(client, stale, child).json()["code"] == "REAUTH_REQUIRED"
-    issue_key = key(parent)
-    code = issue(client, parent, child, issue_key).json()
+    issue_key = key(stale)
+    code = issue(client, stale, child, issue_key).json()
     assert issue(client, parent, child, issue_key).json() == code
     recovery = key()
     provider.fail_mint = True
@@ -133,7 +132,7 @@ def test_reauth_idempotency_revocation_and_disable(world):
     assert redeem(client, code["code"], recovery).json() == paired
     auth = provider.exchange(paired)
     target = f"/api/v1/devices/{paired['device_id']}"
-    assert client.delete(target, headers=key(stale)).json()["code"] == "REAUTH_REQUIRED"
+    assert client.delete(target, headers=key(stale)).status_code == 204
     assert client.delete(target, headers=key(parent)).status_code == 204
     assert client.delete(target, headers=key(parent)).status_code == 204
     assert client.get("/api/v1/me", headers=auth).status_code == 401

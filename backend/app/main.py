@@ -21,6 +21,7 @@ from app.identity.errors import Failure, IdentityError
 from app.identity.firebase import FirebaseIdentity, validate_identity_settings
 from app.identity.routes import router as identity_router
 from app.identity.service import IdentityService
+from app.identity.workspaces import PIN_RETRY_SECONDS
 from app.learning.assessment import AssessmentModel
 from app.learning.routes import router as learning_router
 from app.materials.routes import homework_router
@@ -138,7 +139,9 @@ def create_app(
         if status == 401:
             headers["WWW-Authenticate"] = "Bearer"
         if status == 429:
-            headers["Retry-After"] = "900" if failure == Failure.PIN_RATE_LIMIT else "60"
+            headers["Retry-After"] = (
+                str(PIN_RETRY_SECONDS) if failure == Failure.PIN_RATE_LIMIT else "60"
+            )
         problem = IdentityProblem(
             code=failure.name, message=message, request_id=request_id or str(uuid4())
         )

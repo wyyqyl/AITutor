@@ -52,7 +52,15 @@ abstract class IdentityApi {
   Future<void> setWorkspacePin(@Body() PinRequest body);
 
   @POST('workspace/unlock')
-  Future<WorkspaceGrantDto> unlockWorkspace(@Body() PinRequest body);
+  Future<WorkspaceGrantDto> unlockWorkspace(
+    @Body() PinRequest body,
+    @Header('X-Workspace-Session') String? session,
+  );
+
+  @GET('workspace/unlock')
+  Future<WorkspaceGrantDto> resumeWorkspace(
+    @Header('X-Workspace-Session') String session,
+  );
 
   @DELETE('workspace/unlock')
   Future<void> lockWorkspace();

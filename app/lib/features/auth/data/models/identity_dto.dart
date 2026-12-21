@@ -50,10 +50,7 @@ abstract class PinRequest with _$PinRequest {
 
 @Freezed(toStringOverride: false)
 abstract class WorkspaceGrantDto with _$WorkspaceGrantDto {
-  const factory WorkspaceGrantDto({
-    required String token,
-    required DateTime expiresAt,
-  }) = _WorkspaceGrantDto;
+  const factory WorkspaceGrantDto({required String token}) = _WorkspaceGrantDto;
   factory WorkspaceGrantDto.fromJson(Map<String, dynamic> json) =>
       _$WorkspaceGrantDtoFromJson(json);
 }

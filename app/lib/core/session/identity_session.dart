@@ -30,7 +30,6 @@ class IdentitySession extends ChangeNotifier {
   bool? _childEntry;
   bool _disposed = false;
   int _generation = 0;
-  Timer? _workspaceExpiry;
   IdentityActor? _lockedChild;
 
   IdentityActor? get actor => _actor;
@@ -60,7 +59,12 @@ class IdentitySession extends ChangeNotifier {
       final restored = await repository.restore();
       if (_disposed) return;
       _repository = repository;
-      if (restored != null) signedIn(restored);
+      if (restored == null) return;
+      if (restored.workspace case final grant?) {
+        _enterParent(restored.actor, grant);
+      } else {
+        signedIn(restored.actor);
+      }
     } finally {
       _connection = null;
     }
@@ -68,8 +72,6 @@ class IdentitySession extends ChangeNotifier {
 
   void signedIn(IdentityActor actor) {
     if (_disposed) return;
-    _workspaceExpiry?.cancel();
-    _workspaceExpiry = null;
     _lockedChild = null;
     _generation++;
     _childEntry = !actor.isParent;
@@ -91,9 +93,7 @@ class IdentitySession extends ChangeNotifier {
       return result;
     } on IdentityFailure catch (failure) {
       if (generation == _generation) {
-        if ((failure.code == 'WORKSPACE_LOCKED' ||
-                failure.code == 'REAUTH_REQUIRED') &&
-            _lockedChild != null) {
+        if (failure.code == 'WORKSPACE_LOCKED' && _lockedChild != null) {
           _relockWorkspace();
         } else if (failure.code == 'AUTH_REQUIRED') {
           await signOut(failure: failure.code);
@@ -134,12 +134,12 @@ class IdentitySession extends ChangeNotifier {
     final grant = await withIdentity(
       (repository) => repository.unlockParentWorkspace(pin),
     );
-    signedIn(grant.actor);
+    _enterParent(child, grant);
+  }
+
+  void _enterParent(IdentityActor child, IdentityActor parent) {
+    signedIn(parent);
     _lockedChild = child;
-    _workspaceExpiry = Timer(
-      grant.expiresAt.difference(DateTime.now()),
-      _relockWorkspace,
-    );
   }
 
   void _relockWorkspace() {
@@ -149,14 +149,10 @@ class IdentitySession extends ChangeNotifier {
     signedIn(child);
   }
 
-  void returnToChild() => _relockWorkspace();
-
   Future<void> signOut({String? failure, bool? asChild}) async {
     final current = actor;
     if (current == null) return;
     _generation++;
-    _workspaceExpiry?.cancel();
-    _workspaceExpiry = null;
     _lockedChild = null;
     _childEntry = asChild ?? !current.isParent;
     _actor = null;
@@ -178,7 +174,6 @@ class IdentitySession extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    _workspaceExpiry?.cancel();
     super.dispose();
   }
 }

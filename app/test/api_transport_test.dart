@@ -7,6 +7,9 @@ import 'package:ai_tutor/core/session/identity_session.dart';
 import 'package:ai_tutor/core/api/api_transport.dart';
 import 'package:ai_tutor/features/auth/data/services/firebase_identity_service.dart';
 import 'package:ai_tutor/features/auth/data/services/identity_api.dart';
+import 'package:ai_tutor/features/auth/data/repositories/identity_repository.dart';
+import 'package:ai_tutor/features/auth/data/services/workspace_session.dart';
+import 'package:ai_tutor/core/navigation/identity_routes.dart';
 import 'package:ai_tutor/features/auth/data/models/identity_dto.dart';
 import 'package:ai_tutor/features/tutor/data/models/tutor_dto.dart';
 import 'package:ai_tutor/features/materials/data/services/material_api.dart';
@@ -37,6 +40,17 @@ class _Adapter implements HttpClientAdapter {
 
   @override
   void close({bool force = false}) {}
+}
+
+class _Session implements WorkspaceSession {
+  @override
+  String? id;
+  @override
+  String create() => 'synthetic-session';
+  @override
+  void save(String value) => id = value;
+  @override
+  void clear() => id = null;
 }
 
 class _Credentials implements IdentityCredentials {
@@ -72,13 +86,88 @@ ResponseBody _json(Object? value, int status) => ResponseBody.fromString(
 void main() {
   final localhost = Uri.parse('http://localhost:8780');
 
-  test('generated providers share credentials across the family and identity repositories', () async {
+  setUp(() {
     final savedPreferences = SharedPreferencesAsyncPlatform.instance;
     SharedPreferencesAsyncPlatform.instance =
         InMemorySharedPreferencesAsync.empty();
     addTearDown(
       () => SharedPreferencesAsyncPlatform.instance = savedPreferences,
     );
+  });
+
+  test('reloading restores the PIN workspace only after checking the same device and the grant', () async {
+    final credentials = _Credentials().._token = 'child-token';
+    final session = _Session();
+    var denied = false;
+    var resumes = 0;
+    IdentitySession reload() {
+      final transport = ApiTransport(localhost, credentials.token);
+      addTearDown(transport.close);
+      transport.dio.httpClientAdapter = _Adapter((options, bytes) {
+        expect(options.headers['Authorization'], 'Bearer child-token');
+        final grant = options.headers['X-Workspace-Unlock'];
+        if (options.uri.path.endsWith('/me')) {
+          if (grant == null) {
+            return _json({'role': 'child', 'child_id': 'child'}, 200);
+          }
+          expect(grant, 'synthetic-grant');
+          return _json({'role': 'parent'}, 200);
+        }
+        expect(options.uri.path, '/api/v1/workspace/unlock');
+        if (options.method == 'DELETE') {
+          expect(grant, 'synthetic-grant');
+          return _json(null, 204);
+        }
+        expect(grant, isNull);
+        expect(options.headers['X-Workspace-Session'], 'synthetic-session');
+        if (options.method == 'GET') {
+          resumes++;
+          expect(bytes, isEmpty);
+          if (denied) return _json({'code': 'WORKSPACE_LOCKED'}, 403);
+        } else {
+          expect(options.method, 'POST');
+          expect(jsonDecode(utf8.decode(bytes)), {'pin': '123456'});
+        }
+        return _json({'token': 'synthetic-grant'}, 200);
+      });
+      final repo = FirebaseIdentityRepository(
+        credentials,
+        transport,
+        IdentityApi(transport.dio),
+        session,
+      );
+      return IdentitySession(() async => repo);
+    }
+
+    final page = Uri.parse('/library/exercise?task=example');
+    final original = reload();
+    await original.connect();
+    expect(original.canManageChildren, isFalse);
+    await original.unlockParent('123456');
+    expect(original.canManageChildren, isTrue);
+    original.dispose();
+    final restored = reload();
+    expect(await restoreRoute(restored, page), isNull);
+    expect(restored.canManageChildren, isTrue);
+    expect(resumes, 1);
+    restored.dispose();
+    denied = true;
+    final revoked = reload();
+    expect(await restoreRoute(revoked, page), '/today');
+    expect(revoked.actor?.childId, 'child');
+    expect(session.id, isNull);
+    expect(resumes, 2);
+    revoked.dispose();
+    final parent = reload();
+    await parent.connect();
+    await parent.unlockParent('123456');
+    await parent.signOut();
+    expect(session.id, isNull);
+    expect(parent.actor, isNull);
+    parent.dispose();
+  });
+
+  test('generated providers share credentials across the family and identity repositories', () async {
     final credentials = _Credentials();
     final config = ServiceConfig.fromJson({
       'projectId': 'synthetic-tutor',

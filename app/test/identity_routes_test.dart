@@ -10,15 +10,17 @@ import 'package:flutter_test/flutter_test.dart';
 
 class _SharedDevice implements IdentityRepository {
   bool locked = false;
-
-  @override
-  Future<IdentityActor?> restore() async => (isParent: false, childId: 'child');
-
-  @override
-  Future<WorkspaceAccess> unlockParentWorkspace(String pin) async => (
-    actor: (isParent: true, childId: null),
-    expiresAt: DateTime.now().add(const Duration(minutes: 5)),
+  RestoredIdentity? restored = (
+    actor: (isParent: false, childId: 'child'),
+    workspace: null,
   );
+
+  @override
+  Future<RestoredIdentity?> restore() async => restored;
+
+  @override
+  Future<IdentityActor> unlockParentWorkspace(String pin) async =>
+      (isParent: true, childId: null);
 
   @override
   void forgetWorkspaceUnlock() => locked = true;
@@ -38,6 +40,48 @@ void main() {
   tearDown(() => session.dispose());
 
   String? redirect(String path) => redirectIdentity(session, Uri.parse(path));
+
+  test(
+    'startup waits for a parent before redirecting the original page',
+    () async {
+      final device = _SharedDevice()
+        ..restored = (actor: (isParent: true, childId: null), workspace: null);
+      final ready = Completer<IdentityRepository>();
+      final parent = IdentitySession(() => ready.future);
+      addTearDown(parent.dispose);
+      final redirect = restoreRoute(
+        parent,
+        Uri.parse('/progress/detail?child=test'),
+      );
+      ready.complete(device);
+      expect(await redirect, isNull);
+      expect(parent.canManageChildren, isTrue);
+      expect(redirectIdentity(parent, Uri.parse('/library')), isNull);
+      expect(redirectIdentity(parent, Uri.parse('/today')), '/progress');
+    },
+  );
+
+  testWidgets('restored parent access persists until revoked', (tester) async {
+    final device = _SharedDevice()
+      ..restored = (
+        actor: (isParent: false, childId: 'child'),
+        workspace: (isParent: true, childId: null),
+      );
+    final shared = IdentitySession(() => Future.value(device));
+    addTearDown(shared.dispose);
+    expect(await restoreRoute(shared, Uri.parse('/library')), isNull);
+    expect(shared.canManageChildren, isTrue);
+    await tester.pump(const Duration(days: 120));
+    expect(shared.canManageChildren, isTrue);
+    const failure = IdentityFailure('WORKSPACE_LOCKED');
+    await expectLater(
+      shared.withIdentity((_) async => throw failure),
+      throwsA(same(failure)),
+    );
+    expect(shared.actor?.childId, 'child');
+    expect(device.locked, isTrue);
+    expect(redirectIdentity(shared, Uri.parse('/library')), '/today');
+  });
 
   test('protected home and settings require sign-in', () {
     expect(redirect(identitySignInPath), isNull);
@@ -118,7 +162,7 @@ void main() {
     expect(redirect('/library'), identitySignInPath);
   });
 
-  test('fresh authentication relocks a temporary parent workspace', () async {
+  test('an override challenge keeps the PIN workspace open', () async {
     final device = _SharedDevice();
     final childSession = IdentitySession(() async => device);
     addTearDown(childSession.dispose);
@@ -131,8 +175,8 @@ void main() {
       childSession.withIdentity((_) async => throw failure),
       throwsA(same(failure)),
     );
-    expect(device.locked, isTrue);
-    expect(childSession.actor, (isParent: false, childId: 'child'));
+    expect(device.locked, isFalse);
+    expect(childSession.canManageChildren, isTrue);
   });
 
   test(

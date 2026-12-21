@@ -37,6 +37,9 @@ Service = Annotated[IdentityService, Depends(identity_service)]
 RequestKey = Annotated[UUID4, Header(alias="Idempotency-Key")]
 PageSize = Annotated[int, Query(ge=1, le=100)]
 UNLOCK_HEADER = "X-Workspace-Unlock"
+WORKSPACE_COOKIE = "aitutor_workspace"
+WORKSPACE_PATH = "/api/v1/workspace/unlock"
+WorkspaceSession = Annotated[UUID4 | None, Header(alias="X-Workspace-Session")]
 
 
 def bearer_token(
@@ -72,22 +75,6 @@ def family_owner(actor: Parent) -> Actor:
 
 
 FamilyOwner = Annotated[Actor, Depends(family_owner)]
-
-
-def fresh_owner(actor: FamilyOwner, service: Service) -> Actor:
-    service.require_fresh_parent(actor)
-    return actor
-
-
-FreshOwner = Annotated[Actor, Depends(fresh_owner)]
-
-
-def fresh_parent(actor: Parent, service: Service) -> Actor:
-    service.require_fresh_parent(actor)
-    return actor
-
-
-FreshParent = Annotated[Actor, Depends(fresh_parent)]
 
 
 def administrator(actor: Parent) -> Actor:
@@ -155,7 +142,6 @@ async def parent_access_requests(
     status_code=204,
 )
 async def approve_parent_access(request_id: UUID, actor: Administrator, service: Service) -> None:
-    service.require_fresh_parent(actor)
     await access.approve(service, actor, request_id)
 
 
@@ -179,22 +165,55 @@ async def open_child_workspace(
 
 
 @router.put("/workspace/pin", operation_id="setWorkspacePin", status_code=204)
-async def set_workspace_pin(body: dto.WorkspacePin, actor: FreshParent, service: Service) -> None:
-    await workspaces.set_pin(service, actor, body.pin)
+async def set_workspace_pin(
+    request: Request, body: dto.WorkspacePin, actor: Parent, service: Service
+) -> None:
+    await workspaces.set_pin(service, actor, body.pin, request.headers.get(UNLOCK_HEADER, ""))
 
 
 @router.post("/workspace/unlock", operation_id="unlockParentWorkspace")
 async def unlock_parent_workspace(
-    body: dto.WorkspacePin, actor: SignedIn, service: Service
+    body: dto.WorkspacePin,
+    actor: SignedIn,
+    service: Service,
+    request: Request,
+    response: Response,
+    session: WorkspaceSession = None,
 ) -> dto.WorkspaceGrant:
     if actor.role != "child":
         raise Failure.CHILD_REQUIRED.error()
-    return await workspaces.unlock_parent(service, actor, body.pin)
+    grant = await workspaces.unlock_parent(service, actor, body.pin)
+    if session is not None:
+        response.set_cookie(
+            WORKSPACE_COOKIE,
+            f"{session}.{grant.token}",
+            max_age=365 * 24 * 60 * 60,
+            path=WORKSPACE_PATH,
+            httponly=True,
+            secure=request.url.scheme == "https"
+            or request.headers.get("x-forwarded-proto") == "https",
+            samesite="strict",
+        )
+    return grant
+
+
+@router.get("/workspace/unlock", operation_id="resumeParentWorkspace")
+async def resume_parent_workspace(
+    request: Request, token: BearerToken, service: Service, session: WorkspaceSession = None
+) -> dto.WorkspaceGrant:
+    marker, _, grant = request.cookies.get(WORKSPACE_COOKIE, "").partition(".")
+    if session is None or marker != str(session) or not grant:
+        raise Failure.WORKSPACE_LOCKED.error()
+    await service.actor(token, grant)
+    return dto.WorkspaceGrant(token=grant)
 
 
 @router.delete("/workspace/unlock", operation_id="lockParentWorkspace", status_code=204)
-async def lock_parent_workspace(request: Request, actor: Parent, service: Service) -> None:
+async def lock_parent_workspace(
+    request: Request, response: Response, actor: Parent, service: Service
+) -> None:
     await workspaces.lock_parent(service, actor, request.headers.get(UNLOCK_HEADER, ""))
+    response.delete_cookie(WORKSPACE_COOKIE, path=WORKSPACE_PATH, httponly=True, samesite="strict")
 
 
 @router.get("/children", operation_id="listChildren")
@@ -228,7 +247,7 @@ async def update_child(
 
 @router.post("/children/{child_id}/pairings", operation_id="issuePairing", status_code=201)
 async def issue_pairing(
-    child_id: UUID, actor: FreshParent, service: Service, key: RequestKey
+    child_id: UUID, actor: Parent, service: Service, key: RequestKey
 ) -> dto.PairingCode:
     return await service.issue_pairing(actor, child_id, key)
 
@@ -253,7 +272,5 @@ async def list_devices(
 
 
 @router.delete("/devices/{device_id}", operation_id="revokeDevice", status_code=204)
-async def revoke_device(
-    device_id: UUID, actor: FreshParent, service: Service, key: RequestKey
-) -> None:
+async def revoke_device(device_id: UUID, actor: Parent, service: Service, key: RequestKey) -> None:
     await service.revoke_device(actor, device_id)

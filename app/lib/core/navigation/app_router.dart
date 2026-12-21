@@ -34,7 +34,15 @@ GoRouter appRouter(Ref ref) {
   final router = GoRouter(
     initialLocation: identitySignInPath,
     refreshListenable: identity,
-    redirect: (_, state) => redirectIdentity(identity, state.uri),
+    redirect: (_, state) {
+      if (!identity.connected &&
+          identity.actor == null &&
+          identity.childEntry == null &&
+          state.uri.path != identitySignInPath) {
+        return restoreRoute(identity, state.uri);
+      }
+      return redirectIdentity(identity, state.uri);
+    },
     routes: [
       identitySignInRoute(identity),
       ShellRoute(
