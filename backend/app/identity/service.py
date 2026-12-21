@@ -1,5 +1,3 @@
-import base64
-import hashlib
 import hmac
 import re
 from dataclasses import dataclass
@@ -17,7 +15,9 @@ from app.runtime import Clock, IdentityProvider, VerifiedIdentity
 
 PAIRING_TTL = timedelta(minutes=5)
 FRESH_AUTH = timedelta(minutes=5)
-MAX_PAIRING_ATTEMPTS = 12
+MAX_PAIRING_ATTEMPTS = 6
+MAX_GLOBAL_ATTEMPTS = 120
+SESSION_TTL = timedelta(days=365)
 
 
 @dataclass(frozen=True)
@@ -122,15 +122,18 @@ class IdentityService:
         return self._digest("turn-retry", key, message).hex()
 
     async def verified_identity(self, token: str) -> VerifiedIdentity:
+        if token.startswith("ds_"):
+            raise Failure.AUTH_REQUIRED.error()
         verified = await self.provider.resolve(token)
         if verified is None or verified.expires_at <= self.clock.now():
             raise Failure.AUTH_REQUIRED.error()
         return verified
 
     async def actor(self, token: str, unlock: str | None = None) -> Actor:
-        verified = await self.verified_identity(token)
+        local = token.startswith("ds_")
+        verified = None if local else await self.verified_identity(token)
         async with self.engine.connect() as connection:
-            if unlock is None:
+            if verified and unlock is None and not verified.uid.startswith("device-"):
                 member = await _row(
                     connection,
                     "SELECT id, household_id, is_admin, is_owner FROM parent_memberships "
@@ -154,9 +157,13 @@ class IdentityService:
                 """
                 SELECT d.id, d.household_id, d.child_id, d.scope_parent_id FROM devices d
                 JOIN children s ON (s.household_id, s.id) = (d.household_id, d.child_id)
-                WHERE d.uid = :uid AND d.revoked_at IS NULL AND s.enabled
+                WHERE ((d.uid = :uid AND d.uid LIKE 'device-%')
+                       OR (d.session_digest = :digest AND d.session_expires_at > :now))
+                    AND d.revoked_at IS NULL AND s.enabled
                 """,
-                uid=verified.uid,
+                uid=verified.uid if verified else None,
+                digest=self._digest("session", token) if local else None,
+                now=self.clock.now(),
             )
             if not device:
                 raise Failure.AUTH_REQUIRED.error()
@@ -170,10 +177,80 @@ class IdentityService:
                 device["id"],
                 device["household_id"],
                 "child",
-                verified.auth_time,
+                verified.auth_time if verified else self.clock.now(),
                 device["child_id"],
                 child_ids=children,
                 scope_parent_id=parent_id,
+            )
+
+    async def start_session(
+        self, db, device: UUID, *, retry=False, legacy=False
+    ) -> dto.PairingToken:
+        row = await _row(
+            db,
+            """
+            SELECT session_nonce, session_expires_at, uid FROM devices
+            WHERE id=:id AND revoked_at IS NULL FOR UPDATE
+        """,
+            id=device,
+        )
+        if not row and retry:
+            raise Failure.PAIRING_UNAVAILABLE.error()
+        if not row or (legacy and not row["uid"]):
+            raise Failure.AUTH_REQUIRED.error()
+        now = self.clock.now()
+        nonce = row["session_nonce"]
+        if not nonce or row["session_expires_at"] <= now:
+            if retry:
+                raise Failure.PAIRING_UNAVAILABLE.error()
+            nonce = uuid4()
+        # Reproduce an active credential for a lost response without storing the bearer.
+        token = "ds_" + self._digest("device", device, nonce).hex()
+        if nonce != row["session_nonce"]:
+            await db.execute(
+                text("""
+                UPDATE devices SET session_nonce=:nonce, session_digest=:digest,
+                    session_expires_at=:expires WHERE id=:id
+            """),
+                dict(
+                    id=device,
+                    nonce=nonce,
+                    digest=self._digest("session", token),
+                    expires=now + SESSION_TTL,
+                ),
+            )
+        return dto.PairingToken(device_id=device, device_token=token)
+
+    async def confirm_session(self, token: str) -> None:
+        now = self.clock.now()
+        async with self.engine.begin() as db:
+            # Retire the old Firebase login only after the client saved and used its replacement.
+            await db.execute(
+                text("""
+                UPDATE devices SET uid=NULL, session_expires_at=:expires
+                WHERE session_digest=:digest AND session_expires_at > :now AND revoked_at IS NULL
+                    AND (uid IS NOT NULL OR session_expires_at < :renew)
+            """),
+                dict(
+                    digest=self._digest("session", token),
+                    now=now,
+                    expires=now + SESSION_TTL,
+                    renew=now + SESSION_TTL / 2,
+                ),
+            )
+
+    async def end_session(self, token: str) -> None:
+        async with self.engine.begin() as db:
+            await db.execute(
+                text("""
+                WITH ended AS (
+                    UPDATE devices SET uid=NULL, session_nonce=NULL, session_digest=NULL, session_expires_at=NULL
+                    WHERE session_digest=:digest RETURNING id
+                )
+                UPDATE shared_workspaces SET grant_digest=NULL, grant_issued_at=NULL, pin_version=NULL
+                WHERE device_id IN (SELECT id FROM ended)
+            """),
+                dict(digest=self._digest("session", token)),
             )
 
     async def _unlocked_parent(self, connection, device, unlock: str, children) -> Actor:
@@ -389,36 +466,59 @@ class IdentityService:
             return dto.ChildView.model_validate(updated)
 
     async def issue_pairing(self, actor: Actor, child_id: UUID, key: UUID) -> dto.PairingCode:
-        secret = self._digest("pairing", actor.id, child_id, key)
-        code = base64.urlsafe_b64encode(secret).decode().rstrip("=")
-        digest = hashlib.sha256(code.encode()).hexdigest()
+        issue = self._digest("pairing-issue", actor.id, child_id, key)
         async with self.engine.begin() as connection:
             child = await self.scoped_child(connection, actor, child_id, lock=True)
             if not child["enabled"]:
                 raise Failure.CHILD_DISABLED.error()
             now = self.clock.now()
-            pairing = await _row(
-                connection,
-                "SELECT expires_at, revoked_at, device_id FROM pairings WHERE code_digest = :digest",
-                digest=digest,
-            )
-            if pairing:
-                if pairing["revoked_at"] or pairing["device_id"] or pairing["expires_at"] <= now:
-                    raise Failure.PAIRING_UNAVAILABLE.error()
-                return dto.PairingCode(code=code, expires_at=pairing["expires_at"])
             expires = now + PAIRING_TTL
+            existing = await _row(
+                connection,
+                """
+                SELECT code_digest, expires_at, revoked_at, device_id FROM pairings
+                WHERE issue_digest=:issue
+                """,
+                issue=issue,
+            )
+            if existing and (
+                existing["revoked_at"] or existing["device_id"] or existing["expires_at"] <= now
+            ):
+                raise Failure.PAIRING_UNAVAILABLE.error()
+            # The same request can retry. A numeric collision must never return another family's code.
+            for attempt in range(10):
+                secret = self._digest("pairing", actor.id, child_id, key, str(attempt))
+                code = f"{int.from_bytes(secret) % 100_000_000:08d}"
+                digest = self._digest("code", code).hex()
+                if existing:
+                    if existing["code_digest"] == digest:
+                        return dto.PairingCode(code=code, expires_at=existing["expires_at"])
+                    continue
+                inserted = await _row(
+                    connection,
+                    """
+                    INSERT INTO pairings (code_digest, issue_digest, household_id, child_id, expires_at, scope_parent_id)
+                    VALUES (:digest, :issue, :household, :child, :expires, :parent)
+                    ON CONFLICT (code_digest) DO NOTHING RETURNING code_digest
+                """,
+                    digest=digest,
+                    issue=issue,
+                    household=actor.household_id,
+                    child=child_id,
+                    expires=expires,
+                    parent=actor.scope_parent_id,
+                )
+                if inserted:
+                    break
+            else:
+                raise Failure.IDENTITY_UNAVAILABLE.error()
             await connection.execute(
                 text("""
-                    INSERT INTO pairings (code_digest, household_id, child_id, expires_at, scope_parent_id)
-                    VALUES (:digest, :household, :child, :expires, :parent)
-                """),
-                {
-                    "digest": digest,
-                    "household": actor.household_id,
-                    "child": child_id,
-                    "expires": expires,
-                    "parent": actor.scope_parent_id,
-                },
+                UPDATE pairings SET revoked_at=:now WHERE child_id=:child AND device_id IS NULL
+                AND revoked_at IS NULL AND scope_parent_id IS NOT DISTINCT FROM CAST(:parent AS uuid)
+                AND code_digest<>:digest
+            """),
+                dict(now=now, child=child_id, parent=actor.scope_parent_id, digest=digest),
             )
             await _event(connection, actor.household_id, actor.id, child_id, "pairing_issued", now)
             return dto.PairingCode(code=code, expires_at=expires)
@@ -431,24 +531,31 @@ class IdentityService:
                 text("DELETE FROM pairing_rate_limits WHERE minute < :cutoff"),
                 {"cutoff": minute - timedelta(minutes=5)},
             )
-            attempt = await _row(
-                connection,
-                """
-                INSERT INTO pairing_rate_limits (peer_digest, minute, attempts)
-                VALUES (:peer, :minute, 1)
-                ON CONFLICT (peer_digest, minute) DO UPDATE
-                    SET attempts = LEAST(pairing_rate_limits.attempts + 1, :max_count)
-                RETURNING attempts
-                """,
-                peer=peer_digest,
-                minute=minute,
-                max_count=MAX_PAIRING_ATTEMPTS + 1,
-            )
-        if attempt["attempts"] > MAX_PAIRING_ATTEMPTS:
-            raise Failure.RATE_LIMIT.error()
+            for bucket, limit in (
+                (peer_digest, MAX_PAIRING_ATTEMPTS),
+                ("all", MAX_GLOBAL_ATTEMPTS),
+            ):
+                attempt = await _row(
+                    connection,
+                    """
+                    INSERT INTO pairing_rate_limits (peer_digest, minute, attempts)
+                    VALUES (:peer, :minute, 1)
+                    ON CONFLICT (peer_digest, minute) DO UPDATE
+                        SET attempts = LEAST(pairing_rate_limits.attempts + 1, :max_count)
+                    RETURNING attempts
+                    """,
+                    peer=bucket,
+                    minute=minute,
+                    max_count=limit + 1,
+                )
+                if attempt["attempts"] > limit:
+                    break
+            else:
+                return
+        raise Failure.RATE_LIMIT.error()
 
     async def redeem(self, code: str, key: UUID) -> dto.PairingToken:
-        digest = hashlib.sha256(code.encode()).hexdigest()
+        digest = self._digest("code", code).hex()
         redemption = self._digest("redemption", key).hex()
         async with self.engine.begin() as connection:
             candidate = await _row(
@@ -481,17 +588,15 @@ class IdentityService:
                 raise Failure.PAIRING_UNAVAILABLE.error()
             if pairing["device_id"] is None:
                 device_id = uuid4()
-                uid = f"device-{device_id.hex}"
                 await connection.execute(
                     text("""
-                        INSERT INTO devices (id, household_id, child_id, uid, created_at, scope_parent_id)
-                        VALUES (:id, :household, :child, :uid, :at, :parent)
+                        INSERT INTO devices (id, household_id, child_id, created_at, scope_parent_id)
+                        VALUES (:id, :household, :child, :at, :parent)
                     """),
                     {
                         "id": device_id,
                         "household": household,
                         "child": child_id,
-                        "uid": uid,
                         "at": now,
                         "parent": pairing["scope_parent_id"],
                     },
@@ -507,22 +612,9 @@ class IdentityService:
                 if not hmac.compare_digest(pairing["redemption_digest"], redemption):
                     raise Failure.PAIRING_UNAVAILABLE.error()
                 device_id = pairing["device_id"]
-                device = await _row(
-                    connection,
-                    """
-                    SELECT uid FROM devices WHERE household_id = :household
-                        AND child_id = :child AND id = :id AND revoked_at IS NULL
-                    """,
-                    household=household,
-                    child=child_id,
-                    id=device_id,
-                )
-                if not device:
-                    raise Failure.PAIRING_UNAVAILABLE.error()
-                uid = device["uid"]
-        return dto.PairingToken(
-            device_id=device_id, custom_token=await self.provider.mint_device_token(uid)
-        )
+            return await self.start_session(
+                connection, device_id, retry=pairing["device_id"] is not None
+            )
 
     async def list_devices(
         self, actor: Actor, child_id: UUID, after: UUID | None, limit: int

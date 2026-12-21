@@ -28,6 +28,8 @@ class IdentitySignIn extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     useListenable(session);
+    final code = useTextEditingController();
+    useListenable(code);
     final provider = signInViewModelProvider(session, startAsChild);
     ref.listen(provider, (before, after) {
       if (after.invitationAccepted && before?.invitationAccepted != true) {
@@ -40,7 +42,7 @@ class IdentitySignIn extends HookConsumerWidget {
       model: ref.read(provider.notifier),
       email: useTextEditingController(),
       password: useTextEditingController(),
-      code: useTextEditingController(),
+      code: code,
       showPassword: useState(false),
       registering: useState(false),
       invitation: invitation,
@@ -100,6 +102,7 @@ class _EntryForm extends StatelessWidget {
 
   Future<void> _pair() {
     final code = _code.text.trim();
+    if (code.length != 8) return Future.value();
     _endEditing();
     _code.clear();
     return model.pair(code);
@@ -343,9 +346,15 @@ class _EntryForm extends StatelessWidget {
           ),
         ),
       ] else
-        _field(copy.identityPairingCode, _code, secret: true, onSubmit: _pair),
+        _field(
+          copy.identityPairingCode,
+          _code,
+          type: TextInputType.number,
+          secret: true,
+          onSubmit: _pair,
+        ),
       FilledButton(
-        onPressed: !_enabled
+        onPressed: !_enabled || (!parent && _code.text.length != 8)
             ? null
             : create
             ? () => _createAccount(context)
@@ -463,6 +472,12 @@ class _EntryForm extends StatelessWidget {
     controller: controller,
     enabled: _enabled,
     keyboardType: type,
+    inputFormatters: controller == _code
+        ? [
+            FilteringTextInputFormatter.digitsOnly,
+            LengthLimitingTextInputFormatter(8),
+          ]
+        : null,
     textInputAction:
         inputAction ?? (onSubmit == null ? null : TextInputAction.done),
     onSubmitted: onSubmit == null || !_enabled ? null : (_) => onSubmit(),

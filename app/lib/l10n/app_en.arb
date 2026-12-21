@@ -417,7 +417,7 @@
   "identityParentRole": "Parent",
   "identityChildRole": "Child",
   "identityParentHeading": "Welcome back",
-  "identityChildHeading": "Ask a parent for a code",
+  "identityChildHeading": "Ask a parent for an 8-digit code",
   "identityGoogle": "Continue with Google",
   "identityGoogleSigningIn": "Signing in with Google",
   "identityOrEmail": "or use email",

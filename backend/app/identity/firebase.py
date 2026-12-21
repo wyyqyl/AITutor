@@ -106,10 +106,3 @@ class FirebaseIdentity:
             return None
         except exceptions.FirebaseError:
             raise IdentityUnavailable from None
-
-    async def mint_device_token(self, uid: str) -> str:
-        try:
-            token = await asyncio.to_thread(auth.create_custom_token, uid, app=self._app)
-            return token.decode("ascii")
-        except exceptions.FirebaseError:
-            raise IdentityUnavailable from None

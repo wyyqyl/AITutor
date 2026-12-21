@@ -75,7 +75,16 @@ class FirebaseIdentityRepository implements IdentityRepository {
       return null;
     }
     try {
-      final actor = await _currentActor();
+      var actor = await _currentActor();
+      if (!actor.isParent && _credentials.deviceToken == null) {
+        final session = await _transport.read(_api.migrateDevice);
+        await _credentials.useDevice(session.deviceToken);
+        final migrated = await _currentActor();
+        if (migrated.isParent || migrated.childId != actor.childId) {
+          throw const IdentityFailure('AUTH_REQUIRED');
+        }
+        actor = migrated;
+      }
       final session = _session.id;
       if (actor.isParent || session == null) {
         _session.clear();
@@ -99,7 +108,9 @@ class FirebaseIdentityRepository implements IdentityRepository {
   }
 
   @override
-  Future<void> signOut() async {
+  Future<void> signOut() => _leave();
+
+  Future<void> _leave({String? nextDevice}) async {
     _session.clear();
     if (_transport.workspaceUnlocked) {
       try {
@@ -108,6 +119,14 @@ class FirebaseIdentityRepository implements IdentityRepository {
         // The browser marker was cleared even if the server is offline.
       } finally {
         forgetWorkspaceUnlock();
+      }
+    }
+    if (_credentials.deviceToken != null &&
+        _credentials.deviceToken != nextDevice) {
+      try {
+        await _transport.read(_api.endDevice);
+      } on IdentityFailure {
+        // Local sign-out must work when offline or already revoked.
       }
     }
     _transport.clear();
@@ -190,7 +209,7 @@ class FirebaseIdentityRepository implements IdentityRepository {
       final value = await _transport.read(
         () => _api.redeem(_redemptionKey!, RedeemCode(code: code)),
       );
-      await _credentials.exchange(value.customToken);
+      await _credentials.useDevice(value.deviceToken);
       final actor = await _currentActor();
       if (actor.isParent) throw const IdentityFailure('AUTH_REQUIRED');
       _pendingCode = null;
@@ -247,7 +266,7 @@ class FirebaseIdentityRepository implements IdentityRepository {
       final device = await _transport.read(
         () => _api.openChildWorkspace(id, deviceKey),
       );
-      return device.customToken;
+      return device.deviceToken;
     } on IdentityFailure catch (error) {
       if (error.code == 'WORKSPACE_DEVICE_REVOKED') {
         await _workspacePreferences.remove(setting);
@@ -258,8 +277,8 @@ class FirebaseIdentityRepository implements IdentityRepository {
 
   @override
   Future<IdentityActor> activateChildWorkspace(String token, String id) async {
-    await signOut();
-    await _credentials.exchange(token);
+    await _leave(nextDevice: token);
+    await _credentials.useDevice(token);
     final child = await _currentActor();
     if (child.isParent || child.childId != id) {
       throw const IdentityFailure('AUTH_REQUIRED');

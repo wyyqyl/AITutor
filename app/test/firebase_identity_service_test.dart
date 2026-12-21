@@ -9,6 +9,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_core_platform_interface/test.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 // ignore: depend_on_referenced_packages
 import 'package:google_sign_in_platform_interface/google_sign_in_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -88,15 +89,6 @@ class _Auth extends FirebaseAuthPlatform {
   ) async => _Credential(auth: this, user: currentUser = _User(this));
 
   @override
-  Future<UserCredentialPlatform> signInWithCustomToken(String token) async {
-    expect(token, 'synthetic-child-custom-token');
-    return _Credential(
-      auth: this,
-      user: currentUser = _User(this, uid: 'synthetic-child'),
-    );
-  }
-
-  @override
   Future<void> signOut() async => currentUser = null;
 }
 
@@ -143,6 +135,7 @@ class _User extends UserPlatform {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  FlutterSecureStorage.setMockInitialValues({});
 
   test(
     'native Google and paired child sessions restore after sign-in',
@@ -201,10 +194,13 @@ void main() {
       expect(await storage.getString(key), isNull);
       expect(await FirebaseIdentityService(config).restore(), isFalse);
 
-      await restored.exchange('synthetic-child-custom-token');
+      final token = 'ds_${'a' * 64}';
+      await expectLater(restored.useDevice('01234567'), throwsA(anything));
+      await restored.useDevice(token);
+      expect(_Auth.mainAuth.currentUser, isNull);
       final child = FirebaseIdentityService(config);
       expect(await child.restore(), isTrue);
-      expect(await child.token(), 'synthetic-child-id-token');
+      expect(await child.token(), token);
       expect(child.passwordLinkEmail, isNull);
       await expectLater(
         child.addPassword('synthetic-password'),
@@ -212,9 +208,13 @@ void main() {
       );
       final main = _Auth.mainAuth;
       main.currentUser = _User(main);
-      expect(await child.token(), isNull);
+      expect(await child.token(), token);
       await child.signOut();
       expect(main.currentUser?.uid, 'synthetic-parent');
+      expect(await child.token(), isNull);
+      final parent = FirebaseIdentityService(config);
+      expect(await parent.restore(), isTrue);
+      expect(await parent.token(), 'synthetic-firebase-token');
     },
   );
 }

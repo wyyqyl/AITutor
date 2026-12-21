@@ -57,7 +57,7 @@ abstract class WorkspaceGrantDto with _$WorkspaceGrantDto {
 
 @Freezed(toStringOverride: false)
 abstract class PairingToken with _$PairingToken {
-  const factory PairingToken({required String customToken}) = _PairingToken;
+  const factory PairingToken({required String deviceToken}) = _PairingToken;
   factory PairingToken.fromJson(Map<String, dynamic> json) =>
       _$PairingTokenFromJson(json);
 }

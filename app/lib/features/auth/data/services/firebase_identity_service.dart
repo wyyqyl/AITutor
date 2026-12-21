@@ -5,6 +5,7 @@ import 'package:ai_tutor/core/api/api_transport.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:google_sign_in/google_sign_in.dart' as google;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -20,7 +21,8 @@ abstract interface class IdentityCredentials {
   String? get passwordLinkEmail;
   Future<void> addPassword(String password);
   Future<void> resetPassword(String email);
-  Future<void> exchange(String customToken);
+  String? get deviceToken;
+  Future<void> useDevice(String token);
   Future<void> signOut();
 }
 
@@ -33,6 +35,44 @@ class FirebaseIdentityService implements IdentityCredentials {
   FirebaseAuth? _googleAuth;
   bool _signedOut = false;
   String? _uid;
+  String? _device;
+  @override
+  String? get deviceToken => _device;
+
+  static final _validDevice = RegExp(
+    kIsWeb ? r'^web_[0-9a-f]{64}$' : r'^ds_[0-9a-f]{64}$',
+  );
+  static const _secure = FlutterSecureStorage(
+    iOptions: IOSOptions(
+      accessibility: KeychainAccessibility.first_unlock_this_device,
+    ),
+  );
+  String get _deviceKey => 'aitutor.device.${_config.api.origin}';
+
+  Future<String?> _savedDevice() => kIsWeb
+      ? _preferences.getString(_deviceKey)
+      : _secure.read(key: _deviceKey);
+
+  @override
+  Future<void> useDevice(String token) async {
+    // The browser persists only the marker for a matching HttpOnly cookie.
+    if (!_validDevice.hasMatch(token)) {
+      throw const IdentityFailure('AUTH_REQUIRED');
+    }
+    if (kIsWeb) {
+      await _preferences.setString(_deviceKey, token);
+    } else {
+      await _secure.write(key: _deviceKey, value: token);
+    }
+    _device = token;
+    _signedOut = false;
+    if (_uid != null) {
+      final auth = await _defaultAuth();
+      if (auth.currentUser?.uid == _uid) await auth.signOut();
+      _uid = null;
+    }
+  }
+
   late final _preferences = SharedPreferencesAsync();
   Future<void> _googleSessionWrite = Future.value();
 
@@ -88,6 +128,12 @@ class FirebaseIdentityService implements IdentityCredentials {
   @override
   Future<bool> restore() => _translate(() async {
     if (_signedOut) return false;
+    _device = await _savedDevice();
+    if (_device != null) {
+      if (_validDevice.hasMatch(_device!)) return true;
+      await signOut();
+      return false;
+    }
     final appName = await _savedGoogleApp();
     if (_googleAuth == null && appName != null) {
       _googleAuth = await _connect(name: appName, restore: true);
@@ -102,6 +148,9 @@ class FirebaseIdentityService implements IdentityCredentials {
   @override
   Future<String?> token() => _translate(() async {
     if (_signedOut) return null;
+    if (_device != null) {
+      return !kIsWeb || await _savedDevice() == _device ? _device : null;
+    }
     // A different tab can replace the persisted Firebase user.
     final user = (await _active()).currentUser;
     if (user == null || user.uid != _uid) return null;
@@ -250,17 +299,20 @@ class FirebaseIdentityService implements IdentityCredentials {
   });
 
   @override
-  Future<void> exchange(String customToken) => _translate(() async {
-    final account = await (await _defaultAuth()).signInWithCustomToken(
-      customToken,
-    );
-    _uid = account.user!.uid;
-    _signedOut = false;
-  });
-
-  @override
   Future<void> signOut() => _translate(() async {
     _signedOut = true;
+    final device = _device;
+    _device = null;
+    if (device != null) {
+      if (await _savedDevice() == device) {
+        if (kIsWeb) {
+          await _preferences.remove(_deviceKey);
+        } else {
+          await _secure.delete(key: _deviceKey);
+        }
+      }
+      return;
+    }
     final auth = _googleAuth;
     final uid = _uid;
     _uid = null;

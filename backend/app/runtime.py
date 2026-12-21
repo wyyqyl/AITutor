@@ -33,8 +33,6 @@ class IdentityProvider(Protocol):
 
     async def resolve(self, bearer_token: str) -> VerifiedIdentity | None: ...
 
-    async def mint_device_token(self, uid: str) -> str: ...
-
 
 class DenyAllIdentity:
     async def verified_emails(self, uids: list[str]) -> dict[str, str]:
@@ -42,9 +40,6 @@ class DenyAllIdentity:
 
     async def resolve(self, bearer_token: str) -> VerifiedIdentity | None:
         return None
-
-    async def mint_device_token(self, uid: str) -> str:
-        raise IdentityUnavailable
 
 
 @dataclass(frozen=True)

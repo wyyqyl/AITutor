@@ -76,21 +76,19 @@ class ChildUpdate(ChildCreate):
 
 
 class PairingCode(BaseModel):
-    code: str
+    code: str = Field(pattern=r"^[0-9]{8}$", repr=False)
     expires_at: datetime
 
 
 class PairingRedeem(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    code: Annotated[
-        str, StringConstraints(min_length=43, max_length=43, pattern=r"^[A-Za-z0-9_-]+$")
-    ]
+    code: Annotated[str, StringConstraints(pattern=r"^[0-9]{8}$")]
 
 
 class PairingToken(BaseModel):
     device_id: UUID
-    custom_token: str
+    device_token: str = Field(repr=False)
 
 
 class DeviceView(BaseModel):

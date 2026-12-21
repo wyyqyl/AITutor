@@ -16,6 +16,12 @@ abstract class IdentityApi {
   @GET('me')
   Future<ActorDto> actor(@Header('Authorization') String? credential);
 
+  @POST('device-session')
+  Future<PairingToken> migrateDevice();
+
+  @DELETE('device-session')
+  Future<void> endDevice();
+
   @POST('parent-access')
   Future<ActorDto> requestParentAccess(
     @Header('Authorization') String? credential,

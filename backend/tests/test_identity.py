@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
 
 from app.identity.firebase import FirebaseIdentity, auth
 from app.main import create_app
@@ -152,9 +153,9 @@ def test_reauth_idempotency_revocation_and_disable(world):
     code = issue(client, stale, child, issue_key).json()
     assert issue(client, parent, child, issue_key).json() == code
     recovery = key()
-    provider.fail_mint = True
-    assert redeem(client, code["code"], recovery).status_code == 503
-    provider.fail_mint = False
+    assert len(code["code"]) == 8 and code["code"].isdigit()
+    for invalid in ("1234567", "123456789", "1234567x", "x" * 43, 12345678):
+        assert redeem(client, invalid).status_code == 422
     paired = redeem(client, code["code"], recovery).json()
     assert redeem(client, code["code"], recovery).json() == paired
     auth = provider.exchange(paired)
@@ -179,20 +180,119 @@ def test_concurrent_redemption_expiry_and_rate_limit(world):
     parent = provider.credential(uid)
     child = create_child(client, parent, "Ash")
     code = issue(client, parent, child).json()["code"]
-    expired = issue(client, parent, child).json()["code"]
+
     with ThreadPoolExecutor(max_workers=2) as pool:
         outcomes = list(pool.map(lambda _: redeem(client, code), range(2)))
     assert sorted(r.status_code for r in outcomes) == [200, 404]
     assert len(client.get(f"/api/v1/children/{child}/devices", headers=parent).json()) == 1
+    expired = issue(client, parent, child).json()["code"]
     provider.clock.instant += timedelta(minutes=5)
     assert redeem(client, expired).status_code == 404
     secret = "do-not-echo-test-input"
     bad = redeem(client, secret)
     assert bad.status_code == 422 and secret not in bad.text
-    for _ in range(11):
-        assert redeem(client, "z" * 43).status_code == 404
-    limited = redeem(client, "z" * 43, {**key(), "X-Forwarded-For": "1.2.3.4"})
+    for _ in range(5):
+        assert redeem(client, expired).status_code == 404
+    limited = redeem(client, expired, {**key(), "X-Forwarded-For": "1.2.3.4"})
     assert limited.status_code == 429 and limited.headers["Retry-After"] == "60"
+
+
+def test_global_pairing_limit_across_clients(world, monkeypatch):
+    client, provider, _ = world
+    monkeypatch.setattr("app.identity.service.MAX_GLOBAL_ATTEMPTS", 2)
+    provider.clock.instant += timedelta(days=33)
+    service = client.app.state.identity_service
+    client.portal.call(service.admit_pairing_attempt, "first")
+    client.portal.call(service.admit_pairing_attempt, "second")
+    assert redeem(client, "12345678").status_code == 429
+
+
+def test_legacy_device_migrates_once_and_keeps_its_access(world):
+    client, provider, (uid, _) = world
+    parent = provider.credential(uid)
+    child = create_child(client, parent, "Synthetic migration")
+    device = uuid4()
+    legacy_uid = f"device-{device.hex}"
+    legacy = provider.credential(legacy_uid)
+    engine = create_engine(Settings.from_environment().database_url(), hide_parameters=True)
+    try:
+        with engine.begin() as db:
+            db.execute(
+                text("""
+                INSERT INTO devices (id, household_id, child_id, uid, created_at)
+                SELECT :id, household_id, id, :uid, :now FROM children WHERE id=:child
+            """),
+                dict(id=device, uid=legacy_uid, now=provider.clock.now(), child=child),
+            )
+    finally:
+        engine.dispose()
+    path = "/api/v1/device-session"
+    assert client.post(path, headers=parent).status_code == 403
+    session = client.post(path, headers=legacy).json()
+    assert session["device_id"] == str(device)
+    assert client.post(path, headers=legacy).json() == session
+    local = provider.exchange(session)
+    assert client.get("/api/v1/me", headers=local).json()["child_id"] == child
+    assert client.get("/api/v1/me", headers=legacy).status_code == 401
+    assert client.post(path, headers=legacy).status_code == 401
+    assert client.post(path, headers=local).status_code == 403
+    assert client.post("/api/v1/parent-access", headers=local).status_code == 401
+    provider.clock.instant += timedelta(days=300)
+    assert client.get("/api/v1/me", headers=local).status_code == 200
+    provider.clock.instant += timedelta(days=366)
+    assert client.get("/api/v1/me", headers=local).status_code == 401
+
+
+def test_browser_pairing_requires_cookie_and_marker_and_logout_ends_session(world):
+    client, provider, (uid, _) = world
+    parent = provider.credential(uid)
+    child = create_child(client, parent, "Synthetic web")
+    first = issue(client, parent, child).json()["code"]
+    code = issue(client, parent, child).json()["code"]
+    assert redeem(client, first).status_code == 404
+    request = {**key(), "X-Device-Web": "1"}
+    response = redeem(client, code, request)
+    cookie = response.headers["set-cookie"].lower()
+    assert "httponly" in cookie and "samesite=strict" in cookie and "ds_" not in response.text
+    session = response.json()
+    marker = provider.exchange(session)
+    path = "/api/v1/me"
+    assert client.get(path).status_code == 401
+    assert client.get(path, headers=marker).json()["child_id"] == child
+    secret = client.cookies[session["device_token"]]
+    client.cookies.clear()
+    assert client.get(path, headers=marker).status_code == 401
+    native = {"Authorization": f"Bearer {secret}"}
+    assert client.delete("/api/v1/device-session", headers=native).status_code == 204
+    assert client.get(path, headers=native).status_code == 401
+    assert redeem(client, code, request).status_code == 404
+
+
+def test_pairing_collision_and_leading_zero(world, monkeypatch):
+    client, provider, uids = world
+    parents = [provider.credential(uid) for uid in uids]
+    service = client.app.state.identity_service
+    # Isolate the forced all-zero code from previous runs on the same database.
+    monkeypatch.setattr(service, "_key", uuid4().hex.encode())
+    digest = service._digest
+
+    def collide(purpose, *parts):
+        if purpose == "pairing" and parts[-1] == "0":
+            return bytes(32)
+        return digest(purpose, *parts)
+
+    monkeypatch.setattr(service, "_digest", collide)
+    children = [create_child(client, p, "Synthetic code") for p in parents]
+    keys = [key(p) for p in parents]
+    codes = [
+        issue(client, p, c, k).json()["code"]
+        for p, c, k in zip(parents, children, keys, strict=True)
+    ]
+    assert codes[0] == "00000000" and codes[1] != codes[0]
+    assert issue(client, parents[1], children[1], keys[1]).json()["code"] == codes[1]
+    for child, code in zip(children, codes, strict=True):
+        auth = provider.exchange(redeem(client, code).json())
+        assert client.get("/api/v1/me", headers=auth).json()["child_id"] == child
 
 
 def test_disallowed_emulator_cannot_start(monkeypatch):
@@ -222,4 +322,4 @@ def test_default_identity_is_closed(monkeypatch):
             client.get("/api/v1/me", headers={"Authorization": "Bearer arbitrary"}).status_code
             == 503
         )
-        assert redeem(client, "x" * 43).status_code == 503
+        assert redeem(client, "01234567").status_code == 503

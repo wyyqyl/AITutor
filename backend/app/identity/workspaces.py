@@ -95,7 +95,6 @@ async def open_child(
             )[:16],
             version=4,
         )
-        uid = f"device-{device.hex}"
         child = await service._child(connection, actor.household_id, child_id, lock=True)
         if not child["enabled"]:
             raise Failure.CHILD_DISABLED.error()
@@ -118,14 +117,13 @@ async def open_child(
             now = service.clock.now()
             await connection.execute(
                 text("""
-                    INSERT INTO devices (id, household_id, child_id, uid, created_at, scope_parent_id)
-                    VALUES (:device, :household, :child, :uid, :at, :scope_parent)
+                    INSERT INTO devices (id, household_id, child_id, created_at, scope_parent_id)
+                    VALUES (:device, :household, :child, :at, :scope_parent)
                 """),
                 {
                     "device": device,
                     "household": actor.household_id,
                     "child": child_id,
-                    "uid": uid,
                     "at": now,
                     "scope_parent": actor.scope_parent_id,
                 },
@@ -145,9 +143,7 @@ async def open_child(
                 "shared_device_created" if parent_id else "child_device_created",
                 now,
             )
-    return dto.PairingToken(
-        device_id=device, custom_token=await service.provider.mint_device_token(uid)
-    )
+        return await service.start_session(connection, device)
 
 
 async def _pin_digest(service: IdentityService, parent_id: UUID, pin: str, salt: bytes) -> bytes:

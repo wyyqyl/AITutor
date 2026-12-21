@@ -70,9 +70,12 @@ class _Credentials implements IdentityCredentials {
   Future<void> signOut() async => _token = null;
 
   @override
-  Future<void> exchange(String customToken) async {
-    expect(customToken, 'synthetic-custom-token');
-    _token = 'child-token';
+  String? get deviceToken => _token == 'child-token' ? _token : null;
+
+  @override
+  Future<void> useDevice(String token) async {
+    expect(token, 'child-token');
+    _token = token;
   }
 
   @override
@@ -125,6 +128,38 @@ void main() {
     },
   );
 
+  test(
+    'restore exchanges a legacy child login once and rechecks the saved device',
+    () async {
+      final credentials = _Credentials().._token = 'legacy-token';
+      final transport = ApiTransport(localhost, credentials.token);
+      addTearDown(transport.close);
+      final calls = <String>[];
+      transport.dio.httpClientAdapter = _Adapter((request, _) {
+        calls.add('${request.uri.path} ${request.headers['Authorization']}');
+        if (request.uri.path.endsWith('/device-session')) {
+          expect(request.method, 'POST');
+          return _json({'device_token': 'child-token'}, 200);
+        }
+        return _json({'role': 'child', 'child_id': 'child'}, 200);
+      });
+      final repo = FirebaseIdentityRepository(
+        credentials,
+        transport,
+        IdentityApi(transport.dio),
+        _Session(),
+      );
+      expect((await repo.restore())?.actor.childId, 'child');
+      expect((await repo.restore())?.actor.childId, 'child');
+      expect(calls, [
+        '/api/v1/me Bearer legacy-token',
+        '/api/v1/device-session Bearer legacy-token',
+        '/api/v1/me Bearer child-token',
+        '/api/v1/me Bearer child-token',
+      ]);
+    },
+  );
+
   test('reloading restores the PIN workspace only after checking the same device and the grant', () async {
     final credentials = _Credentials().._token = 'child-token';
     final session = _Session();
@@ -142,6 +177,10 @@ void main() {
           }
           expect(grant, 'synthetic-grant');
           return _json({'role': 'parent'}, 200);
+        }
+        if (options.uri.path == '/api/v1/device-session') {
+          expect(options.method, 'DELETE');
+          return _json(null, 204);
         }
         expect(options.uri.path, '/api/v1/workspace/unlock');
         if (options.method == 'DELETE') {
@@ -221,13 +260,17 @@ void main() {
           }
           expect(auth, 'Bearer child-token');
           return _json({'role': 'child', 'child_id': 'child'}, 200);
+        case '/api/v1/device-session':
+          expect(request.method, 'DELETE');
+          expect(auth, 'Bearer child-token');
+          return _json(null, 204);
         case '/api/v1/children/child':
           expect(auth, 'Bearer parent-token');
           return _json({'id': 'child', 'alias': 'Sample', 'grade': 5}, 200);
         case '/api/v1/children/child/workspace':
           expect(auth, 'Bearer parent-token');
           expect(request.headers['Idempotency-Key'], isNotEmpty);
-          return _json({'custom_token': 'synthetic-custom-token'}, 200);
+          return _json({'device_token': 'child-token'}, 200);
         default:
           fail('Unexpected request to ${request.uri.path}');
       }
@@ -280,7 +323,7 @@ void main() {
   );
 
   test(
-    'an unlocked workspace keeps its grant with its Firebase child session',
+    'an unlocked workspace keeps its grant with its child device session',
     () async {
       String? grant = 'synthetic-unlock';
       final transport = ApiTransport(localhost, () async => 'child-token')
@@ -385,8 +428,8 @@ void main() {
       transport.dio.httpClientAdapter = _Adapter((options, bytes) {
         if (options.uri.path.endsWith('/redeem')) {
           expect(options.headers['Authorization'], isNull);
-          expect(jsonDecode(utf8.decode(bytes)), {'code': 'synthetic'});
-          return _json({'custom_token': 'test-custom-token'}, 200);
+          expect(jsonDecode(utf8.decode(bytes)), {'code': '01234567'});
+          return _json({'device_token': 'child-token'}, 200);
         }
         expect(
           options.uri.path,
@@ -406,7 +449,7 @@ void main() {
         }, 201);
       });
       final identity = IdentityApi(transport.dio);
-      await identity.redeem('request-key', const RedeemCode(code: 'synthetic'));
+      await identity.redeem('request-key', const RedeemCode(code: '01234567'));
       final materials = MaterialApi(transport.dio);
       await materials.capture(
         'child',

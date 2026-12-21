@@ -133,9 +133,6 @@ def test_browser_reload_rechecks_the_original_workspace_grant(world):
     for invalid in (shared, {**tab, "X-Workspace-Session": str(uuid4())}, {**tab, **other}):
         assert client.get(unlock, headers=invalid).json()["code"] == "WORKSPACE_LOCKED"
     provider.clock.instant += timedelta(days=120)
-    assert client.get(unlock, headers=tab).status_code == 401
-    shared = provider.exchange(opened)
-    tab.update(shared)
     resumed = client.get(unlock, headers=tab)
     assert resumed.status_code == 200 and resumed.json() == issued.json()
     assert "set-cookie" not in resumed.headers and resumed.headers["cache-control"] == "no-store"

@@ -55,7 +55,7 @@ def test_parallel_devices_share_time_across_midnight_and_reservation_expiry(worl
     def renewed(headers):
         return identity.credential(identity.tokens[headers["Authorization"].split()[1]].uid)
 
-    auth, second, parent = map(renewed, (auth, second, parent))
+    parent = renewed(parent)
     start_at = identity.clock.now()
     with ThreadPoolExecutor(2) as pool:
         opened = list(pool.map(lambda a: open_focus(client, root, a, exercise), (auth, second)))

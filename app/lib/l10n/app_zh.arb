@@ -404,7 +404,7 @@
   "identityParentRole": "家長",
   "identityChildRole": "孩子",
   "identityParentHeading": "歡迎回來",
-  "identityChildHeading": "請家長提供配對碼",
+  "identityChildHeading": "請家長提供 8 位數字配對碼",
   "identityGoogle": "使用 Google 登入",
   "identityGoogleSigningIn": "正在使用 Google 登入",
   "identityOrEmail": "或使用電郵",

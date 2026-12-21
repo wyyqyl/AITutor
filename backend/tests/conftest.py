@@ -10,7 +10,7 @@ from learning_fixtures import seed_legacy_practice
 from sqlalchemy import create_engine, text
 
 from app.main import create_app
-from app.runtime import IdentityUnavailable, VerifiedIdentity, default_runtime
+from app.runtime import VerifiedIdentity, default_runtime
 from app.settings import Settings
 
 
@@ -26,7 +26,6 @@ class FakeIdentity:
         self.clock = clock
         self.tokens = {}
         self.verified = {}
-        self.fail_mint = False
 
     def credential(
         self, uid, *, age=timedelta(0), lifetime=timedelta(hours=1), email=None, unverified=None
@@ -44,13 +43,8 @@ class FakeIdentity:
     async def verified_emails(self, uids):
         return {uid: self.verified[uid] for uid in uids if uid in self.verified}
 
-    async def mint_device_token(self, uid):
-        if self.fail_mint:
-            raise IdentityUnavailable
-        return f"fake-custom:{uid}"
-
     def exchange(self, payload):
-        return self.credential(payload["custom_token"].removeprefix("fake-custom:"))
+        return {"Authorization": f"Bearer {payload['device_token']}"}
 
 
 @pytest.fixture
@@ -72,6 +66,8 @@ def world(monkeypatch):
     engine = create_engine(settings.database_url(), hide_parameters=True)
     try:
         with engine.begin() as connection:
+            # Every fake clock starts in the same minute.
+            connection.execute(text("DELETE FROM pairing_rate_limits WHERE peer_digest='all'"))
             seed_legacy_practice(connection)
             for uid in uids:
                 household = uuid4()

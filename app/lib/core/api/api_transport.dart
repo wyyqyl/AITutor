@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 
 class IdentityFailure implements Exception {
   const IdentityFailure(this.code);
@@ -23,6 +24,7 @@ class ApiTransport {
           receiveTimeout: const Duration(seconds: 8),
           sendTimeout: const Duration(seconds: 8),
           followRedirects: false,
+          headers: {if (kIsWeb) 'X-Device-Web': '1'},
         ),
       ) {
     dio.interceptors.add(

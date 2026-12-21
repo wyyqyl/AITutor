@@ -16,7 +16,7 @@ firebase login
 python scripts/firebase_config.py --project aitutor-stephen
 ```
 
-Both paths are gitignored. Flutter bundles only its public settings. Compose mounts the Admin file read-only in the API container. The API derives the project ID from that file. The service account needs Firebase Authentication read access for enrollment and revocation checks. The Admin private key signs device tokens. [Firebase CLI](https://firebase.google.com/docs/cli) · [Firebase Admin setup](https://firebase.google.com/docs/admin/setup) · [Firebase Google sign-in](https://firebase.google.com/docs/auth/flutter/federated-auth#google)
+Both paths are gitignored. Flutter bundles only its public settings. Compose mounts the Admin file read-only in the API container. The API derives the project ID from that file. The service account needs Firebase Authentication read access for enrollment and revocation checks. Child sessions use PostgreSQL and the server identity key. [Firebase CLI](https://firebase.google.com/docs/cli) · [Firebase Admin setup](https://firebase.google.com/docs/admin/setup) · [Firebase Google sign-in](https://firebase.google.com/docs/auth/flutter/federated-auth#google)
 
 ### Enable exercise completion notifications
 
@@ -132,6 +132,27 @@ server {
     }
 }
 ```
+
+## Child devices and pairing
+
+Deploy the API, worker and Flutter clients together with database revision 14. Old clients expect Firebase custom tokens for new pairings and workspace changes. Generate a new code after the upgrade. Keep the existing `IDENTITY_KEY` stable across deploys and restores.
+
+A parent generates an eight-digit code for a child. Enter all eight digits on the second device, including leading zeros. The code works once within five minutes. A replacement cancels the previous unused code for that child and parent scope. Redemption allows six attempts per minute per peer and 120 across the service. A retry with the original request key can recover a lost response.
+
+The server stores a keyed digest and a random nonce per session. The app uses [secure storage](https://pub.dev/packages/flutter_secure_storage) on Android and iOS. The web client needs a same-origin API, local storage for a marker and an HttpOnly cookie. Use HTTPS and forward the original scheme. Keep cookies and Authorization headers out of logs. Sessions last 365 days. Restoring with less than half the term left renews the session. Online sign-out ends the session. Revoke a lost device from the child's settings even if the device is offline.
+
+### Existing Firebase device accounts
+
+The updated app exchanges a valid legacy child sign-in automatically and preserves the device ID, child, access grants and learning records. The API clears the legacy UID after the saved session is used successfully. Parents continue to use Firebase. No Firebase account is deleted during upgrade.
+
+Check remaining active legacy sign-ins on **each** installation sharing the Firebase project before any cleanup.
+
+```sql
+SELECT count(*) AS devices_awaiting_migration
+FROM devices WHERE uid IS NOT NULL AND revoked_at IS NULL;
+```
+
+Keep accounts for devices still awaiting migration. After verification and separate approval, review only confirmed device UIDs against the database before removal. The original UID is `device-` followed by the device UUID without hyphens. Blank console fields alone are insufficient evidence for deletion.
 
 ## Parent accounts and family invitations
 

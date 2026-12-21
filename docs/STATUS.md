@@ -2,7 +2,7 @@
 
 **Updated** · 2026-12-21
 
-AI Tutor is a self-hosted family learning app for Android, iOS and web. Flutter serves the client, Firebase handles sign-in, and a shared FastAPI image runs the API and worker with PostgreSQL. Fresh households start with an empty library. [Setup](DEPLOYMENT.md)
+AI Tutor is a self-hosted family learning app for Android, iOS and web. Flutter serves the client, Firebase handles parent sign-in, PostgreSQL tracks child sessions, and a shared FastAPI image runs the API and worker with PostgreSQL. Fresh households start with an empty library. [Setup](DEPLOYMENT.md)
 
 ## Current workflows
 
@@ -20,6 +20,9 @@ AI Tutor is a self-hosted family learning app for Android, iOS and web. Flutter 
 Tutor, exercise and dictation uploads support photo library selection on Android and iOS. The app compresses photos before applying the upload budget. [Attachments](DEPLOYMENT.md#parent-reference-attachments)
 
 ## Local verification
+
+- **Child sign-in (revision 14)**. New pairings and child workspace switches use revocable PostgreSQL sessions. The app exchanges legacy Firebase child logins on restore. New codes contain eight digits, expire in five minutes and replace unused codes for the same child and parent scope. Per-peer and global attempt limits protect the smaller code space. Parent sign-in, PIN access and push delivery retain their separate credentials. [Rollout and cleanup checks](DEPLOYMENT.md#child-devices-and-pairing)
+- Disposable PostgreSQL 18 passed a fresh install and the revision 13 upgrade. Synthetic checks cover code collisions, retries, revocation, session expiry and renewal, migration, web cookie binding, PIN access, family isolation and child deletion. The backend suite passed 196 tests. After adding a global rate-limit test and isolating test data across reruns, all 23 targeted regressions passed and the 10 identity tests passed again. All 144 Flutter tests, analysis, the Android debug APK, the release web build and Chrome hot reload passed. Physical devices and the iOS build remain unverified. Native secure storage uses `flutter_secure_storage` 11.2.0 (BSD-3-Clause). No production migration, live provider operations or Firebase account deletion ran.
 
 - Reviewed English and Traditional Chinese copy across the parent and child screens. Settings uses action names, invitation notices follow the current step, and Progress and exercise creation omit repeated summaries. Dictation and paper answers show a single result. Tutor keeps attachment types available to screen readers. Field labels, access limits, privacy notices, deadlines, learning instructions and destructive action warnings remain visible where needed.
 

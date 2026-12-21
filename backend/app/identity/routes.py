@@ -1,3 +1,4 @@
+import hashlib
 from typing import Annotated
 from uuid import UUID
 
@@ -8,7 +9,7 @@ from pydantic import UUID4
 from app.identity import access, family_access, workspaces
 from app.identity import contracts as dto
 from app.identity.errors import Failure
-from app.identity.service import Actor, IdentityService, require_family_owner
+from app.identity.service import SESSION_TTL, Actor, IdentityService, require_family_owner
 
 
 def no_store(response: Response) -> None:
@@ -42,12 +43,43 @@ WORKSPACE_PATH = "/api/v1/workspace/unlock"
 WorkspaceSession = Annotated[UUID4 | None, Header(alias="X-Workspace-Session")]
 
 
+def web_marker(token: str) -> str:
+    return "web_" + hashlib.sha256(token.encode()).hexdigest()
+
+
+def set_device_cookie(request: Request, response: Response, token: str) -> str:
+    marker = web_marker(token)
+    response.set_cookie(
+        marker,
+        token,
+        max_age=int(SESSION_TTL.total_seconds()),
+        path="/api/v1/",
+        httponly=True,
+        samesite="strict",
+        secure=request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https",
+    )
+    return marker
+
+
+def device_response(request: Request, response: Response, session: dto.PairingToken):
+    if request.headers.get("X-Device-Web") == "1":
+        session.device_token = set_device_cookie(request, response, session.device_token)
+    return session
+
+
 def bearer_token(
+    request: Request,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
 ) -> str:
     if not credentials or len(credentials.credentials) > 8192:
         raise Failure.AUTH_REQUIRED.error()
-    return credentials.credentials
+    token = credentials.credentials
+    if token.startswith("web_"):
+        secret = request.cookies.get(token, "")
+        if not secret.startswith("ds_") or web_marker(secret) != token:
+            raise Failure.AUTH_REQUIRED.error()
+        return secret
+    return token
 
 
 BearerToken = Annotated[str, Depends(bearer_token)]
@@ -87,8 +119,33 @@ Administrator = Annotated[Actor, Depends(administrator)]
 
 
 @router.get("/me", operation_id="getIdentity")
-async def me(actor: SignedIn) -> dto.ActorView:
+async def me(
+    actor: SignedIn, token: BearerToken, service: Service, request: Request, response: Response
+) -> dto.ActorView:
+    if token.startswith("ds_"):
+        await service.confirm_session(token)
+        if request.cookies.get(web_marker(token)) == token:
+            set_device_cookie(request, response, token)
     return dto.ActorView(role=actor.role, subject_id=actor.id, child_id=actor.child_id)
+
+
+@router.post("/device-session", operation_id="migrateDeviceSession")
+async def migrate_device_session(
+    actor: SignedIn, service: Service, token: BearerToken, request: Request, response: Response
+) -> dto.PairingToken:
+    if actor.role != "child" or token.startswith("ds_"):
+        raise Failure.CHILD_REQUIRED.error()
+    async with service.engine.begin() as db:
+        session = await service.start_session(db, actor.id, legacy=True)
+    return device_response(request, response, session)
+
+
+@router.delete("/device-session", operation_id="endDeviceSession", status_code=204)
+async def end_device_session(token: BearerToken, service: Service, response: Response) -> None:
+    if not token.startswith("ds_"):
+        raise Failure.CHILD_REQUIRED.error()
+    await service.end_session(token)
+    response.delete_cookie(web_marker(token), path="/api/v1/", httponly=True, samesite="strict")
 
 
 @router.post("/parent-access", operation_id="requestParentAccess")
@@ -164,9 +221,16 @@ async def child_workspaces(
 
 @router.post("/children/{child_id}/workspace", operation_id="openChildWorkspace")
 async def open_child_workspace(
-    child_id: UUID, actor: SignedIn, service: Service, key: RequestKey
+    child_id: UUID,
+    actor: SignedIn,
+    service: Service,
+    key: RequestKey,
+    request: Request,
+    response: Response,
 ) -> dto.PairingToken:
-    return await workspaces.open_child(service, actor, child_id, key)
+    return device_response(
+        request, response, await workspaces.open_child(service, actor, child_id, key)
+    )
 
 
 @router.put("/workspace/pin", operation_id="setWorkspacePin", status_code=204)
@@ -259,10 +323,14 @@ async def issue_pairing(
 
 @router.post("/pairings/redeem", operation_id="redeemPairing")
 async def redeem(
-    request: Request, pairing: dto.PairingRedeem, service: Service, key: RequestKey
+    request: Request,
+    response: Response,
+    pairing: dto.PairingRedeem,
+    service: Service,
+    key: RequestKey,
 ) -> dto.PairingToken:
     await service.admit_pairing_attempt(request.client.host if request.client else "")
-    return await service.redeem(pairing.code, key)
+    return device_response(request, response, await service.redeem(pairing.code, key))
 
 
 @router.get("/children/{child_id}/devices", operation_id="listDevices")

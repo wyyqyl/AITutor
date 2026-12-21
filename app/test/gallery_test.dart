@@ -233,7 +233,7 @@ class _Repository
 
   @override
   Future<Pairing> issuePairing(String id) async => (
-    code: 'synthetic-pairing-code-we-can-copy',
+    code: '01234567',
     expiry: DateTime.now().add(const Duration(seconds: 10)),
   );
 
@@ -4477,8 +4477,22 @@ void main() {
     expect(find.text('Preview workspace'), findsNothing);
     await tester.tap(find.text('Child'));
     await tester.pumpAndSettle();
-    expect(find.text('Ask a parent for a code'), findsOneWidget);
+    expect(find.text('Ask a parent for an 8-digit code'), findsOneWidget);
     expect(find.text('Pairing code'), findsOneWidget);
+    final code = find.byType(TextField);
+    expect(tester.widget<TextField>(code).keyboardType, TextInputType.number);
+    FilledButton connect() => tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, 'Connect device'),
+    );
+    await tester.enterText(code, '012 34x56');
+    await tester.pump();
+    expect(connect().onPressed, isNull);
+    await tester.enterText(code, '012345678');
+    await tester.pump();
+    expect(tester.widget<TextField>(code).controller!.text, '01234567');
+    expect(connect().onPressed, isNotNull);
+    tester.testTextInput.hide();
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Theme'));
     await tester.pumpAndSettle();
     expect(
@@ -4903,7 +4917,7 @@ void main() {
       );
       await tester.tap(find.byTooltip('Copy code'));
       await tester.pumpAndSettle();
-      expect(copied, 'synthetic-pairing-code-we-can-copy');
+      expect(copied, '01234567');
       expect(find.byTooltip('Code copied'), findsOneWidget);
       await tester.pump(const Duration(seconds: 11));
       await tester.pumpAndSettle();
