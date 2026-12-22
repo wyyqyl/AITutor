@@ -171,7 +171,9 @@ async def mute_job(job: UUID, actor: Parent, service: Service):
     operation_id="readDictationReferences",
     openapi_extra=_attachment_schema(dto.DictationReferences),
 )
-async def read_words(actor: Parent, service: Service, request: Request) -> dto.DictationWords:
+async def read_words(
+    actor: Parent, service: Service, request: Request
+) -> dto.DictationWords | dto.PassageTranscription | dto.PaperTranscription:
     state = request.app.state
     provider = state.practice_draft_provider
     if provider is None:
@@ -366,6 +368,31 @@ async def _read_upload(request, mime, limit, extract):
             raise Failure.UNSUPPORTED_FILE.error() from None
 
 
+@router.post(
+    "/tasks/dictation/preview-audio",
+    operation_id="previewPassageAudio",
+    response_class=Response,
+    responses={200: {"content": {"audio/wav": {"schema": {"type": "string", "format": "binary"}}}}},
+)
+async def preview_passage_audio(
+    body: dto.PassagePreview, actor: Parent, service: Service, request: Request
+) -> Response:
+    try:
+        dto.validate_words([body.word], "english")
+    except ValueError:
+        raise Failure.DICTATION_WORD_INVALID.error() from None
+    state = request.app.state
+    if state.review_speech is None or state.review_speech_slots.locked():
+        raise Failure.SPEECH_UNAVAILABLE.error()
+    async with state.review_speech_slots:
+        async with service.engine.connect() as db:
+            if not await audio.allowed_words(db, actor.household_id, [body.word]):
+                raise Failure.PRACTICE_BRIEF_PRIVATE.error()
+        spoken = audio.speak_punctuation(body.voice, body.word) if body.punctuation else body.word
+        wav, _ = await audio.render_clip(state.review_speech, body.voice, spoken)
+    return Response(wav, media_type="audio/wav", headers={"Cache-Control": "no-store"})
+
+
 @router.get(
     "/tasks/{task}/audio/{version}/{position}/{voice}",
     operation_id="previewDictationAudio",
@@ -418,7 +445,17 @@ async def child_tasks(child: UUID, actor: SignedIn, service: Service) -> list[dt
             parent=actor.role == "parent",
         )
         return [
-            tasks.assignment_view({**record, "voices": await audio.voices_for(db, record)})
+            tasks.assignment_view(
+                {
+                    **record,
+                    "voices": await audio.voices_for(db, record),
+                    "paper_chunks": await dictation.paper_chunks(db, record)
+                    if actor.role == "parent"
+                    and record["completed_at"]
+                    and record["snapshot"].get("script")
+                    else [],
+                }
+            )
             for record in result.mappings()
         ]
 
@@ -427,10 +464,17 @@ async def child_assignment(db, identity, actor, child, assignment):
     if actor.role != "child":
         raise Failure.CHILD_REQUIRED.error()
     await identity.scoped_child(db, actor, child, lock=True)
-    return await tasks.active_assignment(db, actor, child, assignment)
+    saved = await tasks.active_assignment(db, actor, child, assignment)
+    if saved["snapshot"].get("script"):
+        await english.Ledger(db, actor, child, identity.clock.now()).check_exam(assignment)
+    return saved
 
 
-@router.get("/children/{child}/tasks/{assignment}/dictation", operation_id="getDictationSetup")
+@router.get(
+    "/children/{child}/tasks/{assignment}/dictation",
+    operation_id="getDictationSetup",
+    response_model_exclude_none=True,
+)
 async def dictation_setup(
     child: UUID, assignment: UUID, actor: SignedIn, service: Service, include_words: bool = True
 ) -> dto.DictationSetup:
@@ -444,6 +488,12 @@ async def dictation_setup(
         return setup
 
 
+async def shown(db, service, actor, child, saved, view):
+    if view.word and saved["snapshot"]["subject"] == "english":
+        await english.Ledger(db, actor, child, service.clock.now()).exposed(saved, view.word)
+    return view
+
+
 @router.post("/children/{child}/tasks/{assignment}/dictation", operation_id="startDictation")
 async def start(
     child: UUID,
@@ -455,7 +505,8 @@ async def start(
 ) -> dto.DictationView:
     async with service.engine.begin() as db:
         saved = await child_assignment(db, service, actor, child, assignment)
-        return await dictation.start(db, saved, body, key, service.clock.now())
+        view = await dictation.start(db, saved, body, key, service.clock.now())
+        return await shown(db, service, actor, child, saved, view)
 
 
 @router.post(
@@ -503,7 +554,8 @@ async def select_word(
     async with service.engine.begin() as db:
         saved = await child_assignment(db, service, actor, child, assignment)
         current, spec = await dictation.current(db, saved, run)
-        return await dictation.select_word(db, current, spec, body.position, service.clock.now())
+        view = await dictation.select_word(db, current, spec, body.position, service.clock.now())
+        return await shown(db, service, actor, child, saved, view)
 
 
 @router.put(
@@ -521,14 +573,15 @@ async def set_dictation_options(
     async with service.engine.begin() as db:
         saved = await child_assignment(db, service, actor, child, assignment)
         current, spec = await dictation.current(db, saved, run)
-        return await dictation.set_options(db, saved, current, spec, body, service.clock.now())
+        view = await dictation.set_options(db, saved, current, spec, body, service.clock.now())
+        return await shown(db, service, actor, child, saved, view)
 
 
 async def move_word(child, assignment, run, body, actor, service, *, previous=False, manual=False):
     async with service.engine.begin() as db:
         saved = await child_assignment(db, service, actor, child, assignment)
         current, spec = await dictation.current(db, saved, run)
-        return await dictation.move(
+        view = await dictation.move(
             db,
             saved,
             current,
@@ -538,6 +591,7 @@ async def move_word(child, assignment, run, body, actor, service, *, previous=Fa
             previous=previous,
             manual=manual,
         )
+        return await shown(db, service, actor, child, saved, view)
 
 
 @router.put(
@@ -590,7 +644,8 @@ async def reveal(
             or current["finished_at"]
         ):
             raise Failure.NOT_FOUND.error()
-        return dictation.show(current, spec, service.clock.now(), reveal=True)
+        view = dictation.show(current, spec, service.clock.now(), reveal=True)
+        return await shown(db, service, actor, child, saved, view)
 
 
 @router.get(
@@ -701,13 +756,15 @@ async def english_clip(
     actor: SignedIn,
     service: Service,
     voice: Literal["en", "uk"] | None = None,
+    readings: int | None = Query(None, ge=1, le=5),
+    rate: float | None = Query(None, ge=0.6, le=1),
 ) -> Response:
     async with service.engine.begin() as db:
         if actor.role != "child":
             raise Failure.CHILD_REQUIRED.error()
         await service.scoped_child(db, actor, child, lock=True)
         clip = await english.Ledger(db, actor, child, service.clock.now()).play(
-            actor, assignment, prompt, key, voice
+            actor, assignment, prompt, key, voice, readings, rate
         )
         return Response(clip, media_type="audio/wav", headers={"Cache-Control": "no-store"})
 
@@ -727,7 +784,7 @@ async def english_paper(
 ):
     async with service.engine.begin() as db:
         await service.scoped_child(db, actor, child, lock=True)
-        await english.Ledger(db, actor, child, service.clock.now()).paper(body, key)
+        await english.Ledger(db, actor, child, service.clock.now()).paper(actor, body, key)
 
 
 @router.post(

@@ -20,6 +20,7 @@ abstract class HouseholdTask with _$HouseholdTask {
     @Default('') String title,
     required String kind,
     String? englishPack,
+    @JsonKey(includeIfNull: false) PassageScript? script,
     @Default([]) List<SentenceQuestion> sentences,
     required String subject,
     @Default('en') String language,
@@ -53,6 +54,21 @@ abstract class HouseholdTask with _$HouseholdTask {
   String spokenWord(int position) => kind == 'dictation'
       ? words[position]
       : questions[position].audioScript ?? questions[position].answer ?? '';
+}
+
+@Freezed(toStringOverride: false)
+abstract class PassageScript with _$PassageScript {
+  const factory PassageScript({
+    @Default('') String text,
+    @Default([]) List<String> targets,
+    @Default('checkup') String start,
+    @Default(2) int repetitions,
+    @Default(2) int secondsPerCharacter,
+    @Default(0.8) double rate,
+    @Default(true) bool punctuation,
+  }) = _PassageScript;
+  factory PassageScript.fromJson(Map<String, dynamic> json) =>
+      _$PassageScriptFromJson(json);
 }
 
 @Freezed(toStringOverride: false)
@@ -180,6 +196,8 @@ abstract class DraftAttachment with _$DraftAttachment {
 @Freezed(toStringOverride: false, toJson: true)
 abstract class DictationReferenceRequest with _$DictationReferenceRequest {
   const factory DictationReferenceRequest({
+    @JsonKey(includeIfNull: false) int? paperRows,
+    @JsonKey(includeIfNull: false) bool? passage,
     required List<String> words,
     required List<DraftAttachment> attachments,
     required bool referencesAreNonPersonal,
@@ -190,9 +208,34 @@ abstract class DictationReferenceRequest with _$DictationReferenceRequest {
 
 @Freezed(toStringOverride: false)
 abstract class DictationWords with _$DictationWords {
-  const factory DictationWords({required List<String> words}) = _DictationWords;
+  const factory DictationWords({
+    @Default([]) List<String> words,
+    @Default([]) List<ScannedRow> rows,
+  }) = _DictationWords;
   factory DictationWords.fromJson(Map<String, dynamic> json) =>
       _$DictationWordsFromJson(json);
+}
+
+@Freezed(toStringOverride: false)
+abstract class ScannedRow with _$ScannedRow {
+  const factory ScannedRow({
+    required int number,
+    required String status,
+    String? response,
+  }) = _ScannedRow;
+  factory ScannedRow.fromJson(Map<String, dynamic> json) =>
+      _$ScannedRowFromJson(json);
+}
+
+@Freezed(toStringOverride: false, toJson: true)
+abstract class PassagePreview with _$PassagePreview {
+  const factory PassagePreview({
+    required String word,
+    required String voice,
+    required bool punctuation,
+  }) = _PassagePreview;
+  @override
+  Map<String, dynamic> toJson();
 }
 
 @Freezed(toJson: true)
@@ -220,6 +263,7 @@ abstract class AssignedTask with _$AssignedTask {
     required String id,
     required String taskId,
     required int taskVersion,
+    @Default([]) List<String> paperChunks,
     @Default(1) int minimumGrade,
     String? englishPack,
     required String childId,
@@ -243,6 +287,7 @@ abstract class AssignedTask with _$AssignedTask {
 abstract class StartDictation with _$StartDictation {
   const factory StartDictation({
     required String mode,
+    @Default(false) bool randomOrder,
     String? voice,
     @Default(2) int repetitions,
     @Default(2) int secondsPerCharacter,
@@ -255,6 +300,8 @@ abstract class StartDictation with _$StartDictation {
 @Freezed(toStringOverride: false)
 abstract class DictationSetup with _$DictationSetup {
   const factory DictationSetup({
+    PassageScript? passage,
+    @Default([]) List<String> stages,
     @Default([]) List<String> words,
     required int total,
     @Default(false) bool examActive,
@@ -267,6 +314,9 @@ abstract class DictationSetup with _$DictationSetup {
 abstract class DictationModeOptions with _$DictationModeOptions {
   const factory DictationModeOptions({
     String? voice,
+    @Default(false) bool typing,
+    @Default(false) bool randomOrder,
+    String? practiceStage,
     @Default(true) bool autoplay,
     @Default(false) bool automaticNext,
     @Default(2) int repetitions,
@@ -280,6 +330,8 @@ abstract class DictationModeOptions with _$DictationModeOptions {
 
 @Freezed(toJson: true)
 abstract class DictationPreferences with _$DictationPreferences {
+  const DictationPreferences._();
+
   const factory DictationPreferences({
     @Default('learn') String mode,
     String? voice,
@@ -290,6 +342,18 @@ abstract class DictationPreferences with _$DictationPreferences {
       _$DictationPreferencesFromJson(json);
   @override
   Map<String, dynamic> toJson();
+
+  DictationModeOptions get options =>
+      (modes[mode] ?? const DictationModeOptions()).copyWith(voice: voice);
+
+  DictationPreferences withOptions(
+    DictationModeOptions value, {
+    double? rate,
+  }) => copyWith(
+    voice: value.voice,
+    rate: rate ?? this.rate,
+    modes: {...modes, mode: value.copyWith(voice: null)},
+  );
 }
 
 const dictationNormalRate = 0.8;
@@ -366,14 +430,17 @@ abstract class ExercisePdfPreview with _$ExercisePdfPreview {
 
 typedef TypedPractice = ({
   EnglishAction open,
-  DictationModeOptions options,
-  double rate,
-  List<String> voices,
+  DictationPreferences preferences,
+  AssignedTask task,
 });
 
 @Freezed(toStringOverride: false)
 abstract class EnglishAction with _$EnglishAction {
   const factory EnglishAction({
+    @JsonKey(includeIfNull: false) int? reviewPosition,
+    @Default(false) bool randomOrder,
+    @JsonKey(includeIfNull: false) String? practiceStage,
+    @JsonKey(includeIfNull: false) int? readings,
     required String action,
     List<int>? positions,
     String? promptId,
@@ -388,6 +455,14 @@ abstract class EnglishAction with _$EnglishAction {
 @Freezed(toStringOverride: false)
 abstract class EnglishTurn with _$EnglishTurn {
   const factory EnglishTurn({
+    @Default(0) int gaps,
+    @Default([]) List<String> gapResults,
+    @Default(false) bool compare,
+    @Default(false) bool comparison,
+    @Default(1) int batch,
+    @Default(1) int batches,
+    String? suggested,
+    int? readings,
     required String promptId,
     required int revision,
     required int position,
@@ -428,6 +503,8 @@ abstract class PaperObservation with _$PaperObservation {
 @Freezed(toStringOverride: false)
 abstract class EnglishPaper with _$EnglishPaper {
   const factory EnglishPaper({
+    @JsonKey(includeIfNull: false) String? assignmentId,
+    @JsonKey(includeIfNull: false) double? schoolPercent,
     required List<PaperObservation> rows,
     required bool confirmed,
   }) = _EnglishPaper;
@@ -484,8 +561,13 @@ abstract class EnglishRecord with _$EnglishRecord {
     required bool delayed,
     required List<String> support,
     required int plays,
+    int? readings,
     required List<String> checks,
     required Map<String, dynamic> judgement,
+    String? paperTitle,
+    double? schoolPercent,
+    int? paperWords,
+    int? paperDistinct,
     Map<String, dynamic>? selfCheck,
     Map<String, dynamic>? revisionGrade,
     required EnglishCounts word,

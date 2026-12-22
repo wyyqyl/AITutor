@@ -181,11 +181,7 @@ class _DictationPlayerState extends ConsumerState<DictationPlayer> {
       if (updated != null && updated != before) {
         await _run(
           _DictationAction.settings,
-          () => actions.setOptions(
-            widget.task.subject,
-            updated.options,
-            updated.rate,
-          ),
+          () => actions.setOptions(widget.task, updated.options, updated.rate),
         );
       }
       if (updated == null || updated.options == before.options) restore?.call();

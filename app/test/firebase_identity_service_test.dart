@@ -1,6 +1,8 @@
 import 'dart:async';
 
+import 'package:ai_tutor/core/api/api_transport.dart';
 import 'package:ai_tutor/core/service_config.dart';
+import 'package:ai_tutor/features/auth/data/models/identity.dart';
 import 'package:ai_tutor/features/auth/data/services/firebase_identity_service.dart';
 // ignore: depend_on_referenced_packages
 import 'package:firebase_auth_platform_interface/firebase_auth_platform_interface.dart';
@@ -63,6 +65,10 @@ class _Auth extends FirebaseAuthPlatform {
   _Auth({super.appInstance});
 
   static late _Auth mainAuth;
+  static late _Auth verificationAuth;
+  static bool googleVerified = true;
+  static int passwordAttempts = 0;
+  static int sent = 0;
 
   @override
   UserPlatform? currentUser;
@@ -86,7 +92,31 @@ class _Auth extends FirebaseAuthPlatform {
   @override
   Future<UserCredentialPlatform> signInWithCredential(
     AuthCredential credential,
-  ) async => _Credential(auth: this, user: currentUser = _User(this));
+  ) async {
+    verificationAuth = this;
+    return _Credential(
+      auth: this,
+      user: currentUser = _User(this, verified: googleVerified),
+    );
+  }
+
+  @override
+  Future<UserCredentialPlatform> signInWithEmailAndPassword(
+    String email,
+    String password,
+  ) async {
+    verificationAuth = this;
+    passwordAttempts++;
+    expect(email, 'parent@example.test');
+    return _Credential(
+      auth: this,
+      user: currentUser = _User(
+        this,
+        verified: password == 'verified',
+        limited: password == 'limited',
+      ),
+    );
+  }
 
   @override
   Future<void> signOut() async => currentUser = null;
@@ -101,20 +131,35 @@ class _Mfa extends MultiFactorPlatform {
 }
 
 class _User extends UserPlatform {
-  _User(FirebaseAuthPlatform auth, {String uid = 'synthetic-parent'})
-    : super(
-        auth,
-        _Mfa(auth),
-        InternalUserDetails(
-          userInfo: InternalUserInfo(
-            uid: uid,
-            email: 'parent@example.test',
-            isAnonymous: false,
-            isEmailVerified: true,
-          ),
-          providerData: [],
-        ),
-      );
+  _User(
+    FirebaseAuthPlatform auth, {
+    String uid = 'synthetic-parent',
+    bool verified = true,
+    this.limited = false,
+  }) : super(
+         auth,
+         _Mfa(auth),
+         InternalUserDetails(
+           userInfo: InternalUserInfo(
+             uid: uid,
+             email: 'parent@example.test',
+             isAnonymous: false,
+             isEmailVerified: verified,
+           ),
+           providerData: [],
+         ),
+       );
+
+  final bool limited;
+
+  @override
+  Future<void> reload() async {}
+
+  @override
+  Future<void> sendEmailVerification(ActionCodeSettings? settings) async {
+    if (limited) throw FirebaseAuthException(code: 'too-many-requests');
+    _Auth.sent++;
+  }
 
   @override
   Future<UserCredentialPlatform> linkWithCredential(
@@ -208,6 +253,53 @@ void main() {
       );
       final main = _Auth.mainAuth;
       main.currentUser = _User(main);
+      const email = 'parent@example.test';
+      Future<bool> reject(String token) async {
+        expect(token, 'synthetic-firebase-token');
+        throw const IdentityFailure('EMAIL_VERIFICATION_REQUIRED');
+      }
+
+      Future<EmailVerification> blocked(Future<bool?> attempt) async {
+        try {
+          await attempt;
+          fail('An unverified parent received access');
+        } on VerificationRequired catch (error) {
+          expect(error.verification.email, email);
+          return error.verification;
+        }
+      }
+
+      final password = await blocked(child.signIn(email, 'unverified', reject));
+      expect(await password.resend(), isTrue);
+      expect(_Auth.passwordAttempts, 1);
+      password.discard();
+      expect(_Auth.verificationAuth.currentUser, isNull);
+      await expectLater(password.resend(), throwsA(isA<IdentityFailure>()));
+      _Auth.googleVerified = false;
+      final googleVerification = await blocked(
+        child.googleSignIn(reject).result,
+      );
+      expect(await googleVerification.resend(), isTrue);
+      expect(_Auth.passwordAttempts, 1);
+      _Auth.verificationAuth.currentUser = _User(_Auth.verificationAuth);
+      expect(await googleVerification.resend(), isFalse);
+      googleVerification.discard();
+      expect(await storage.getString(key), isNull);
+      final limited = await blocked(child.signIn(email, 'limited', reject));
+      await expectLater(
+        limited.resend(),
+        throwsA(
+          isA<IdentityFailure>().having(
+            (e) => e.code,
+            'code',
+            'VERIFICATION_RATE_LIMIT',
+          ),
+        ),
+      );
+      limited.discard();
+      expect(_Auth.sent, 2);
+      expect(_Auth.verificationAuth.currentUser, isNull);
+      expect(main.currentUser?.uid, 'synthetic-parent');
       expect(await child.token(), token);
       await child.signOut();
       expect(main.currentUser?.uid, 'synthetic-parent');
@@ -215,6 +307,11 @@ void main() {
       final parent = FirebaseIdentityService(config);
       expect(await parent.restore(), isTrue);
       expect(await parent.token(), 'synthetic-firebase-token');
+      await parent.signOut();
+      expect(await parent.signIn(email, 'verified', (_) async => true), isTrue);
+      expect(await FirebaseIdentityService(config).restore(), isTrue);
+      await parent.signOut();
+      expect(await storage.getString(key), isNull);
     },
   );
 }

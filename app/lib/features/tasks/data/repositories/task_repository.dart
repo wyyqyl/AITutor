@@ -20,6 +20,8 @@ abstract interface class TaskRepository {
     String assignment,
     String prompt, {
     String? voice,
+    int? readings,
+    double? rate,
   });
   Future<List<EnglishRecord>> englishHistory(String child);
   Future<void> englishPaper(String child, EnglishPaper body);
@@ -45,6 +47,8 @@ abstract interface class TaskRepository {
   );
   Future<void> unassign(String task, String assignment);
   Future<List<String>> readWords(DictationReferenceRequest value);
+  Future<List<ScannedRow>> readPaper(DictationReferenceRequest value);
+  Future<Uint8List> previewPassageAudio(PassagePreview body);
   Future<ExercisePdfPreview> previewPdf(int page, Uint8List bytes);
   Future<HouseholdTask> retryAudio(HouseholdTask task);
   Future<Uint8List> previewDictationAudio(HouseholdTask task, AudioIssue clip);
@@ -167,6 +171,12 @@ class ApiTaskRepository implements TaskRepository {
   @override
   Future<List<String>> readWords(DictationReferenceRequest value) async =>
       (await transport.read(() => api.readWords(value))).words;
+  @override
+  Future<List<ScannedRow>> readPaper(DictationReferenceRequest value) async =>
+      (await transport.read(() => api.readWords(value))).rows;
+  @override
+  Future<Uint8List> previewPassageAudio(PassagePreview body) =>
+      transport.read(() => api.previewPassageAudio(body));
   @override
   Future<ExercisePdfPreview> previewPdf(int page, Uint8List bytes) =>
       transport.read(() => api.previewPdf(page, 'application/pdf', bytes));
@@ -313,9 +323,12 @@ class ApiTaskRepository implements TaskRepository {
     String assignment,
     String prompt, {
     String? voice,
+    int? readings,
+    double? rate,
   }) => transport.write(
-    'english-audio-$child-$assignment-$prompt-$voice',
-    (key) => api.englishAudio(child, assignment, prompt, key, voice),
+    'english-audio-$child-$assignment-$prompt-$voice-$readings-$rate',
+    (key) =>
+        api.englishAudio(child, assignment, prompt, key, voice, readings, rate),
   );
   @override
   Future<List<EnglishRecord>> englishHistory(String child) =>

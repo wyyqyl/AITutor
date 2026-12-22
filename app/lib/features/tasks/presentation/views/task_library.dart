@@ -275,7 +275,9 @@ class _TaskLibraryState extends ConsumerState<TaskLibrary> {
         children?.any((child) => canAssignTo(task, child)) ?? false;
     final details = [
       subjectLabel(context, task.subject),
-      if (task.kind == 'dictation')
+      if (task.script != null)
+        '${c.enChunks} · ${task.words.length}'
+      else if (task.kind == 'dictation')
         c.dictationPaperWordCount(task.words.length),
       if (task.dictationDate case final date?)
         MaterialLocalizations.of(context).formatShortDate(DateTime.parse(date)),
@@ -285,7 +287,7 @@ class _TaskLibraryState extends ConsumerState<TaskLibrary> {
         c.exerciseReadyCount(draft.saved, draft.requested)
       else if (task.englishPack == 'spelling') ...[
         if (task.title != c.enManualTitle) c.enManualTitle,
-        c.dictationPaperWordCount(task.words.length),
+        if (task.script == null) c.dictationPaperWordCount(task.words.length),
       ] else if (task.sentences.isNotEmpty)
         '${c.enPack} · ${c.exerciseCount(task.sentences.length)}'
       else if (task.kind == 'practice')
@@ -342,8 +344,10 @@ class _TaskLibraryState extends ConsumerState<TaskLibrary> {
                     HouseholdTask(
                       kind: 'practice',
                       subject: 'english',
-                      title: c.enManualTitle,
+                      title: task.script == null ? c.enManualTitle : task.title,
                       englishPack: 'spelling',
+                      script: task.script,
+                      dictationDate: task.dictationDate,
                       words: task.words,
                     ),
                   );

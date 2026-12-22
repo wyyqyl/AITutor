@@ -47,6 +47,8 @@ String identityMessage(BuildContext context, Object error) {
     'PARENT_ENROLLMENT_REQUIRED' ||
     'PARENT_APPROVAL_REQUIRED' => copy.identityParentEnrollment,
     'EMAIL_VERIFICATION_REQUIRED' => copy.identityVerifyBeforeAccess,
+    'VERIFICATION_SEND_FAILED' => copy.identityVerificationFailed,
+    'AUTH_RATE_LIMIT' || 'VERIFICATION_RATE_LIMIT' => copy.identityAuthRate,
     'ADMIN_REQUIRED' => copy.workspaceAdminRequired,
     'FAMILY_OWNER_REQUIRED' => copy.familyOwnerRequired,
     'INVITATION_UNAVAILABLE' => copy.familyInviteUnavailable,

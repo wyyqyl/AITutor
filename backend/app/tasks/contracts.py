@@ -7,25 +7,21 @@ from uuid import UUID
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 from app.learning.contracts import AudioVoice
+from app.learning.english import SPELLING_WORD
 from app.practice_sets import contracts as practice
 
 Kind = Literal["practice", "dictation"]
 Voice = AudioVoice
 Mode = Literal["learn", "practice", "exam"]
 MAX_DICTATION_ENTRY_LENGTH = {"chinese": 48, "english": 160}
-Words = Annotated[
-    list[
-        Annotated[
-            str,
-            StringConstraints(
-                strip_whitespace=True,
-                min_length=1,
-                max_length=max(MAX_DICTATION_ENTRY_LENGTH.values()),
-            ),
-        ]
-    ],
-    Field(max_length=practice.MAX_QUESTIONS),
+MAX_PASSAGE_LENGTH = practice.MAX_QUESTIONS * (MAX_DICTATION_ENTRY_LENGTH["english"] + 2)
+DictationEntry = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, min_length=1, max_length=max(MAX_DICTATION_ENTRY_LENGTH.values())
+    ),
 ]
+Words = Annotated[list[DictationEntry], Field(max_length=practice.MAX_QUESTIONS)]
 ExamMinutes = Annotated[int, Field(strict=True, ge=5, le=60)]
 DICTATION_VOICES = {"chinese": ("yue", "cmn"), "english": ("en", "uk")}
 DICTATION_LETTERS = {
@@ -88,7 +84,49 @@ class SentenceQuestion(practice.Input):
         return self
 
 
+PassageStage = Literal[
+    "checkup", "choice", "letters", "word", "phrase", "cloze", "sentence", "passage"
+]
+
+
+class PassageOptions(practice.Input):
+    start: PassageStage = "checkup"
+    repetitions: int = Field(default=2, strict=True, ge=1, le=5)
+    seconds_per_character: int = Field(default=2, strict=True, ge=1, le=30)
+    rate: Literal[0.6, 0.8, 1.0] = 0.8
+    punctuation: bool = True
+
+
+class PassageScript(PassageOptions):
+    text: str = Field(
+        min_length=1,
+        max_length=MAX_PASSAGE_LENGTH,
+    )
+    targets: list[DictationEntry] = Field(
+        default_factory=list, max_length=4 * practice.MAX_QUESTIONS
+    )
+
+    def validate_chunks(self, chunks):
+        # Only whitespace can fall outside a reviewed chunk. Repeated spans stay in order.
+        remaining = self.text.lstrip()
+        vocabulary = set()
+        for chunk in chunks:
+            validate_words([chunk], "english")
+            if not remaining.startswith(chunk) or (
+                len(remaining) > len(chunk) and not remaining[len(chunk)].isspace()
+            ):
+                raise ValueError("Check the chunk boundaries against the passage.")
+            remaining = remaining[len(chunk) :].lstrip()
+            vocabulary.update(SPELLING_WORD.findall(chunk.replace("’", "'")))
+        if remaining or not chunks or not set(self.targets) <= vocabulary:
+            raise ValueError("Review the passage and its selected words.")
+        validate_words(self.targets, "english")
+        if not self.targets and self.start not in ("phrase", "sentence", "passage"):
+            raise ValueError("Select vocabulary for word practice.")
+
+
 class TaskInput(practice.Input):
+    script: PassageScript | None = None
     sentences: list[SentenceQuestion] = Field(
         default_factory=list, max_length=practice.MAX_QUESTIONS
     )
@@ -98,7 +136,9 @@ class TaskInput(practice.Input):
     kind: Kind
     patterns: bool = Field(
         default_factory=lambda data: (
-            data.get("subject") == "english" and data.get("kind") == "dictation"
+            data.get("subject") == "english"
+            and data.get("kind") == "dictation"
+            and not data.get("script")
         )
     )
     language: practice.ExerciseLanguage = "en"
@@ -118,6 +158,14 @@ class TaskInput(practice.Input):
 
     @model_validator(mode="after")
     def type_fields(self):
+        if self.script:
+            if (
+                self.subject != "english"
+                or (self.kind != "dictation" and self.english_pack != "spelling")
+                or self.patterns
+            ):
+                raise ValueError("Passages use English dictation or parent reading.")
+            self.script.validate_chunks(self.words)
         if bool(self.sentences) != (self.english_pack == "custom"):
             raise ValueError("Add questions to a custom sentence pack.")
         if self.english_pack:
@@ -132,7 +180,7 @@ class TaskInput(practice.Input):
                 or bool(self.words) != (self.english_pack == "spelling")
             ):
                 raise ValueError("Invalid English pack.")
-            if self.words:
+            if self.words and not self.script:
                 validate_words(self.words, "english")
             return self
         if self.patterns and (self.subject != "english" or self.kind != "dictation"):
@@ -156,7 +204,7 @@ class TaskInput(practice.Input):
         dictation = self.words or [
             question.answer for question in self.questions if question.format == "dictation"
         ]
-        if dictation:
+        if dictation and not self.script:
             validate_words(dictation, self.subject)
         for index, question in enumerate(self.questions):
             if question.audio_script:
@@ -168,9 +216,35 @@ class TaskInput(practice.Input):
             return self.subject
         return "chinese" if self.language.startswith("zh") else "english"
 
+    def sentence_chunks(self):
+        sentences = []
+        current = ""
+        end = 0
+        for chunk in self.words:
+            start = self.script.text.index(chunk, end)
+            gap = self.script.text[end:start]
+            end = start + len(chunk)
+            joined = current + gap + chunk if current else chunk
+            if current and (
+                "\n" in gap
+                or "\r" in gap
+                or len(joined) > MAX_DICTATION_ENTRY_LENGTH["english"]
+                or re.search(r"""[.!?]["'”’)]*$""", current)
+            ):
+                sentences.append(current)
+                current = chunk
+            else:
+                current = joined
+        return [*sentences, current]
+
     def spoken_words(self):
         if self.kind == "dictation":
-            return dict(enumerate(self.words))
+            clips = list(self.words)
+            if self.script:
+                for text in [*self.script.targets, *self.sentence_chunks()]:
+                    if text not in clips:
+                        clips.append(text)
+            return dict(enumerate(clips))
         return {
             index: question.audio_script or question.answer
             for index, question in enumerate(self.questions)
@@ -305,8 +379,32 @@ class DraftJobsView(BaseModel):
 
 
 class DictationReferences(AttachmentInput):
+    passage: bool = False
+    paper_rows: int | None = Field(None, strict=True, ge=1, le=practice.MAX_QUESTIONS)
     subject: Literal["chinese", "english"] | None = None
     words: Words = Field(default_factory=list)
+
+
+class ScannedRow(practice.Input):
+    number: int = Field(strict=True, ge=1, le=practice.MAX_QUESTIONS)
+    status: Literal["observed", "blank", "unclear", "crossed_out"]
+    response: DictationEntry | None = None
+
+
+class PaperTranscription(practice.Input):
+    rows: list[ScannedRow] = Field(min_length=1, max_length=practice.MAX_QUESTIONS)
+
+
+class PassagePreview(practice.Input):
+    word: DictationEntry
+    voice: Literal["en", "uk"]
+    punctuation: bool
+
+
+class PassageTranscription(practice.Input):
+    words: list[Annotated[str, StringConstraints(min_length=1, max_length=MAX_PASSAGE_LENGTH)]] = (
+        Field(max_length=practice.MAX_QUESTIONS)
+    )
 
 
 class DictationWords(BaseModel):
@@ -330,6 +428,7 @@ class AssignmentEdit(practice.Input):
 
 
 class Assignment(BaseModel):
+    paper_chunks: Words = Field(default_factory=list)
     minimum_grade: int = 1
     english_pack: EnglishPack | None = None
     id: UUID
@@ -358,6 +457,8 @@ DictationPositions = Annotated[
 
 
 class DictationSetup(BaseModel):
+    passage: PassageOptions | None = None
+    stages: list[PassageStage] | None = None
     words: Words = Field(default_factory=list)
     total: int
     exam_active: bool
@@ -371,6 +472,7 @@ class DictationOptions(practice.Input):
 
 class DictationStart(DictationOptions):
     mode: Mode
+    random_order: bool = False
     positions: DictationPositions | None = None
 
 

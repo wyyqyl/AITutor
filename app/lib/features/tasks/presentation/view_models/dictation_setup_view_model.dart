@@ -23,14 +23,31 @@ class DictationSetupViewModel extends _$DictationSetupViewModel {
     AssignedTask task,
   ) async {
     final store = ref.watch(dictationPreferencesRepositoryProvider);
-    final (list, saved, selection) = await (
+    final (list, selection) = await (
       session.request(
         ref.watch(taskRepositoryProvider.future),
-        (repo) => repo.dictationSetup(task.childId, task.id),
+        (repo) =>
+            repo.dictationSetup(task.childId, task.id, includeWords: false),
       ),
-      store.read(task.childId, task.subject),
       store.readSelection(task),
     ).wait;
+    final passage = list.passage;
+    final saved =
+        await store.read(
+          task,
+          useLegacy: passage == null && !list.examActive,
+        ) ??
+        DictationPreferences(
+          rate: passage?.rate ?? dictationNormalRate,
+          modes: {
+            if (passage != null)
+              for (final mode in ['learn', 'practice', 'exam'])
+                mode: DictationModeOptions(
+                  repetitions: passage.repetitions,
+                  secondsPerCharacter: passage.secondsPerCharacter,
+                ),
+          },
+        );
     final mode = list.examActive
         ? 'exam'
         : const {'learn', 'practice', 'exam'}.contains(saved.mode)
@@ -47,10 +64,30 @@ class DictationSetupViewModel extends _$DictationSetupViewModel {
         voice: task.voices.contains(voice) ? voice : task.voices.firstOrNull,
         rate: dictationPlaybackRates.contains(saved.rate)
             ? saved.rate
-            : dictationNormalRate,
+            : passage?.rate ?? dictationNormalRate,
       ),
       selection: selection == null ? null : List<int>.unmodifiable(selection),
     );
+  }
+
+  Future<void> loadWords() async {
+    final current = state.value!;
+    if (current.list.examActive || current.list.words.isNotEmpty) return;
+    state = const AsyncLoading();
+    final result = await AsyncValue.guard(() async {
+      final list = await session.request(
+        ref.read(taskRepositoryProvider.future),
+        (repo) => repo.dictationSetup(task.childId, task.id),
+      );
+      return (
+        list: list,
+        preferences: list.examActive
+            ? current.preferences.copyWith(mode: 'exam')
+            : current.preferences,
+        selection: current.selection,
+      );
+    });
+    if (ref.mounted) state = result;
   }
 
   void chooseMode(String mode) {
@@ -59,14 +96,8 @@ class DictationSetupViewModel extends _$DictationSetupViewModel {
     _preferences(current.preferences.copyWith(mode: mode));
   }
 
-  void setOptions(DictationModeOptions options) {
-    final preferences = state.value!.preferences;
-    _preferences(
-      preferences.copyWith(
-        modes: {...preferences.modes, preferences.mode: options},
-      ),
-    );
-  }
+  void setOptions(DictationModeOptions options) =>
+      _preferences(state.value!.preferences.withOptions(options));
 
   void setAudio({required String? voice, required double rate}) =>
       _preferences(state.value!.preferences.copyWith(voice: voice, rate: rate));
@@ -80,7 +111,7 @@ class DictationSetupViewModel extends _$DictationSetupViewModel {
     ));
     ref
         .read(dictationPreferencesRepositoryProvider)
-        .write(task.childId, task.subject, preferences)
+        .write(task, preferences)
         .ignore();
   }
 

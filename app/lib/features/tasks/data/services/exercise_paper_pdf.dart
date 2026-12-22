@@ -34,6 +34,26 @@ List<List<PaperBlock>> exercisePaperBlocks(
   HouseholdTask task, {
   required bool answerKey,
 }) {
+  if (task.script != null) {
+    return [
+      [
+        PaperBlock(
+          PaperStyle.title,
+          text: answerKey ? 'Reading script' : 'English dictation',
+        ),
+      ],
+      for (final (index, chunk) in task.words.indexed)
+        [
+          PaperBlock(
+            PaperStyle.question,
+            number: index + 1,
+            text: answerKey ? chunk : '',
+          ),
+          if (!answerKey)
+            PaperBlock(PaperStyle.writing, lines: 2 + chunk.length ~/ 50),
+        ],
+    ];
+  }
   if (answerKey) {
     return [
       for (final (index, question) in task.questions.indexed)
@@ -231,7 +251,13 @@ Future<Uint8List> exportExercisePdf(
   const ink = ui.Color(0xff17212b);
   const mutedInk = ui.Color(0xff44515d);
   final rule = ui.Paint()..color = const ui.Color(0xffa6aeb7);
-  final document = pdf.Document(title: task.title);
+  final document = pdf.Document(
+    title: task.script == null
+        ? task.title
+        : answerKey
+        ? 'Reading script'
+        : 'English dictation',
+  );
   final pageBottom = format.height - margin;
   final contentWidth = format.width - 2 * margin;
   var recorder = ui.PictureRecorder();

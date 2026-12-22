@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:ai_tutor/core/api/api_transport.dart';
 import 'package:ai_tutor/core/session/identity_session.dart';
@@ -42,6 +43,51 @@ class _Rounds implements TaskRepository {
 }
 
 void main() {
+  test(
+    'Passage audio sends the playback settings with the opaque prompt',
+    () async {
+      final transport = ApiTransport(
+        Uri.parse('https://family.invalid'),
+        () async => 'fixture',
+      );
+      addTearDown(transport.close);
+      final repo = ApiTaskRepository(transport, TaskApi(transport.dio));
+      transport.dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            expect(
+              options.uri.path,
+              '/api/v1/children/child/tasks/a/english/prompt/audio',
+            );
+            expect(options.uri.queryParameters, {
+              'voice': 'uk',
+              'readings': '3',
+              'rate': '0.6',
+            });
+            expect(options.headers['Idempotency-Key'], isNotEmpty);
+            handler.resolve(
+              Response(
+                requestOptions: options,
+                data: Uint8List(44),
+                statusCode: 200,
+              ),
+            );
+          },
+        ),
+      );
+      expect(
+        await repo.englishAudio(
+          'child',
+          'a',
+          'prompt',
+          voice: 'uk',
+          readings: 3,
+          rate: 0.6,
+        ),
+        hasLength(44),
+      );
+    },
+  );
   test(
     'a lost reply reuses the submission key and retains the untrimmed answer',
     () async {

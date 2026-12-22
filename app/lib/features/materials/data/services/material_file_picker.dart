@@ -56,6 +56,13 @@ class MaterialFilePicker {
       final files = await openFiles(acceptedTypeGroups: const [_photos]);
       return _selected(files, count, bytes);
     }
+    if (count == 1) {
+      final file = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        requestFullMetadata: false,
+      );
+      return _selected([?file], count, bytes, photos: true);
+    }
     final files = await ImagePicker().pickMultiImage(
       limit: count,
       maxWidth: _photoDecodeSide.toDouble(),

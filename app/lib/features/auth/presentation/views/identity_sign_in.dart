@@ -288,6 +288,8 @@ class _EntryForm extends StatelessWidget {
           liveRegion: true,
           child: Text(switch (notice) {
             SignInNotice.resetSent => copy.identityResetReady,
+            SignInNotice.verificationSent => copy.identityVerificationSent,
+            SignInNotice.alreadyVerified => copy.identityAlreadyVerified,
             SignInNotice.verifyEmail =>
               invitation == null
                   ? copy.identityVerifyNewAccount
@@ -295,6 +297,16 @@ class _EntryForm extends StatelessWidget {
           }),
         ),
       if (parent) ...[
+        if (model.verificationEmail case final email? when !create) ...[
+          Text(email, style: context.type.titleSmall),
+          TextButton(
+            onPressed: _enabled ? model.resendVerification : null,
+            child: ActionLabel(
+              copy.identityResendVerification,
+              busy: state.action == EntryAction.resendVerification,
+            ),
+          ),
+        ],
         if (!create) ...[
           _googleButton(context),
           LayoutBuilder(
@@ -470,6 +482,9 @@ class _EntryForm extends StatelessWidget {
   }) => TextField(
     key: ObjectKey(controller),
     controller: controller,
+    onChanged: controller == _email && model.verificationEmail != null
+        ? (_) => model.choose(EntryRole.parent)
+        : null,
     enabled: _enabled,
     keyboardType: type,
     inputFormatters: controller == _code

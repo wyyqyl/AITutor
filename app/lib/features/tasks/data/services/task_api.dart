@@ -72,6 +72,10 @@ abstract class TaskApi {
   @Extra({uploadRequest: true})
   Future<DictationWords> readWords(@Body() DictationReferenceRequest body);
 
+  @POST('tasks/dictation/preview-audio')
+  @DioResponseType(ResponseType.bytes)
+  Future<Uint8List> previewPassageAudio(@Body() PassagePreview body);
+
   @POST('tasks/draft/preview-pdf')
   @Extra({uploadRequest: true})
   Future<ExercisePdfPreview> previewPdf(
@@ -198,6 +202,8 @@ abstract class TaskApi {
     @Path() String prompt,
     @Header('Idempotency-Key') String key,
     @Query('voice') String? voice,
+    @Query('readings') int? readings,
+    @Query('rate') double? rate,
   );
   @GET('children/{child}/english')
   Future<List<EnglishRecord>> englishHistory(@Path() String child);

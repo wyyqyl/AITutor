@@ -1,10 +1,14 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:ai_tutor/core/api/api_transport.dart';
 import 'package:ai_tutor/core/session/identity_session.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../data/models/task_models.dart';
+import '../../data/repositories/dictation_preferences.dart';
 import '../../data/repositories/task_repository.dart';
+import 'dictation_setup_view_model.dart';
 import 'task_view_models.dart';
 
 part 'english_view_model.g.dart';
@@ -31,6 +35,19 @@ class EnglishRound extends _$EnglishRound {
     busy: false,
     failure: null,
   );
+
+  void remember(AssignedTask task, DictationPreferences preferences) {
+    if (task.id != assignment ||
+        task.childId != child ||
+        session.actor?.childId != child) {
+      return;
+    }
+    ref
+        .read(dictationPreferencesRepositoryProvider)
+        .write(task, preferences)
+        .ignore();
+    ref.invalidate(dictationSetupViewModelProvider(session, task));
+  }
 
   Future<bool> send(
     String action, {
@@ -65,9 +82,36 @@ class EnglishRound extends _$EnglishRound {
     return !result.hasError;
   }
 
-  Future<Uint8List> audio(String prompt, {String? voice}) => session.request(
+  Future<EnglishTurn> review(EnglishTurn current, int position) =>
+      session.request(
+        ref.read(taskRepositoryProvider.future),
+        (repo) => repo.english(
+          child,
+          assignment,
+          EnglishAction(
+            action: 'previous',
+            promptId: current.promptId,
+            revision: current.revision,
+            reviewPosition: position,
+          ),
+        ),
+      );
+
+  Future<Uint8List> audio(
+    String prompt, {
+    String? voice,
+    int? readings,
+    double? rate,
+  }) => session.request(
     ref.read(taskRepositoryProvider.future),
-    (repo) => repo.englishAudio(child, assignment, prompt, voice: voice),
+    (repo) => repo.englishAudio(
+      child,
+      assignment,
+      prompt,
+      voice: voice,
+      readings: readings,
+      rate: rate,
+    ),
   );
 }
 
@@ -79,11 +123,46 @@ class EnglishHistory extends _$EnglishHistory {
         ref.watch(taskRepositoryProvider.future),
         (repo) => repo.englishHistory(child),
       );
-  Future<void> paper(List<PaperObservation> rows) async {
+  Future<List<ScannedRow>> scan(int count, String mime, Uint8List bytes) async {
+    final scanned = await session.request(
+      ref.read(taskRepositoryProvider.future),
+      (repo) => repo.readPaper(
+        DictationReferenceRequest(
+          words: const [],
+          paperRows: count,
+          referencesAreNonPersonal: true,
+          attachments: [DraftAttachment(mime: mime, data: base64Encode(bytes))],
+        ),
+      ),
+    );
+    final numbered = {for (final row in scanned) row.number: row};
+    if (numbered.isEmpty ||
+        numbered.length != scanned.length ||
+        numbered.keys.any((n) => n < 1 || n > count)) {
+      throw const IdentityFailure('DICTATION_READ_FAILED');
+    }
+    return [
+      for (var i = 1; i <= count; i++)
+        numbered[i] ?? ScannedRow(number: i, status: 'missing'),
+    ];
+  }
+
+  Future<void> paper(
+    List<PaperObservation> rows, {
+    String? assignmentId,
+    double? schoolPercent,
+  }) async {
     await session.request(
       ref.read(taskRepositoryProvider.future),
-      (repo) =>
-          repo.englishPaper(child, EnglishPaper(rows: rows, confirmed: true)),
+      (repo) => repo.englishPaper(
+        child,
+        EnglishPaper(
+          rows: rows,
+          confirmed: true,
+          assignmentId: assignmentId,
+          schoolPercent: schoolPercent,
+        ),
+      ),
     );
     if (ref.mounted) ref.invalidateSelf();
   }

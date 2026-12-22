@@ -23,6 +23,7 @@ import 'exercise_preview.dart';
 import 'word_list_input.dart';
 import 'task_audio_status.dart';
 import 'sentence_fields.dart';
+import 'passage_editor.dart';
 import 'task_filters.dart';
 
 IconData taskIcon(String kind) =>
@@ -328,7 +329,10 @@ class _TaskEditorState extends State<TaskEditor> {
         ? box.localToGlobal(Offset.zero) & box.size
         : null;
     return _apply(() async {
-      final bytes = await exportExercisePdf(_initial, answerKey: answerKey);
+      final bytes = await exportExercisePdf(
+        _draft.script == null ? _initial : _draft,
+        answerKey: answerKey,
+      );
       if (!mounted) return;
       final name = answerKey ? 'answer-key.pdf' : 'exercise-paper.pdf';
       const mime = 'application/pdf';
@@ -354,7 +358,8 @@ class _TaskEditorState extends State<TaskEditor> {
     final dictation = _draft.kind == 'dictation' || manual;
     final language = dictation ? detectDictationLanguage(_wordValues) : null;
     final inputError = dictation
-        ? manual && language == DictationLanguage.chinese
+        ? (manual || _draft.script != null) &&
+                  language == DictationLanguage.chinese
               ? c.dictationMixedLanguage
               : dictationInputError(context, _wordValues, language)
         : null;
@@ -375,6 +380,20 @@ class _TaskEditorState extends State<TaskEditor> {
     return WorkspaceActions(
       actions: [
         if (widget.commands.session.actor?.isParent == true) ...[
+          if (_draft.script != null)
+            PopupMenuButton<bool>(
+              tooltip: c.dictationPaperCreate,
+              enabled: !_busy && inputError == null && _draft.words.isNotEmpty,
+              icon: const Icon(Icons.print_outlined),
+              onSelected: _exportPaper,
+              itemBuilder: (_) => [
+                PopupMenuItem(value: false, child: Text(c.exerciseExportPaper)),
+                PopupMenuItem(
+                  value: true,
+                  child: Text(c.exerciseExportAnswers),
+                ),
+              ],
+            ),
           if (dictation && _draft.subject == 'chinese')
             IconButton(
               tooltip: c.dictationPaperCreate,
@@ -471,7 +490,9 @@ class _TaskEditorState extends State<TaskEditor> {
                         title,
                         DictationLanguageLabel(language: language),
                         if (manual) Text(c.enManualHelp),
-                        if (!manual && language == DictationLanguage.english)
+                        if (!manual &&
+                            _draft.script == null &&
+                            language == DictationLanguage.english)
                           SwitchListTile(
                             contentPadding: EdgeInsets.zero,
                             title: Text(c.enPatterns),
@@ -499,7 +520,20 @@ class _TaskEditorState extends State<TaskEditor> {
                       ],
                     ),
                   ),
-                if (dictation)
+                if (_draft.script != null)
+                  Panel(
+                    child: PassageEditor(
+                      draft: _draft,
+                      saved: _initial,
+                      commands: widget.commands,
+                      busy: _busy,
+                      change: (draft) => setState(() {
+                        _draft = draft;
+                        _error = null;
+                      }),
+                    ),
+                  )
+                else if (dictation)
                   Panel(child: _wordList())
                 else if (sentences) ...[
                   title,
@@ -527,7 +561,8 @@ class _TaskEditorState extends State<TaskEditor> {
                     ),
                   ),
                 ],
-                if (!dictation && widget.task.audioTotal > 0)
+                if ((!dictation || _draft.script != null) &&
+                    widget.task.audioTotal > 0)
                   Panel(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,

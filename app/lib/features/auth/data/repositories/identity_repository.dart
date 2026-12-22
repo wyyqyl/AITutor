@@ -22,7 +22,7 @@ abstract interface class IdentityRepository {
     String? invitation,
   });
   GoogleSignIn signInParentWithGoogle({String? invitation});
-  Future<void> registerParent(String email, String password);
+  Future<EmailVerification?> registerParent(String email, String password);
   String? get passwordLinkEmail;
   Future<void> addPassword(String password);
   Future<void> resetPassword(String email);
@@ -142,28 +142,19 @@ class FirebaseIdentityRepository implements IdentityRepository {
     String? invitation,
   }) async {
     await signOut();
-    try {
-      await _credentials.signIn(email, password);
-      return await _parentActor(invitation: invitation);
-    } catch (_) {
-      await signOut();
-      rethrow;
-    }
+    return _credentials.signIn(
+      email,
+      password,
+      (token) => _parentActor(token, invitation),
+    );
   }
 
   @override
   GoogleSignIn signInParentWithGoogle({String? invitation}) =>
-      _credentials.googleSignIn(
-        (token) => _parentActor(
-          authorization: 'Bearer $token',
-          invitation: invitation,
-        ),
-      );
+      _credentials.googleSignIn((token) => _parentActor(token, invitation));
 
-  Future<IdentityActor> _parentActor({
-    String? authorization,
-    String? invitation,
-  }) async {
+  Future<IdentityActor> _parentActor(String token, String? invitation) async {
+    final authorization = 'Bearer $token';
     final actor = _actor(
       await _transport.read(
         () => invitation == null
@@ -179,12 +170,25 @@ class FirebaseIdentityRepository implements IdentityRepository {
   }
 
   @override
-  Future<void> registerParent(String email, String password) async {
-    final token = await _credentials.register(email, password);
+  Future<EmailVerification?> registerParent(
+    String email,
+    String password,
+  ) async {
+    final (:token, :verification) = await _credentials.register(
+      email,
+      password,
+    );
     try {
       await _transport.read(() => _api.registerParent('Bearer $token'));
+      return verification;
     } on IdentityFailure {
+      if (verification != null) {
+        throw VerificationRequired('REGISTRATION_INCOMPLETE', verification);
+      }
       throw const IdentityFailure('REGISTRATION_INCOMPLETE');
+    } catch (_) {
+      verification?.discard();
+      rethrow;
     }
   }
 

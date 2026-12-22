@@ -1,5 +1,6 @@
 import 'package:ai_tutor/core/session/identity_session.dart';
 import 'package:ai_tutor/core/ui/design.dart';
+import 'package:ai_tutor/features/materials/data/services/material_file_picker.dart';
 import 'package:ai_tutor/features/auth/presentation/views/identity_components.dart';
 import 'package:ai_tutor/features/settings/presentation/views/parent_child_panel.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -8,6 +9,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/models/task_models.dart';
 import '../view_models/english_view_model.dart';
+import '../view_models/task_view_models.dart';
+import 'dictation_photo_crop.dart';
+import 'dictation_setup_view.dart';
 
 Future<RevisionSeed?> showEnglishHistory(
   BuildContext context,
@@ -42,6 +46,15 @@ String _label(BuildContext context, String value) {
     'choice' || 'fill' => c.enRecognition,
     'cloze' => c.enClueLabel,
     'word' => c.enWord,
+    'phrase' ||
+    'letters' ||
+    'passage' ||
+    'checkup' => passageLabel(context, value),
+    'omitted' => c.enOmitted,
+    'duplicated' => c.enRepeated,
+    'inserted' => c.enInserted,
+    'transposed' => c.enSwapped,
+    'substituted' => c.enReplaced,
     'hint' => c.hint,
     'replay' => c.practicePlayAudio,
     'no_audio' => c.enNoAudio,
@@ -79,8 +92,18 @@ class _History extends HookConsumerWidget {
     final provider = englishHistoryProvider(session, child);
     final c = context.copy;
     final records = ref.watch(provider);
+    final focus = useState<({String id, String word})?>(null);
+    Iterable<Map<String, dynamic>> words(EnglishRecord record) =>
+        (record.judgement['words'] as List? ?? const [])
+            .whereType<Map<String, dynamic>>();
     final groups = <String, List<EnglishRecord>>{};
     for (final r in records.value ?? const <EnglishRecord>[]) {
+      if (spelling &&
+          focus.value != null &&
+          r.targetId != focus.value!.id &&
+          !words(r).any((t) => t['target_id'] == focus.value!.id)) {
+        continue;
+      }
       if (spelling == (r.modality == 'spelling' || r.modality == 'reading')) {
         (groups[r.targetId] ??= []).add(r);
       }
@@ -113,6 +136,14 @@ class _History extends HookConsumerWidget {
               Text(c.enResultHistory),
             ],
           ),
+          if (spelling && focus.value != null)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: InputChip(
+                label: Text(focus.value!.word),
+                onDeleted: () => focus.value = null,
+              ),
+            ),
           if (spelling)
             Align(
               alignment: AlignmentDirectional.centerStart,
@@ -143,11 +174,30 @@ class _History extends HookConsumerWidget {
             Expanded(
               child: ListView(
                 children: [
+                  if (spelling && focus.value == null)
+                    for (final record
+                        in records.value ?? const <EnglishRecord>[])
+                      if (record.paperTitle != null)
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text('${record.paperTitle} · ${record.day}'),
+                          subtitle: Text(
+                            [
+                              if (record.schoolPercent case final mark?)
+                                '${c.enSchoolMark} · $mark',
+                              '${c.enPaperTotals} · ${c.enTokens} ${record.paperWords} · ${c.enDistinct} ${record.paperDistinct}',
+                            ].join('\n'),
+                          ),
+                        ),
                   for (final group in groups.values)
                     ExpansionTile(
-                      key: PageStorageKey(group.first.targetId),
+                      key: PageStorageKey((
+                        group.first.targetId,
+                        focus.value?.id,
+                      )),
+                      initiallyExpanded: spelling && focus.value != null,
                       tilePadding: EdgeInsets.zero,
-                      title: Text(group.first.target),
+                      title: Text(group.first.target.replaceAll('\n', ' · ')),
                       subtitle: Text(
                         [
                           group.first.day,
@@ -175,13 +225,15 @@ class _History extends HookConsumerWidget {
                                   _label(context, r.status),
                                   r.independent ? c.enIndependent : c.enSupport,
                                   if (r.held) c.enHeld,
+                                  if (r.readings != null && r.plays > 0)
+                                    '${c.enPlanned} ${r.readings}',
                                   if (r.plays > 0) '${c.enPlays} ${r.plays}',
                                   ...r.support.map((v) => _label(context, v)),
                                 }.join(' · '),
                               ),
                               for (final (label, value, grade) in [
                                 (c.enOriginal, r.original, r.judgement),
-                                (c.enObserved, r.observed, null),
+                                (c.enObserved, r.observed, r.judgement),
                                 (c.enEdited, r.checked, r.selfCheck),
                                 (c.enRevised, r.revised, r.revisionGrade),
                               ])
@@ -191,7 +243,8 @@ class _History extends HookConsumerWidget {
                                       label,
                                       value,
                                       if (grade != null &&
-                                          label != c.enOriginal)
+                                          label != c.enOriginal &&
+                                          label != c.enObserved)
                                         _label(
                                           context,
                                           grade['status'] as String,
@@ -200,6 +253,52 @@ class _History extends HookConsumerWidget {
                                       if (grade?['punctuation'] == false)
                                         c.enPunctuation,
                                     ].join(' · '),
+                                  ),
+                              if (r.judgement['occurrences'] != null) ...[
+                                Text(
+                                  '${c.enTokens} ${r.judgement['occurrences']} · ${c.enDistinct} ${r.judgement['distinct']}',
+                                ),
+                                for (final edit in r.judgement['edits'] as List)
+                                  Text(
+                                    [
+                                      _label(context, edit['kind'] as String),
+                                      if (edit['expected'] != '')
+                                        edit['expected'],
+                                      if (edit['actual'] != '') edit['actual'],
+                                    ].join(' · '),
+                                  ),
+                              ],
+                              for (final token in words(r))
+                                if (r.targetId != token['target_id'] &&
+                                    (focus.value == null ||
+                                        focus.value!.id == token['target_id']))
+                                  ListTile(
+                                    contentPadding: EdgeInsets.zero,
+                                    title: Text(
+                                      '${token['word']} · ${_label(context, token['status'] as String)}',
+                                    ),
+                                    subtitle: Text(
+                                      [
+                                        token['independent'] == true
+                                            ? c.enIndependent
+                                            : c.enSupport,
+                                        token['counts']['state'] == 'unknown'
+                                            ? c.enNoMarks
+                                            : _label(
+                                                context,
+                                                token['counts']['state']
+                                                    as String,
+                                              ),
+                                        if (token['counts']['attempts'] > 0)
+                                          '${token['counts']['correct']}/${token['counts']['attempts']}',
+                                        '${c.enSupport} ${token['counts']['practice']}',
+                                      ].join(' · '),
+                                    ),
+                                    trailing: const Icon(Icons.history),
+                                    onTap: () => focus.value = (
+                                      id: token['target_id'] as String,
+                                      word: token['word'] as String,
+                                    ),
                                   ),
                               if (r.corrected)
                                 Text([c.enCorrected, ?r.reason].join(' · ')),
@@ -495,15 +594,68 @@ class _Paper extends ConsumerStatefulWidget {
 class _PaperState extends ConsumerState<_Paper> {
   static const empty = PaperObservation(target: '', status: 'observed');
   final rows = [empty];
+  List<ScannedRow> scan = [];
+  bool checked = false;
+  AssignedTask? passage;
+  String schoolMark = '';
   bool preview = false, busy = false;
   int version = 0;
   Object? error;
+
+  Future<void> _scan(bool camera) async {
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      final picker = ref.read(materialFilePickerProvider);
+      const limit = 8 * 1024 * 1024;
+      final photo = camera
+          ? await picker.captureExerciseSource(limit: limit)
+          : (await picker.choosePhotos(1, limit)).firstOrNull;
+      if (!mounted || photo == null) return;
+      final crop = await showDictationPhotoCrop(context, photo);
+      if (!mounted || crop == null) return;
+      final result = await ref
+          .read(englishHistoryProvider(widget.session, widget.child).notifier)
+          .scan(rows.length, crop.mime, crop.bytes);
+      if (!mounted) return;
+      final firstPage = scan.isEmpty;
+      if (firstPage) scan = result;
+      for (final (i, original) in scan.indexed) {
+        if (!firstPage &&
+            (original.status != 'missing' || rows[i].status != 'unattempted')) {
+          continue;
+        }
+        final row = result[original.number - 1];
+        scan[i] = row;
+        rows[i] = rows[i].copyWith(
+          status: switch (row.status) {
+            'missing' => 'unattempted',
+            'crossed_out' => row.response == null ? 'unclear' : 'observed',
+            _ => row.status,
+          },
+          response: row.response,
+        );
+      }
+      version++;
+    } catch (e) {
+      if (mounted) error = e;
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
 
   void move(int from, int to) {
     setState(() {
       final a = rows[from], b = rows[to];
       rows[from] = b.copyWith(target: a.target);
       rows[to] = a.copyWith(target: b.target);
+      if (scan.isNotEmpty) {
+        final row = scan[from];
+        scan[from] = scan[to];
+        scan[to] = row;
+      }
       version++;
     });
   }
@@ -511,22 +663,112 @@ class _PaperState extends ConsumerState<_Paper> {
   @override
   Widget build(BuildContext context) {
     final c = context.copy;
-    final valid = rows.every(
-      (r) =>
-          r.target.trim().isNotEmpty &&
-          (r.status != 'observed' || (r.response ?? '').trim().isNotEmpty),
+    final assignments = ref.watch(
+      childTasksProvider(widget.session, widget.child),
     );
+    final percent = double.tryParse(schoolMark);
+    final canScan =
+        !busy &&
+        (scan.isEmpty
+            ? rows.every(
+                (r) => r.status == 'observed' && (r.response ?? '').isEmpty,
+              )
+            : scan.indexed.any(
+                (e) =>
+                    e.$2.status == 'missing' &&
+                    rows[e.$1].status == 'unattempted',
+              ));
+    final validMark =
+        schoolMark.isEmpty ||
+        (percent != null && percent >= 0 && percent <= 100);
+    final valid =
+        validMark &&
+        rows.every(
+          (r) =>
+              r.target.trim().isNotEmpty &&
+              (r.status != 'observed' || (r.response ?? '').trim().isNotEmpty),
+        );
     return Padding(
       padding: const EdgeInsets.all(16),
       child: ListView(
         children: [
           CloseSheetTitle(c.enPaper, enabled: !busy),
+          if (passage != null)
+            Text(passage!.title, style: context.type.titleMedium)
+          else if (assignments.isLoading && !assignments.hasValue)
+            const LinearProgressIndicator()
+          else if (assignments.hasError)
+            IdentityLoadError(
+              error: assignments.error!,
+              retry: () => ref.invalidate(
+                childTasksProvider(widget.session, widget.child),
+              ),
+            )
+          else if (!preview && rows.length == 1 && rows.first == empty)
+            for (final task in assignments.value ?? const <AssignedTask>[])
+              if (task.paperChunks.isNotEmpty)
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.description_outlined),
+                  label: Text('${c.enPassage} · ${task.title}'),
+                  onPressed: () => setState(() {
+                    passage = task;
+                    rows
+                      ..clear()
+                      ..addAll(
+                        task.paperChunks.map(
+                          (target) => empty.copyWith(target: target),
+                        ),
+                      );
+                    version++;
+                  }),
+                ),
           LearnerLabel(session: widget.session, child: widget.child),
           Text(
             preview ? c.enPreview : c.enPaperHelp,
             style: context.type.titleMedium,
           ),
-          for (final (i, r) in rows.indexed)
+          if (!preview &&
+              passage != null &&
+              (scan.isEmpty || scan.any((row) => row.status == 'missing'))) ...[
+            Text(c.enScanHelp),
+            Wrap(
+              spacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: canScan ? () => _scan(false) : null,
+                  icon: const Icon(Icons.document_scanner_outlined),
+                  label: Text(c.enScan),
+                ),
+                if (MaterialFilePicker.hasPhotoLibrary)
+                  OutlinedButton.icon(
+                    onPressed: canScan ? () => _scan(true) : null,
+                    icon: const Icon(Icons.photo_camera_outlined),
+                    label: Text(c.dictationTakePhoto),
+                  ),
+              ],
+            ),
+            if (busy) const LinearProgressIndicator(),
+          ],
+          if (!preview && error != null)
+            Text(
+              identityMessage(context, error!),
+              style: TextStyle(color: context.color.error),
+            ),
+          for (final (i, r) in rows.indexed) ...[
+            if (scan.isNotEmpty)
+              Text(
+                [
+                  '${c.enScanRow} ${scan[i].number}',
+                  if (scan[i].status == 'crossed_out') c.enCrossed,
+                  if (scan[i].status == 'missing') c.enMissingRow,
+                  if (scan[i].status == 'unclear') c.enUnclear,
+                ].join(' · '),
+                style: context.type.labelLarge?.copyWith(
+                  color: scan[i].status == 'observed'
+                      ? null
+                      : warningColor(context),
+                ),
+              ),
             if (preview)
               ListTile(
                 title: Text('${i + 1}. ${r.target}'),
@@ -547,6 +789,7 @@ class _PaperState extends ConsumerState<_Paper> {
                     spacing: 8,
                     children: [
                       TextFormField(
+                        readOnly: passage != null,
                         initialValue: r.target,
                         autocorrect: false,
                         enableSuggestions: false,
@@ -566,8 +809,8 @@ class _PaperState extends ConsumerState<_Paper> {
                             'blank',
                             'unattempted',
                             'unclear',
-                            'read',
-                            'miss',
+                            if (scan.isEmpty) 'read',
+                            if (scan.isEmpty) 'miss',
                           ])
                             DropdownMenuItem(
                               value: s,
@@ -576,13 +819,18 @@ class _PaperState extends ConsumerState<_Paper> {
                               ),
                             ),
                         ],
-                        onChanged: (v) => setState(
-                          () =>
-                              rows[i] = r.copyWith(status: v!, response: null),
-                        ),
+                        onChanged: busy
+                            ? null
+                            : (v) => setState(
+                                () => rows[i] = r.copyWith(
+                                  status: v!,
+                                  response: null,
+                                ),
+                              ),
                       ),
                       if (r.status == 'observed')
                         TextFormField(
+                          enabled: !busy,
                           initialValue: r.response,
                           autocorrect: false,
                           enableSuggestions: false,
@@ -596,31 +844,56 @@ class _PaperState extends ConsumerState<_Paper> {
                           children: [
                             IconButton(
                               tooltip: c.enMoveUp,
-                              onPressed: i == 0 ? null : () => move(i, i - 1),
+                              onPressed: busy || i == 0
+                                  ? null
+                                  : () => move(i, i - 1),
                               icon: const Icon(Icons.arrow_upward),
                             ),
                             IconButton(
                               tooltip: c.enMoveDown,
-                              onPressed: i == rows.length - 1
+                              onPressed: busy || i == rows.length - 1
                                   ? null
                                   : () => move(i, i + 1),
                               icon: const Icon(Icons.arrow_downward),
                             ),
-                            IconButton(
-                              tooltip: c.enRemoveRow,
-                              onPressed: () => setState(() {
-                                rows.removeAt(i);
-                                version++;
-                              }),
-                              icon: const Icon(Icons.delete_outline),
-                            ),
+                            if (passage == null)
+                              IconButton(
+                                tooltip: c.enRemoveRow,
+                                onPressed: () => setState(() {
+                                  rows.removeAt(i);
+                                  version++;
+                                }),
+                                icon: const Icon(Icons.delete_outline),
+                              ),
                           ],
                         ),
                     ],
                   ),
                 ),
               ),
-          if (!preview && rows.length < 50)
+          ],
+          if (passage != null && !preview)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: TextFormField(
+                key: const ValueKey('school-mark'),
+                initialValue: schoolMark,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: InputDecoration(
+                  labelText: c.enSchoolMark,
+                  helperText: c.enSchoolHelp,
+                  helperMaxLines: 3,
+                  errorText: validMark ? null : c.enSchoolError,
+                  errorMaxLines: 2,
+                ),
+                onChanged: (value) => setState(() => schoolMark = value.trim()),
+              ),
+            )
+          else if (preview && percent != null)
+            Text('${c.enSchoolMark} · $schoolMark'),
+          if (!preview && passage == null && rows.length < 50)
             TextButton.icon(
               onPressed: () => setState(() => rows.add(empty)),
               icon: const Icon(Icons.add),
@@ -631,18 +904,30 @@ class _PaperState extends ConsumerState<_Paper> {
               onPressed: busy ? null : () => setState(() => preview = false),
               child: Text(c.enBack),
             ),
-          if (error != null)
+          if (preview && scan.isNotEmpty)
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(c.enScanConfirm),
+              value: checked,
+              onChanged: busy ? null : (v) => setState(() => checked = v!),
+            ),
+          if (preview && error != null)
             Text(
               identityMessage(context, error!),
               style: TextStyle(color: context.color.error),
             ),
           FilledButton(
-            onPressed: busy || !valid
+            onPressed:
+                busy || !valid || (preview && scan.isNotEmpty && !checked)
                 ? null
                 : () async {
                     if (!preview) {
                       FocusScope.of(context).unfocus();
-                      setState(() => preview = true);
+                      setState(() {
+                        preview = true;
+                        checked = false;
+                        error = null;
+                      });
                       return;
                     }
                     setState(() => busy = true);
@@ -654,7 +939,11 @@ class _PaperState extends ConsumerState<_Paper> {
                               widget.child,
                             ).notifier,
                           )
-                          .paper(rows.toList());
+                          .paper(
+                            rows.toList(),
+                            assignmentId: passage?.id,
+                            schoolPercent: percent,
+                          );
                       if (context.mounted) Navigator.pop(context);
                     } catch (e) {
                       if (mounted) {

@@ -11,6 +11,7 @@ import 'package:ai_tutor/features/auth/data/repositories/identity_repository.dar
 import 'package:ai_tutor/features/auth/data/services/workspace_session.dart';
 import 'package:ai_tutor/core/navigation/identity_routes.dart';
 import 'package:ai_tutor/features/auth/data/models/identity_dto.dart';
+import 'package:ai_tutor/features/auth/data/models/identity.dart';
 import 'package:ai_tutor/features/tutor/data/models/tutor_dto.dart';
 import 'package:ai_tutor/features/materials/data/services/material_api.dart';
 import 'package:ai_tutor/features/settings/data/repositories/family_repository.dart';
@@ -57,8 +58,21 @@ class _Credentials implements IdentityCredentials {
   String? _token = 'parent-token';
 
   @override
-  Future<String> register(String email, String password) async =>
-      'signup-token';
+  Future<({String token, EmailVerification? verification})> register(
+    String email,
+    String password,
+  ) async => (token: 'signup-token', verification: null);
+
+  @override
+  Future<T> signIn<T extends Object>(
+    String email,
+    String password,
+    Future<T> Function(String) authorize,
+  ) async {
+    final result = await authorize('candidate-token');
+    _token = 'candidate-token';
+    return result;
+  }
 
   @override
   Future<bool> restore() async => _token != null;
@@ -100,6 +114,35 @@ void main() {
     addTearDown(
       () => SharedPreferencesAsyncPlatform.instance = savedPreferences,
     );
+  });
+
+  test('password sign-in checks the candidate before restoring access', () async {
+    final credentials = _Credentials();
+    final transport = ApiTransport(localhost, credentials.token);
+    addTearDown(transport.close);
+    var verified = false;
+    transport.dio.httpClientAdapter = _Adapter((request, bytes) async {
+      expect(await credentials.token(), isNull);
+      expect(request.uri.path, '/api/v1/parent-access');
+      expect(request.headers['Authorization'], 'Bearer candidate-token');
+      expect(bytes, isEmpty);
+      return verified
+          ? _json({'role': 'parent'}, 200)
+          : _json({'code': 'EMAIL_VERIFICATION_REQUIRED'}, 403);
+    });
+    final repo = FirebaseIdentityRepository(
+      credentials,
+      transport,
+      IdentityApi(transport.dio),
+      _Session(),
+    );
+    Future<IdentityActor> attempt() =>
+        repo.signInParent('parent@example.test', 'synthetic-password');
+    await expectLater(attempt(), throwsA(isA<IdentityFailure>()));
+    expect(await credentials.token(), isNull);
+    verified = true;
+    expect((await attempt()).isParent, isTrue);
+    expect(await credentials.token(), 'candidate-token');
   });
 
   test(

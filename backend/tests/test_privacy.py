@@ -33,6 +33,9 @@ def test_export_delete_retry_and_restore_replay(world, tmp_path):
     parent = identity.credential(owner)
     other = identity.credential(outsider)
     _, engine = client.app.state.runtime.clock, client.app.state.identity_service.engine
+    # Other fixtures share this queue and clock. Keep their receipts out of the restore journal.
+    while client.portal.call(cleanup_next, engine, tmp_path / "earlier", identity.clock):
+        pass
     child, profile, _ = paired(client, identity, parent, "Synthetic privacy child")
     sibling, sibling_auth, _ = paired(client, identity, parent, "Synthetic sibling")
     privacy = f"/api/v1/children/{child}/privacy"

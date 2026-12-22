@@ -10,8 +10,11 @@ part 'dictation_preferences.g.dart';
 typedef ReviewPicks = ({Set<String> offsets, bool join});
 
 abstract interface class DictationPreferencesRepository {
-  Future<DictationPreferences> read(String child, String subject);
-  Future<void> write(String child, String subject, DictationPreferences value);
+  Future<DictationPreferences?> read(
+    AssignedTask task, {
+    required bool useLegacy,
+  });
+  Future<void> write(AssignedTask task, DictationPreferences value);
   Future<ReviewPicks> readReview(AssignedTask task);
   Future<void> writeReview(AssignedTask task, ReviewPicks picks);
   Future<List<int>?> readSelection(AssignedTask task);
@@ -28,25 +31,31 @@ class LocalDictationPreferences implements DictationPreferencesRepository {
   late final SharedPreferencesAsync preferences = _create();
   Future<void> _pending = Future.value();
 
-  String _key(String child, String subject) => 'dictation.v1.$child.$subject';
-
   String _selectionKey(AssignedTask task) =>
       'dictation.selection.v1.${task.childId}.${task.id}.${task.taskVersion}';
 
   @override
-  Future<DictationPreferences> read(String child, String subject) async {
+  Future<DictationPreferences?> read(
+    AssignedTask task, {
+    required bool useLegacy,
+  }) async {
     try {
       await _pending;
-      final value = await preferences.getString(_key(child, subject));
+      var value = await preferences.getString('${_selectionKey(task)}.options');
+      if (value == null && useLegacy) {
+        value = await preferences.getString(
+          'dictation.v1.${task.childId}.${task.subject}',
+        );
+      }
       if (value != null) {
         return DictationPreferences.fromJson(
           jsonDecode(value) as Map<String, dynamic>,
         );
       }
     } on Object {
-      return const DictationPreferences();
+      return null;
     }
-    return const DictationPreferences();
+    return null;
   }
 
   @override
@@ -90,12 +99,11 @@ class LocalDictationPreferences implements DictationPreferencesRepository {
   }
 
   @override
-  Future<void> write(
-    String child,
-    String subject,
-    DictationPreferences value,
-  ) => _write(
-    () => preferences.setString(_key(child, subject), jsonEncode(value)),
+  Future<void> write(AssignedTask task, DictationPreferences value) => _write(
+    () => preferences.setString(
+      '${_selectionKey(task)}.options',
+      jsonEncode(value),
+    ),
   );
 
   @override

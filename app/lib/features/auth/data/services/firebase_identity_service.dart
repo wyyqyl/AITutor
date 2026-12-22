@@ -15,9 +15,16 @@ import 'google_popup.dart';
 abstract interface class IdentityCredentials {
   Future<bool> restore();
   Future<String?> token();
-  Future<void> signIn(String email, String password);
+  Future<T> signIn<T extends Object>(
+    String email,
+    String password,
+    Future<T> Function(String) authorize,
+  );
   GoogleAttempt<T> googleSignIn<T>(Future<T> Function(String) authorize);
-  Future<String> register(String email, String password);
+  Future<({String token, EmailVerification? verification})> register(
+    String email,
+    String password,
+  );
   String? get passwordLinkEmail;
   Future<void> addPassword(String password);
   Future<void> resetPassword(String email);
@@ -32,7 +39,7 @@ class FirebaseIdentityService implements IdentityCredentials {
   final ServiceConfig _config;
   Future<FirebaseAuth>? _defaultFirebase;
   Future<void>? _nativeGoogle;
-  FirebaseAuth? _googleAuth;
+  FirebaseAuth? _parentAuth;
   bool _signedOut = false;
   String? _uid;
   String? _device;
@@ -74,24 +81,25 @@ class FirebaseIdentityService implements IdentityCredentials {
   }
 
   late final _preferences = SharedPreferencesAsync();
-  Future<void> _googleSessionWrite = Future.value();
+  Future<void> _parentSessionWrite = Future.value();
 
-  String get _googleSessionKey =>
+  // Keep the original key so saved Google sessions still restore.
+  String get _parentSessionKey =>
       'aitutor.google-app.${_config.firebase.projectId}';
 
-  Future<String?> _savedGoogleApp() =>
-      _preferences.getString(_googleSessionKey);
+  Future<String?> _savedParentApp() =>
+      _preferences.getString(_parentSessionKey);
 
-  Future<void> _saveGoogleApp(String? name, {String? discard}) {
-    final write = _googleSessionWrite.then((_) async {
-      if (discard != null && await _savedGoogleApp() != discard) return;
+  Future<void> _saveParentApp(String? name, {String? discard}) {
+    final write = _parentSessionWrite.then((_) async {
+      if (discard != null && await _savedParentApp() != discard) return;
       if (name == null) {
-        await _preferences.remove(_googleSessionKey);
+        await _preferences.remove(_parentSessionKey);
       } else {
-        await _preferences.setString(_googleSessionKey, name);
+        await _preferences.setString(_parentSessionKey, name);
       }
     });
-    _googleSessionWrite = write.catchError((Object _) {});
+    _parentSessionWrite = write.catchError((Object _) {});
     return write;
   }
 
@@ -104,7 +112,7 @@ class FirebaseIdentityService implements IdentityCredentials {
     }
   }
 
-  Future<FirebaseAuth> _active() async => _googleAuth ?? await _defaultAuth();
+  Future<FirebaseAuth> _active() async => _parentAuth ?? await _defaultAuth();
 
   Future<FirebaseAuth> _connect({String? name, bool restore = false}) async {
     final app = await Firebase.initializeApp(
@@ -134,14 +142,14 @@ class FirebaseIdentityService implements IdentityCredentials {
       await signOut();
       return false;
     }
-    final appName = await _savedGoogleApp();
-    if (_googleAuth == null && appName != null) {
-      _googleAuth = await _connect(name: appName, restore: true);
+    final appName = await _savedParentApp();
+    if (_parentAuth == null && appName != null) {
+      _parentAuth = await _connect(name: appName, restore: true);
     }
     _uid = (await (await _active()).authStateChanges().first)?.uid;
     if (_uid != null) return true;
-    if (appName != null) await _saveGoogleApp(null, discard: appName);
-    await _releaseGoogle();
+    if (appName != null) await _saveParentApp(null, discard: appName);
+    await _releaseParent();
     return false;
   });
 
@@ -158,13 +166,19 @@ class FirebaseIdentityService implements IdentityCredentials {
   });
 
   @override
-  Future<void> signIn(String email, String password) => _translate(() async {
-    final account = await (await _defaultAuth()).signInWithEmailAndPassword(
-      email: email,
-      password: password,
+  Future<T> signIn<T extends Object>(
+    String email,
+    String password,
+    Future<T> Function(String) authorize,
+  ) => _translate(() async {
+    final actor = await _completeSignIn(
+      'ai-tutor-password-${newRequestKey()}',
+      (auth) async {
+        await auth.signInWithEmailAndPassword(email: email, password: password);
+      },
+      authorize,
     );
-    _uid = account.user!.uid;
-    _signedOut = false;
+    return actor!;
   });
 
   @override
@@ -175,38 +189,59 @@ class FirebaseIdentityService implements IdentityCredentials {
       Uri.https(_config.firebase.authDomain!, '/__/auth/handler'),
     );
     return (
-      result: _translate(() => _completeGoogle(appName, popup, authorize)),
+      result: _translate(
+        () => _completeSignIn(
+          appName,
+          _authenticateGoogle,
+          authorize,
+          popup: popup,
+        ),
+      ),
       cancel: popup.cancel,
     );
   }
 
-  Future<T?> _completeGoogle<T>(
+  Future<T?> _completeSignIn<T>(
     String appName,
-    GooglePopup popup,
-    Future<T> Function(String) authorize,
-  ) async {
+    Future<void> Function(FirebaseAuth) authenticate,
+    Future<T> Function(String) authorize, {
+    GooglePopup? popup,
+  }) async {
     // Each attempt uses an isolated Auth instance until the server admits it.
     FirebaseAuth? candidate;
     try {
       candidate = await _connect(name: appName);
-      if (popup.cancelled) return null;
-      await _authenticateGoogle(candidate);
-      if (popup.cancelled) return null;
+      if (popup?.cancelled == true) return null;
+      await authenticate(candidate);
+      if (popup?.cancelled == true) return null;
       final token = await candidate.currentUser?.getIdToken();
       if (token == null) throw const IdentityFailure('AUTH_REQUIRED');
-      final actor = await authorize(token);
-      if (popup.cancelled) return null;
+      final T actor;
+      try {
+        actor = await authorize(token);
+      } on IdentityFailure catch (error) {
+        if (popup?.cancelled == true) return null;
+        if (error.code == 'EMAIL_VERIFICATION_REQUIRED') {
+          final verification = _verification(candidate);
+          if (verification != null) {
+            candidate = null;
+            throw VerificationRequired(error.code, verification);
+          }
+        }
+        rethrow;
+      }
+      if (popup?.cancelled == true) return null;
       if (kIsWeb) {
         await candidate.setPersistence(Persistence.LOCAL);
       }
-      if (popup.cancelled) return null;
-      await _saveGoogleApp(appName);
-      if (popup.cancelled) {
-        await _saveGoogleApp(null, discard: appName);
+      if (popup?.cancelled == true) return null;
+      await _saveParentApp(appName);
+      if (popup?.cancelled == true) {
+        await _saveParentApp(null, discard: appName);
         return null;
       }
       _uid = candidate.currentUser!.uid;
-      _googleAuth = candidate;
+      _parentAuth = candidate;
       _signedOut = false;
       candidate = null;
       return actor;
@@ -217,14 +252,16 @@ class FirebaseIdentityService implements IdentityCredentials {
       if (error.code == google.GoogleSignInExceptionCode.canceled) return null;
       rethrow;
     } finally {
-      popup.dispose();
-      if (candidate != null) {
-        try {
-          await candidate.signOut();
-        } finally {
-          await candidate.app.delete();
-        }
-      }
+      popup?.dispose();
+      if (candidate != null) await _discardTemporaryAuth(candidate);
+    }
+  }
+
+  Future<void> _discardTemporaryAuth(FirebaseAuth auth) async {
+    try {
+      await auth.signOut();
+    } finally {
+      await auth.app.delete();
     }
   }
 
@@ -251,27 +288,90 @@ class FirebaseIdentityService implements IdentityCredentials {
   }
 
   @override
-  Future<String> register(String email, String password) =>
-      _translate(() async {
-        final auth = await _defaultAuth();
-        final account = await auth.createUserWithEmailAndPassword(
-          email: email,
-          password: password,
-        );
-        _signedOut = true;
+  Future<({String token, EmailVerification? verification})> register(
+    String email,
+    String password,
+  ) => _translate(() async {
+    final auth = await _connect(name: 'ai-tutor-register-${newRequestKey()}');
+    EmailVerification? verification;
+    try {
+      final account = await auth.createUserWithEmailAndPassword(
+        email: email,
+        password: password,
+      );
+      final token = await account.user!.getIdToken();
+      if (token == null) throw const IdentityFailure('FIREBASE_AUTH');
+      verification = _verification(auth);
+      if (verification != null) {
         try {
-          await account.user!.sendEmailVerification();
-          final token = await account.user!.getIdToken();
-          if (token == null) throw const IdentityFailure('FIREBASE_AUTH');
-          return token;
-        } finally {
-          await auth.signOut();
+          await _sendVerification(account.user!);
+        } on IdentityFailure catch (error) {
+          throw VerificationRequired(error.code, verification);
         }
-      });
+      }
+      return (token: token, verification: verification);
+    } finally {
+      if (verification == null) await _discardTemporaryAuth(auth);
+    }
+  });
+
+  Future<void> _sendVerification(User user) async {
+    try {
+      await user.sendEmailVerification();
+    } on FirebaseAuthException catch (error) {
+      if (error.code == 'too-many-requests') {
+        throw const IdentityFailure('VERIFICATION_RATE_LIMIT');
+      }
+      throw const IdentityFailure('VERIFICATION_SEND_FAILED');
+    }
+  }
+
+  EmailVerification? _verification(FirebaseAuth auth) {
+    final user = auth.currentUser;
+    final email = user?.email;
+    if (user == null || user.emailVerified || email == null || email.isEmpty) {
+      return null;
+    }
+    var discarded = false;
+    return (
+      email: email,
+      resend: () => _translate(() async {
+        if (discarded) throw const IdentityFailure('REAUTH_REQUIRED');
+        try {
+          await user.reload();
+        } on FirebaseAuthException catch (error) {
+          if (const {
+            'user-disabled',
+            'user-not-found',
+            'user-token-expired',
+            'invalid-user-token',
+          }.contains(error.code)) {
+            throw const IdentityFailure('REAUTH_REQUIRED');
+          }
+          rethrow;
+        }
+        final current = auth.currentUser;
+        if (discarded ||
+            current == null ||
+            current.uid != user.uid ||
+            current.email != email) {
+          throw const IdentityFailure('REAUTH_REQUIRED');
+        }
+        if (current.emailVerified) return false;
+        await _sendVerification(current);
+        return true;
+      }),
+      discard: () {
+        if (discarded) return;
+        discarded = true;
+        _discardTemporaryAuth(auth).ignore();
+      },
+    );
+  }
 
   @override
   String? get passwordLinkEmail {
-    final user = _googleAuth?.currentUser;
+    final user = _parentAuth?.currentUser;
     if (_signedOut ||
         user == null ||
         user.uid != _uid ||
@@ -288,7 +388,7 @@ class FirebaseIdentityService implements IdentityCredentials {
   Future<void> addPassword(String password) => _translate(() async {
     final email = passwordLinkEmail;
     if (email == null) throw const IdentityFailure('REAUTH_REQUIRED');
-    await _googleAuth!.currentUser!.linkWithCredential(
+    await _parentAuth!.currentUser!.linkWithCredential(
       EmailAuthProvider.credential(email: email, password: password),
     );
   });
@@ -313,7 +413,7 @@ class FirebaseIdentityService implements IdentityCredentials {
       }
       return;
     }
-    final auth = _googleAuth;
+    final auth = _parentAuth;
     final uid = _uid;
     _uid = null;
     try {
@@ -322,20 +422,20 @@ class FirebaseIdentityService implements IdentityCredentials {
       if (uid == null || main.currentUser?.uid == uid) await main.signOut();
     } finally {
       try {
-        if (auth != null) await _saveGoogleApp(null, discard: auth.app.name);
+        if (auth != null) await _saveParentApp(null, discard: auth.app.name);
       } finally {
-        await _releaseGoogle();
+        await _releaseParent();
       }
     }
   });
 
-  Future<void> _releaseGoogle() async {
-    final auth = _googleAuth;
-    _googleAuth = null;
+  Future<void> _releaseParent() async {
+    final auth = _parentAuth;
+    _parentAuth = null;
     await auth?.app.delete();
   }
 
-  void dispose() => unawaited(_releaseGoogle());
+  void dispose() => unawaited(_releaseParent());
 
   Future<T> _translate<T>(Future<T> Function() operation) async {
     try {
@@ -346,6 +446,7 @@ class FirebaseIdentityService implements IdentityCredentials {
         'provider-already-linked' ||
         'credential-already-in-use' => 'ACCOUNT_EXISTS',
         'requires-recent-login' => 'REAUTH_REQUIRED',
+        'too-many-requests' => 'AUTH_RATE_LIMIT',
         'weak-password' => 'WEAK_PASSWORD',
         'configuration-not-found' ||
         'operation-not-allowed' => 'SERVICE_CONFIGURATION_REQUIRED',

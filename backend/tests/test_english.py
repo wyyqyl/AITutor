@@ -124,6 +124,15 @@ def test_typed_selection_resumes_by_list_and_plays_the_selected_voice(world):
     assert marked["status"] == "correct"
     assert turn(client, profile, url, "next", marked)["stage"] == "done"
     assert client.get(root + "/tasks", headers=profile).json()[0]["completed_at"] is None
+    shuffled = turn(client, profile, url, "open", positions=[0, 1], random_order=True)
+    clip = url + "/" + shuffled["prompt_id"] + "/audio"
+    assert client.post(clip, params={"voice": "en"}, headers=key(profile)).content == b"v" * 128
+    for word in ["moon", "sun"]:
+        marked = turn(client, profile, url, "submit", shuffled, response=word)
+        assert marked["status"] == "correct"
+        shuffled = turn(client, profile, url, "next", marked)
+    assert shuffled["stage"] == "done"
+    assert client.get(root + "/tasks", headers=profile).json()[0]["completed_at"] is None
     full = turn(client, profile, url, "open", positions=[0, 1, 2])
     assert full["draft"] == "su" and full["total"] == 3
     for word in ["sun", "moon", "star"]:

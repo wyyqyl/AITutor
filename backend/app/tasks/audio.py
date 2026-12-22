@@ -50,7 +50,7 @@ async def allowed_words(db, household, words):
 
 
 async def needs_punctuation_audio(db, task_id, task):
-    if task.kind != "dictation":
+    if task.kind != "dictation" or (task.script and not task.script.punctuation):
         return False
     positions = [index for index, word in enumerate(task.words) if PUNCTUATION.search(word)]
     if not positions:
@@ -70,14 +70,19 @@ async def enqueue(db, household, task):
     words = task.spoken_words()
     if not words or not task.enabled:
         return
-    if not await allowed_words(db, household, words.values()):
+    content = list(words.values())
+    if task.script:
+        content.append(task.script.text)
+    if not await allowed_words(db, household, content):
         raise Failure.PRACTICE_BRIEF_PRIVATE.error()
     clips = [
         dict(
             position=position,
             word=word,
             voice=voice,
-            punctuation_names=task.kind == "dictation" and bool(PUNCTUATION.search(word)),
+            punctuation_names=task.kind == "dictation"
+            and (not task.script or task.script.punctuation)
+            and bool(PUNCTUATION.search(word)),
         )
         for position, word in words.items()
         for voice in DICTATION_VOICES[task.audio_subject(position)]
@@ -188,7 +193,7 @@ async def voices_for(db, assignment):
     voices = await db.scalars(
         text("""
             SELECT voice FROM dictation_audio
-            WHERE (task_id,task_version)=(:task,:version) AND wav IS NOT NULL
+            WHERE (task_id,task_version)=(:task,:version) AND wav IS NOT NULL AND position < :words
             GROUP BY voice HAVING count(*)=:words
         """),
         {"task": assignment["task_id"], "version": assignment["task_version"], "words": words},

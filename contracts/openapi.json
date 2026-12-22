@@ -493,6 +493,16 @@
             "title": "Minimum Grade",
             "type": "integer"
           },
+          "paper_chunks": {
+            "items": {
+              "maxLength": 160,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Paper Chunks",
+            "type": "array"
+          },
           "practice_id": {
             "anyOf": [
               {
@@ -1474,6 +1484,40 @@
             "title": "Exam Active",
             "type": "boolean"
           },
+          "passage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PassageOptions"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stages": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "checkup",
+                    "choice",
+                    "letters",
+                    "word",
+                    "phrase",
+                    "cloze",
+                    "sentence",
+                    "passage"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stages"
+          },
           "total": {
             "title": "Total",
             "type": "integer"
@@ -1525,6 +1569,11 @@
               }
             ],
             "title": "Positions"
+          },
+          "random_order": {
+            "default": false,
+            "title": "Random Order",
+            "type": "boolean"
           },
           "repetitions": {
             "default": 2,
@@ -1923,7 +1972,9 @@
               "revise",
               "next",
               "skip",
-              "pause"
+              "pause",
+              "compare",
+              "previous"
             ],
             "title": "Action",
             "type": "string"
@@ -1960,6 +2011,27 @@
             ],
             "title": "Positions"
           },
+          "practice_stage": {
+            "anyOf": [
+              {
+                "enum": [
+                  "checkup",
+                  "choice",
+                  "letters",
+                  "word",
+                  "phrase",
+                  "cloze",
+                  "sentence",
+                  "passage"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Practice Stage"
+          },
           "prompt_id": {
             "anyOf": [
               {
@@ -1972,6 +2044,24 @@
             ],
             "title": "Prompt Id"
           },
+          "random_order": {
+            "default": false,
+            "title": "Random Order",
+            "type": "boolean"
+          },
+          "readings": {
+            "anyOf": [
+              {
+                "maximum": 5.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Readings"
+          },
           "response": {
             "anyOf": [
               {
@@ -1983,6 +2073,18 @@
               }
             ],
             "title": "Response"
+          },
+          "review_position": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Position"
           },
           "revision": {
             "anyOf": [
@@ -2092,6 +2194,18 @@
       "EnglishPaper": {
         "additionalProperties": false,
         "properties": {
+          "assignment_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assignment Id"
+          },
           "confirmed": {
             "const": true,
             "title": "Confirmed",
@@ -2105,6 +2219,19 @@
             "minItems": 1,
             "title": "Rows",
             "type": "array"
+          },
+          "school_percent": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "School Percent"
           }
         },
         "required": [
@@ -2231,6 +2358,39 @@
             ],
             "title": "Original"
           },
+          "paper_distinct": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paper Distinct"
+          },
+          "paper_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paper Title"
+          },
+          "paper_words": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paper Words"
+          },
           "pattern": {
             "anyOf": [
               {
@@ -2249,6 +2409,17 @@
             "format": "uuid",
             "title": "Prompt Id",
             "type": "string"
+          },
+          "readings": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Readings"
           },
           "reason": {
             "anyOf": [
@@ -2287,6 +2458,17 @@
               }
             ],
             "title": "Revision Grade"
+          },
+          "school_percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "School Percent"
           },
           "self_check": {
             "anyOf": [
@@ -2388,6 +2570,16 @@
             "title": "Audio",
             "type": "boolean"
           },
+          "batch": {
+            "default": 1,
+            "title": "Batch",
+            "type": "integer"
+          },
+          "batches": {
+            "default": 1,
+            "title": "Batches",
+            "type": "integer"
+          },
           "checked": {
             "anyOf": [
               {
@@ -2415,6 +2607,16 @@
             "title": "Choices",
             "type": "array"
           },
+          "compare": {
+            "default": false,
+            "title": "Compare",
+            "type": "boolean"
+          },
+          "comparison": {
+            "default": false,
+            "title": "Comparison",
+            "type": "boolean"
+          },
           "context": {
             "title": "Context",
             "type": "string"
@@ -2440,6 +2642,19 @@
               }
             ],
             "title": "Example"
+          },
+          "gap_results": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Gap Results",
+            "type": "array"
+          },
+          "gaps": {
+            "default": 0,
+            "title": "Gaps",
+            "type": "integer"
           },
           "highlight": {
             "default": [],
@@ -2493,6 +2708,17 @@
             "title": "Prompt Id",
             "type": "string"
           },
+          "readings": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Readings"
+          },
           "revised": {
             "anyOf": [
               {
@@ -2522,6 +2748,31 @@
               }
             ],
             "title": "Status"
+          },
+          "suggested": {
+            "anyOf": [
+              {
+                "enum": [
+                  "checkup",
+                  "choice",
+                  "letters",
+                  "word",
+                  "phrase",
+                  "cloze",
+                  "sentence",
+                  "passage"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "break",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggested"
           },
           "target": {
             "anyOf": [
@@ -4194,6 +4445,16 @@
             "title": "Reviewed",
             "type": "boolean"
           },
+          "script": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PassageScript"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "sentences": {
             "items": {
               "$ref": "#/components/schemas/SentenceQuestion"
@@ -4990,6 +5251,25 @@
         "title": "PaperSection",
         "type": "object"
       },
+      "PaperTranscription": {
+        "additionalProperties": false,
+        "properties": {
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/ScannedRow"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rows"
+        ],
+        "title": "PaperTranscription",
+        "type": "object"
+      },
       "ParentAccessRequest": {
         "properties": {
           "email": {
@@ -5035,6 +5315,177 @@
           "text"
         ],
         "title": "Passage",
+        "type": "object"
+      },
+      "PassageOptions": {
+        "additionalProperties": false,
+        "properties": {
+          "punctuation": {
+            "default": true,
+            "title": "Punctuation",
+            "type": "boolean"
+          },
+          "rate": {
+            "default": 0.8,
+            "enum": [
+              0.6,
+              0.8,
+              1.0
+            ],
+            "title": "Rate",
+            "type": "number"
+          },
+          "repetitions": {
+            "default": 2,
+            "maximum": 5.0,
+            "minimum": 1.0,
+            "title": "Repetitions",
+            "type": "integer"
+          },
+          "seconds_per_character": {
+            "default": 2,
+            "maximum": 30.0,
+            "minimum": 1.0,
+            "title": "Seconds Per Character",
+            "type": "integer"
+          },
+          "start": {
+            "default": "checkup",
+            "enum": [
+              "checkup",
+              "choice",
+              "letters",
+              "word",
+              "phrase",
+              "cloze",
+              "sentence",
+              "passage"
+            ],
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "title": "PassageOptions",
+        "type": "object"
+      },
+      "PassagePreview": {
+        "additionalProperties": false,
+        "properties": {
+          "punctuation": {
+            "title": "Punctuation",
+            "type": "boolean"
+          },
+          "voice": {
+            "enum": [
+              "en",
+              "uk"
+            ],
+            "title": "Voice",
+            "type": "string"
+          },
+          "word": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Word",
+            "type": "string"
+          }
+        },
+        "required": [
+          "word",
+          "voice",
+          "punctuation"
+        ],
+        "title": "PassagePreview",
+        "type": "object"
+      },
+      "PassageScript": {
+        "additionalProperties": false,
+        "properties": {
+          "punctuation": {
+            "default": true,
+            "title": "Punctuation",
+            "type": "boolean"
+          },
+          "rate": {
+            "default": 0.8,
+            "enum": [
+              0.6,
+              0.8,
+              1.0
+            ],
+            "title": "Rate",
+            "type": "number"
+          },
+          "repetitions": {
+            "default": 2,
+            "maximum": 5.0,
+            "minimum": 1.0,
+            "title": "Repetitions",
+            "type": "integer"
+          },
+          "seconds_per_character": {
+            "default": 2,
+            "maximum": 30.0,
+            "minimum": 1.0,
+            "title": "Seconds Per Character",
+            "type": "integer"
+          },
+          "start": {
+            "default": "checkup",
+            "enum": [
+              "checkup",
+              "choice",
+              "letters",
+              "word",
+              "phrase",
+              "cloze",
+              "sentence",
+              "passage"
+            ],
+            "title": "Start",
+            "type": "string"
+          },
+          "targets": {
+            "items": {
+              "maxLength": 160,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Targets",
+            "type": "array"
+          },
+          "text": {
+            "maxLength": 8100,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "PassageScript",
+        "type": "object"
+      },
+      "PassageTranscription": {
+        "additionalProperties": false,
+        "properties": {
+          "words": {
+            "items": {
+              "maxLength": 8100,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Words",
+            "type": "array"
+          }
+        },
+        "required": [
+          "words"
+        ],
+        "title": "PassageTranscription",
         "type": "object"
       },
       "PdfPreview": {
@@ -6200,6 +6651,46 @@
         "title": "RubricFeedback",
         "type": "object"
       },
+      "ScannedRow": {
+        "additionalProperties": false,
+        "properties": {
+          "number": {
+            "maximum": 50.0,
+            "minimum": 1.0,
+            "title": "Number",
+            "type": "integer"
+          },
+          "response": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Response"
+          },
+          "status": {
+            "enum": [
+              "observed",
+              "blank",
+              "unclear",
+              "crossed_out"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "status"
+        ],
+        "title": "ScannedRow",
+        "type": "object"
+      },
       "SentenceQuestion": {
         "additionalProperties": false,
         "properties": {
@@ -6911,6 +7402,16 @@
             "title": "Questions",
             "type": "array"
           },
+          "script": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PassageScript"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "sentences": {
             "items": {
               "$ref": "#/components/schemas/SentenceQuestion"
@@ -7121,6 +7622,16 @@
             "default": true,
             "title": "Reviewed",
             "type": "boolean"
+          },
+          "script": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PassageScript"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "sentences": {
             "items": {
@@ -15792,6 +16303,42 @@
             }
           },
           {
+            "in": "query",
+            "name": "readings",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 5,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Readings"
+            }
+          },
+          {
+            "in": "query",
+            "name": "rate",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1,
+                  "minimum": 0.6,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Rate"
+            }
+          },
+          {
             "in": "header",
             "name": "Idempotency-Key",
             "required": true,
@@ -17602,6 +18149,53 @@
         ]
       }
     },
+    "/api/v1/tasks/dictation/preview-audio": {
+      "post": {
+        "operationId": "previewPassageAudio",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PassagePreview"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "audio/wav": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Preview Passage Audio",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
     "/api/v1/tasks/dictation/read-words": {
       "post": {
         "operationId": "readDictationReferences",
@@ -17641,6 +18235,24 @@
                     "minItems": 1,
                     "title": "Attachments",
                     "type": "array"
+                  },
+                  "paper_rows": {
+                    "anyOf": [
+                      {
+                        "maximum": 50.0,
+                        "minimum": 1.0,
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Paper Rows"
+                  },
+                  "passage": {
+                    "default": false,
+                    "title": "Passage",
+                    "type": "boolean"
                   },
                   "references_are_non_personal": {
                     "const": true,
@@ -17689,7 +18301,18 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DictationWords"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DictationWords"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PassageTranscription"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PaperTranscription"
+                    }
+                  ],
+                  "title": "Response Readdictationreferences"
                 }
               }
             },

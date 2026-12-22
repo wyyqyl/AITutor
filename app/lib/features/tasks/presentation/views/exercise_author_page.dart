@@ -21,6 +21,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../data/models/task_models.dart';
 import '../../data/repositories/exercise_creation_preferences.dart';
 import '../../data/services/exercise_push.dart';
+import '../view_models/passage_draft.dart';
 import '../view_models/task_view_models.dart';
 import 'custom_number_chip.dart';
 import 'dictation_photo_crop.dart';
@@ -233,6 +234,7 @@ class _CreateExerciseState extends ConsumerState<_CreateExercise> {
   bool _external = false;
   (TaskDraft, String)? _exchange;
   bool _copied = false;
+  bool _passage = false;
   final _words = TextEditingController();
   final _customCount = TextEditingController();
   final _customCountFocus = FocusNode();
@@ -615,8 +617,28 @@ class _CreateExerciseState extends ConsumerState<_CreateExercise> {
   }
 
   Future<void> _reviewWords(List<String> words) async {
-    final title = context.copy.dictation;
+    final title = _passage ? context.copy.enPassage : context.copy.dictation;
     await _run(() async {
+      if (_passage) {
+        final paragraphs = _references.isEmpty
+            ? <String>[]
+            : await widget.commands.readWords(
+                DictationReferenceRequest(
+                  passage: true,
+                  words: const [],
+                  attachments: _encodedReferences(),
+                  referencesAreNonPersonal: true,
+                ),
+              );
+        if (mounted) {
+          final source = [
+            if (_words.text.trim().isNotEmpty) _words.text,
+            ...paragraphs,
+          ].join('\n\n');
+          _show(passageDraft(title, source));
+        }
+        return;
+      }
       final entries = _references.isEmpty
           ? words
           : await widget.commands.readWords(
@@ -867,7 +889,9 @@ class _CreateExerciseState extends ConsumerState<_CreateExercise> {
     DictationLanguage? language,
   }) {
     final c = context.copy;
-    final title = dictation ? c.dictationWords : c.exercisePrompt;
+    final title = dictation
+        ? (_passage ? c.enPassage : c.dictationWords)
+        : c.exercisePrompt;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 8,
@@ -878,7 +902,9 @@ class _CreateExerciseState extends ConsumerState<_CreateExercise> {
           enabled: !_busy,
           minLines: dictation ? 5 : 3,
           maxLines: 10,
-          maxLength: dictation ? maxExerciseQuestions * 161 : 600,
+          maxLength: dictation
+              ? (_passage ? null : maxExerciseQuestions * 161)
+              : 600,
           textCapitalization: dictation
               ? TextCapitalization.none
               : TextCapitalization.sentences,
@@ -888,7 +914,9 @@ class _CreateExerciseState extends ConsumerState<_CreateExercise> {
           onChanged: (_) => setState(() => _error = null),
           decoration: InputDecoration(
             labelText: title,
-            hintText: dictation
+            hintText: dictation && _passage
+                ? c.enPaste
+                : dictation
                 ? language == null || language == DictationLanguage.mixed
                       ? c.dictationWordsAutoHint
                       : c.dictationWordsHint(dictationEntryLimit(language.name))
@@ -916,14 +944,38 @@ class _CreateExerciseState extends ConsumerState<_CreateExercise> {
     final c = context.copy;
     final words = wordLines(_words.text);
     final language = detectDictationLanguage(words);
-    final inputError = dictationInputError(context, words, language);
+    final inputError = _passage
+        ? language == DictationLanguage.chinese ||
+                  language == DictationLanguage.mixed
+              ? c.dictationMixedLanguage
+              : null
+        : dictationInputError(context, words, language);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 12,
       children: [
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final (value, label) in [
+              (false, c.dictationWords),
+              (true, c.enPassage),
+            ])
+              ChoiceChip(
+                label: Text(label),
+                selected: _passage == value,
+                onSelected: _busy
+                    ? null
+                    : (_) => setState(() {
+                        _passage = value;
+                        _error = null;
+                      }),
+              ),
+          ],
+        ),
         DictationLanguageLabel(language: language),
         _composer(context, dictation: true, language: language),
-        if (words.length > maxExerciseQuestions)
+        if (!_passage && words.length > maxExerciseQuestions)
           Text(
             c.exerciseCountRange(maxExerciseQuestions),
             style: TextStyle(color: context.color.error),
@@ -938,11 +990,15 @@ class _CreateExerciseState extends ConsumerState<_CreateExercise> {
           ),
         _button(
           context,
-          label: _generating ? c.dictationReading : c.dictationReviewWords,
+          label: _generating
+              ? c.dictationReading
+              : _passage
+              ? c.enReviewChunks
+              : c.dictationReviewWords,
           icon: Icons.fact_check_outlined,
           submit:
               inputError == null &&
-                  words.length <= maxExerciseQuestions &&
+                  (_passage || words.length <= maxExerciseQuestions) &&
                   (words.isNotEmpty || _references.isNotEmpty)
               ? () => _reviewWords(words)
               : null,

@@ -192,7 +192,7 @@ async def put_task(db, actor, task, body, now, *, reviewed=True):
 
 async def edit_task(db, actor, task, body):
     saved = await editable_task(db, actor, task)
-    if saved["kind"] != body.kind:
+    if saved["kind"] != body.kind or (saved["body"].get("script") and not body.script):
         raise Failure.INVALID_REQUEST.error()
     body = await skills.save_labels(db, actor.household_id, body)
     same = payload(dto.TaskInput.model_validate(saved["body"])) == payload(body)

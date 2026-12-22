@@ -29,6 +29,7 @@ import 'package:ai_tutor/core/api/api_transport.dart';
 import 'package:ai_tutor/core/navigation/paths.dart';
 import 'package:ai_tutor/core/ui/question_navigator.dart';
 import 'package:ai_tutor/features/learning/data/models/practice_contract.dart';
+import 'package:ai_tutor/features/learning/presentation/views/practice_audio.dart';
 import 'package:ai_tutor/features/learning/presentation/views/practice_question_view.dart';
 import 'package:ai_tutor/features/learning/data/models/learning_dto.dart';
 import 'package:ai_tutor/features/learning/data/repositories/learning_repository.dart';
@@ -77,6 +78,31 @@ class _Repository
   final profiles = <Child>[];
   String? registeredEmail;
   String? registrationFailure;
+  final verification = Completer<bool>();
+  int resendCount = 0;
+  bool discarded = false;
+  EmailVerification get pendingVerification => (
+    email: 'parent@example.test',
+    resend: () {
+      resendCount++;
+      return verification.future;
+    },
+    discard: () => discarded = true,
+  );
+
+  @override
+  Future<IdentityActor> signInParent(
+    String email,
+    String password, {
+    String? invitation,
+  }) async {
+    if (password == 'wrong') throw const IdentityFailure('FIREBASE_AUTH');
+    throw VerificationRequired(
+      'EMAIL_VERIFICATION_REQUIRED',
+      pendingVerification,
+    );
+  }
+
   @override
   String? passwordLinkEmail;
   @override
@@ -86,9 +112,13 @@ class _Repository
   }
 
   @override
-  Future<void> registerParent(String email, String password) async {
+  Future<EmailVerification?> registerParent(
+    String email,
+    String password,
+  ) async {
     if (registrationFailure case final code?) throw IdentityFailure(code);
     registeredEmail = email;
+    return pendingVerification;
   }
 
   @override
@@ -642,6 +672,13 @@ class _FamilyAccess implements FamilyAccessRepository {
 }
 
 class _Tasks implements TaskRepository, LearningRepository {
+  final previews = <PassagePreview>[];
+  @override
+  Future<Uint8List> previewPassageAudio(PassagePreview body) async {
+    previews.add(body);
+    return Uint8List(44);
+  }
+
   String? savedDraft;
   bool failDraft = false;
   @override
@@ -713,14 +750,20 @@ class _Tasks implements TaskRepository, LearningRepository {
   }
 
   List<String> words = ['rain', 'wind'];
+  DictationSetup? passageSetup;
+  final setupRequests = <bool>[];
 
   @override
   Future<DictationSetup> dictationSetup(
     String child,
     String assignment, {
     bool includeWords = true,
-  }) async =>
-      DictationSetup(words: includeWords ? words : [], total: words.length);
+  }) async {
+    setupRequests.add(includeWords);
+    final setup =
+        passageSetup ?? DictationSetup(words: words, total: words.length);
+    return includeWords ? setup : setup.copyWith(words: []);
+  }
 
   @override
   Future<DictationTurn> start(
@@ -1026,6 +1069,16 @@ Future<ProviderContainer> _pumpApp(
 }
 
 class _EnglishTasks extends _Tasks {
+  @override
+  Future<List<ScannedRow>> readPaper(DictationReferenceRequest value) async {
+    expect(value.words, isEmpty);
+    expect(value.paperRows, 2);
+    expect(value.attachments.single.mime, 'image/jpeg');
+    return const [
+      ScannedRow(number: 2, status: 'crossed_out', response: 'bote'),
+    ];
+  }
+
   int retries = 0;
 
   @override
@@ -1097,7 +1150,18 @@ class _EnglishTasks extends _Tasks {
     calls.add(body);
     if (offline) throw const IdentityFailure('IDENTITY_UNAVAILABLE');
     if (body.action == 'open') return turn;
+    if (body.action == 'previous') {
+      return turn.copyWith(
+        promptId: 'old',
+        position: body.reviewPosition!,
+        stage: 'feedback',
+        status: 'miss',
+        original: 'bote',
+        target: 'boat',
+      );
+    }
     final writing = turn.modality == 'sentence';
+    final letters = turn.context == 'letters';
     return turn = turn.copyWith(
       revision: turn.revision + 1,
       stage: switch (body.action) {
@@ -1110,9 +1174,20 @@ class _EnglishTasks extends _Tasks {
       original: turn.original ?? body.response,
       checked: body.action == 'check' ? body.response : null,
       revised: body.action == 'revise' ? body.response : null,
-      status: body.action == 'submit' ? (writing ? null : 'miss') : 'correct',
-      target: writing
+      status: switch (body.action) {
+        'unknown' => 'unknown',
+        'submit' when writing => null,
+        'submit' when letters && body.response == 'ai' => 'correct',
+        'submit' => 'miss',
+        _ => 'correct',
+      },
+      gapResults: turn.gaps == 2 ? ['miss', 'correct'] : [],
+      target: turn.gaps == 2
+          ? 'painted\nboat'
+          : writing
           ? (body.action == 'check' ? 'We go home.' : null)
+          : letters
+          ? 'painted'
           : 'game',
       hint: !writing && body.action == 'submit'
           ? 'Look for a_e in this word.'
@@ -1226,6 +1301,49 @@ class _EnglishTasks extends _Tasks {
         practice: 1,
         days: 0,
         items: 0,
+        delayed: 0,
+      ),
+    ),
+    const EnglishRecord(
+      promptId: 'passage',
+      revision: 5,
+      day: '2026-12-20',
+      target: 'A game.',
+      targetId: 'passage',
+      modality: 'spelling',
+      context: 'sentence',
+      source: 'app',
+      original: 'A game.',
+      status: 'correct',
+      independent: true,
+      held: false,
+      delayed: false,
+      support: [],
+      plays: 1,
+      checks: [],
+      judgement: {
+        'words': [
+          {
+            'word': 'game',
+            'target_id': 'w',
+            'status': 'correct',
+            'independent': true,
+            'counts': {
+              'state': 'check_again',
+              'correct': 1,
+              'attempts': 2,
+              'practice': 0,
+            },
+          },
+        ],
+      },
+      word: EnglishCounts(
+        state: 'learning',
+        attempts: 1,
+        correct: 1,
+        practice: 0,
+        days: 1,
+        items: 1,
         delayed: 0,
       ),
     ),
@@ -1388,6 +1506,264 @@ void main() {
     },
   );
 
+  testWidgets(
+    'Scanned papers require review before saving a crossed-out answer',
+    (tester) async {
+      final session = _Session()..signedIn((isParent: true, childId: null));
+      session.repository.profiles.add(
+        const Child(id: 'child', alias: 'Sam', grade: 5),
+      );
+      final tasks = _EnglishTasks()
+        ..assignment = const AssignedTask(
+          id: 'paper',
+          taskId: 'script',
+          taskVersion: 1,
+          childId: 'child',
+          kind: 'dictation',
+          subject: 'english',
+          title: 'Our story',
+          paperChunks: ['boat', 'boat'],
+        );
+      await _pumpApp(
+        tester,
+        session,
+        tasks: tasks,
+        sourcePicker: _DictationPhotoPicker(),
+      );
+      Future<void> tap(Finder finder) async {
+        await tester.ensureVisible(finder);
+        await tester.pumpAndSettle();
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> waitFor(Finder finder) async {
+        for (var i = 0; i < 60 && finder.evaluate().isEmpty; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await tester.pump(const Duration(milliseconds: 40));
+        }
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(finder, findsOneWidget);
+      }
+
+      await tap(find.text('English history'));
+      await tap(find.text('Add paper or reading results'));
+      await tap(find.text('English passage · Our story'));
+      await tester.tap(find.text('Scan answer sheet'));
+      await waitFor(find.text('Use crop'));
+      await tester.tap(find.text('Use crop'));
+      await waitFor(find.textContaining('Row not detected'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Crossed out'), findsOneWidget);
+      await tester.drag(
+        find.textContaining('Row not detected'),
+        const Offset(0, -520),
+      );
+      await tester.pumpAndSettle();
+      await tap(find.text('Review matches'));
+      final save = find.widgetWithText(FilledButton, 'Confirm and save');
+      expect(tester.widget<FilledButton>(save).onPressed, isNull);
+      expect(tasks.paper, isNull);
+      await tap(find.textContaining('I checked the matches'));
+      await tap(save);
+      expect(tasks.paper!.rows.first.status, 'unattempted');
+      expect(tasks.paper!.rows.last.response, 'bote');
+    },
+  );
+
+  testWidgets('Passage paper marking keeps the assigned order', (tester) async {
+    final session = _Session()..signedIn((isParent: true, childId: null));
+    session.repository.profiles.add(
+      const Child(id: 'child', alias: 'Sam', grade: 5),
+    );
+    final tasks = _EnglishTasks()
+      ..assignment = const AssignedTask(
+        id: 'paper',
+        taskId: 'script',
+        taskVersion: 1,
+        childId: 'child',
+        kind: 'dictation',
+        subject: 'english',
+        title: 'Our story',
+        paperChunks: ['A boat.'],
+      );
+    await _pumpApp(tester, session, tasks: tasks);
+    Future<void> tap(String label) async {
+      final finder = find.text(label);
+      await tester.ensureVisible(finder);
+      await tester.pumpAndSettle();
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    await tap('English history');
+    await tap('Add paper or reading results');
+    await tap('English passage · Our story');
+    expect(
+      tester.widget<TextField>(find.byType(TextField).first).readOnly,
+      isTrue,
+    );
+    await tester.enterText(find.byType(TextFormField).at(1), 'A bot.');
+    final mark = find.byKey(const ValueKey('school-mark'));
+    await tester.enterText(mark, '101');
+    await tester.pumpAndSettle();
+    expect(find.text('Enter a percentage from 0 to 100.'), findsOneWidget);
+    await tester.enterText(mark, '87.5');
+    await tap('Review matches');
+    expect(tasks.paper, isNull);
+    await tap('Confirm and save');
+    expect(tasks.paper!.assignmentId, 'paper');
+    expect(tasks.paper!.schoolPercent, 87.5);
+    expect(tasks.paper!.rows.single.target, 'A boat.');
+  });
+
+  testWidgets('Passage stage opens from Today in typed practice', (
+    tester,
+  ) async {
+    final previous = SharedPreferencesAsyncPlatform.instance;
+    SharedPreferencesAsyncPlatform.instance =
+        InMemorySharedPreferencesAsync.empty();
+    addTearDown(() => SharedPreferencesAsyncPlatform.instance = previous);
+    final session = _Session()..signedIn((isParent: false, childId: 'child'));
+    final tasks = _EnglishTasks()
+      ..passageSetup = const DictationSetup(
+        total: 2,
+        words: ['Mia painted', 'a boat.'],
+        passage: PassageScript(start: 'sentence', repetitions: 3, rate: 0.6),
+        stages: ['checkup', 'letters', 'phrase', 'sentence', 'passage'],
+      )
+      ..assignment = const AssignedTask(
+        id: 'english',
+        taskId: 'script',
+        taskVersion: 1,
+        childId: 'child',
+        kind: 'dictation',
+        subject: 'english',
+        title: 'Our story',
+        voices: ['uk', 'en'],
+      );
+    tasks.turn = tasks.turn.copyWith(
+      context: 'letters',
+      position: 2,
+      prompt: 'p__nted',
+      readings: 3,
+    );
+    await _pumpApp(tester, session, tasks: tasks, width: 320);
+    Future<void> tap(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.pumpAndSettle();
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.text('Our story'));
+    expect(tasks.setupRequests, [false]);
+    await tap(find.text('Selected · 2/2'));
+    expect(tasks.setupRequests, [false, true]);
+    expect(find.text('Mia painted'), findsOneWidget);
+    await tap(find.text('Selected · 2/2'));
+    await tap(find.widgetWithText(ChoiceChip, 'Practice'));
+    await tap(find.text('Type my answers'));
+    expect(find.text('Sentences'), findsOneWidget);
+    for (final (stage, help) in [
+      ('Quick check', 'up to 10 random words'),
+      ('Phrases', 'shorter readings separately'),
+      ('Sentences', 'each different sentence once'),
+      ('English passage', 'including repeats'),
+      ('Missing letters', 'missing letters or the whole word'),
+    ]) {
+      await tap(find.byType(DropdownButtonFormField<String>));
+      await tap(find.text(stage).last);
+      expect(find.textContaining(help), findsOneWidget);
+      expect(
+        find.text('Random order'),
+        stage == 'Quick check' ? findsNothing : findsOneWidget,
+      );
+    }
+    await tap(find.text('Random order'));
+    await tap(find.widgetWithText(FilledButton, 'Start practice'));
+    expect(tasks.calls.single.practiceStage, 'letters');
+    expect(tasks.calls.single.randomOrder, isTrue);
+    expect(tasks.calls.single.readings, 3);
+    expect(find.text('p__nted'), findsOneWidget);
+    final input = find.byType(TextField);
+    expect(
+      tester.widget<TextField>(input).textInputAction,
+      TextInputAction.done,
+    );
+    await tester.enterText(input, 'ai');
+    await tap(find.text('Previous question'));
+    expect(tasks.calls.last.reviewPosition, 1);
+    expect(find.text('bote'), findsOneWidget);
+    await tap(find.text('Back to practice'));
+    expect(tester.widget<TextField>(input).controller!.text, 'ai');
+    await tester.showKeyboard(input);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(tasks.calls.last.action, 'submit');
+    expect(tasks.calls.last.response, 'ai');
+    expect(find.text('Correct'), findsOneWidget);
+    expect(find.text('Your answer'), findsOneWidget);
+    expect(find.text('ai'), findsOneWidget);
+    expect(find.text('Correct answer'), findsOneWidget);
+    expect(find.text('painted', findRichText: true), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    await tap(find.widgetWithText(TextButton, 'Settings'));
+    await tap(find.text('US English'));
+    await tap(find.byTooltip('Increase Plays per word'));
+    await tap(find.text('Save'));
+    await tap(find.text('Pause'));
+    if (find.text('Type my answers').evaluate().isEmpty) {
+      await tap(find.text('Our story'));
+    }
+    expect(find.text('Missing letters'), findsOneWidget);
+    expect(
+      tester
+          .widget<SwitchListTile>(
+            find.widgetWithText(SwitchListTile, 'Random order'),
+          )
+          .value,
+      isTrue,
+    );
+    expect(find.text('4'), findsOneWidget);
+    expect(find.textContaining('US English'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Unknown accepts only a nonblank correction by button or Enter', (
+    tester,
+  ) async {
+    final session = _Session()..signedIn((isParent: false, childId: 'child'));
+    final tasks = _EnglishTasks();
+    final scope = await _pumpApp(tester, session, tasks: tasks);
+    scope.read(appRouterProvider).push('/today/practice?english=a');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('I don’t know'));
+    await tester.pumpAndSettle();
+    expect(tasks.calls.last.action, 'unknown');
+    expect(find.text('Correct answer'), findsOneWidget);
+    final retry = find.widgetWithText(OutlinedButton, 'Try once more');
+    expect(tester.widget<OutlinedButton>(retry).onPressed, isNull);
+    final input = find.byType(TextField);
+    await tester.enterText(input, '  ');
+    await tester.pump();
+    expect(tester.widget<OutlinedButton>(retry).onPressed, isNull);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(tasks.calls, hasLength(2));
+    await tester.enterText(input, 'game');
+    await tester.pump();
+    expect(tester.widget<OutlinedButton>(retry).onPressed, isNotNull);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(tasks.calls.last.action, 'revise');
+    expect(tasks.calls.last.response, 'game');
+    expect(find.text('Correct'), findsOneWidget);
+    expect(find.text('Correction'), findsOneWidget);
+  });
+
   testWidgets('Typed practice keeps selections, voice and playback controls', (
     tester,
   ) async {
@@ -1506,13 +1882,19 @@ void main() {
     await tester.tap(find.text('Try again'));
     await tester.pumpAndSettle();
     expect(tasks.calls.last, tasks.calls[1]);
-    expect(find.textContaining('First answer'), findsOneWidget);
+    expect(find.text('Not quite'), findsOneWidget);
+    expect(find.text('Your answer'), findsOneWidget);
+    expect(find.text('gam'), findsOneWidget);
+    expect(find.text('Correct answer'), findsOneWidget);
+    expect(find.text('game', findRichText: true), findsOneWidget);
     await tester.enterText(field, 'game');
+    await tester.pump();
     final revise = find.widgetWithText(OutlinedButton, 'Try once more');
     await tester.ensureVisible(revise);
     await tester.tap(revise);
     await tester.pumpAndSettle();
     expect(tasks.calls.last.action, 'revise');
+    expect(find.textContaining('First answer · gam'), findsOneWidget);
     tester.view.resetViewInsets();
     for (final (width, dark, zh) in [
       (320.0, false, true),
@@ -1526,6 +1908,57 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     }
+  });
+  testWidgets('M2 cloze restores both fields and separates gap feedback', (
+    tester,
+  ) async {
+    final session = _Session()..signedIn((isParent: false, childId: 'child'));
+    final tasks = _EnglishTasks();
+    tasks.turn = tasks.turn.copyWith(
+      context: 'cloze',
+      prompt: 'Mia ___ a ___.',
+      audio: false,
+      gaps: 2,
+      draft: 'painted a\nbo',
+      readings: 2,
+    );
+    final scope = await _pumpApp(tester, session, tasks: tasks, width: 320);
+    scope.read(appRouterProvider).push('/today/practice?english=a');
+    await tester.pumpAndSettle();
+    expect(find.text('painted a'), findsOneWidget);
+    expect(find.text('bo'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).last, 'boat');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(tasks.calls.last.response, 'painted a\nboat');
+    expect(find.text('Missing word 1 · Not quite'), findsOneWidget);
+    expect(find.text('Missing word 2 · Correct'), findsOneWidget);
+    expect(find.text('Correct answer · painted'), findsOneWidget);
+    for (final width in [320.0, 768.0, 1440.0]) {
+      tester.view.physicalSize = Size(width, 844);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+  });
+  testWidgets('M2 history filters spelling and sentence records by word', (
+    tester,
+  ) async {
+    final session = _Session()..signedIn((isParent: true, childId: null));
+    session.repository.profiles.add(
+      const Child(id: 'child', alias: 'Sam', grade: 5),
+    );
+    await _pumpApp(tester, session, tasks: _EnglishTasks(), width: 320);
+    for (final label in ['English history', 'A game.', 'game · Correct']) {
+      final item = find.text(label);
+      await tester.ensureVisible(item);
+      await tester.pumpAndSettle();
+      await tester.tap(item);
+      await tester.pumpAndSettle();
+    }
+    expect(find.widgetWithText(InputChip, 'game'), findsOneWidget);
+    expect(find.text('lamp'), findsNothing);
+    expect(find.textContaining('First answer · gam'), findsOneWidget);
+    expect(find.textContaining('First answer · A game.'), findsOneWidget);
   });
   testWidgets('M1 writing keeps feedback hidden through COPS and pauses', (
     tester,
@@ -3190,6 +3623,118 @@ void main() {
     },
   );
 
+  testWidgets(
+    'Passage editor preserves paragraphs, repeated chunks and settings',
+    (tester) async {
+      final session = _Session()..signedIn((isParent: true, childId: null));
+      final tasks = _Tasks();
+      final scope = await _pumpApp(tester, session, tasks: tasks, width: 320);
+      scope.read(appRouterProvider).go(WorkspaceScreen.exercise.path);
+      await tester.pumpAndSettle();
+      Future<void> tap(Finder finder) async {
+        await tester.ensureVisible(finder);
+        await tester.pumpAndSettle();
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
+
+      await tap(find.widgetWithText(ChoiceChip, 'Dictation'));
+      await tap(find.widgetWithText(ChoiceChip, 'English passage'));
+      const source =
+          "Mia painted a boat. Mia painted a boat.\n\nShe didn't stop.";
+      await tester.enterText(
+        find.byKey(const ValueKey('dictation-prompt')),
+        source,
+      );
+      await tester.pumpAndSettle();
+      await tap(find.text('Review passage'));
+      await tap(find.byKey(const ValueKey('checkup')));
+      expect(find.text('Phrases'), findsNothing);
+      await tap(find.text('Sentences').last);
+      await tap(find.text('Short phrases'));
+      await tap(find.byKey(const ValueKey('sentence')));
+      await tap(find.text('Phrases').last);
+      await tap(find.widgetWithText(OutlinedButton, 'Sentences'));
+      expect(find.byKey(const ValueKey('sentence')), findsOneWidget);
+      await tap(find.byKey(const ValueKey('sentence')));
+      expect(find.text('Phrases'), findsNothing);
+      await tap(find.text('Sentences').last);
+      await tap(find.text('Short phrases'));
+      final preview = find.textContaining('Preview exercise ·');
+      await tap(preview);
+      expect(find.text('1. Mia painted'), findsOneWidget);
+      expect(find.byType(PracticeAudio), findsWidgets);
+      final audio = tester.widget<PracticeAudio>(
+        find.byType(PracticeAudio).first,
+      );
+      await audio.load(PracticeVoice.uk);
+      await audio.load(PracticeVoice.uk);
+      await audio.load(PracticeVoice.en);
+      expect(tasks.previews, [
+        const PassagePreview(
+          word: 'Mia painted',
+          voice: 'uk',
+          punctuation: true,
+        ),
+        const PassagePreview(
+          word: 'Mia painted',
+          voice: 'en',
+          punctuation: true,
+        ),
+      ]);
+      expect(tasks.current, isNull);
+      await tap(find.text('Blank answer sheet'));
+      expect(find.text('1. Mia painted'), findsNothing);
+      expect(find.text('1.'), findsOneWidget);
+      await tap(preview);
+      await tap(find.textContaining('Select words or phrases ·'));
+      await tap(find.widgetWithText(FilterChip, 'Articles · a'));
+      expect(
+        tester
+            .widget<FilterChip>(find.widgetWithText(FilterChip, 'a'))
+            .selected,
+        isTrue,
+      );
+      await tap(find.widgetWithText(FilterChip, 'Articles · a'));
+      await tap(find.widgetWithText(FilterChip, 'Contractions'));
+      expect(
+        tester
+            .widget<FilterChip>(find.widgetWithText(FilterChip, "didn't"))
+            .selected,
+        isFalse,
+      );
+      await tap(find.widgetWithText(FilterChip, "didn't"));
+      await tap(find.text('Read punctuation'));
+      for (final width in [320.0, 768.0, 1440.0]) {
+        tester.view.physicalSize = Size(width, 944);
+        for (final chinese in [true, false]) {
+          scope.read(displayPreferencesProvider.notifier)
+            ..setChinese(chinese)
+            ..setDark(chinese);
+          await tester.pumpAndSettle();
+          expect(
+            find.text(chinese ? '朗讀分段' : 'Reading chunks'),
+            findsOneWidget,
+          );
+          expect(tester.takeException(), isNull);
+        }
+      }
+      await tap(find.byTooltip('Save'));
+      final draft = tasks.current!;
+      expect(draft.script!.text, source);
+      expect(draft.script!.start, 'sentence');
+      expect(draft.script!.targets, ["painted", "boat", "didn't", "stop"]);
+      expect(draft.script!.punctuation, isFalse);
+      expect(draft.words.take(4), [
+        'Mia painted',
+        'a boat.',
+        'Mia painted',
+        'a boat.',
+      ]);
+      expect(HouseholdTask.fromJson(draft.toJson()).script, draft.script);
+    },
+  );
+
   testWidgets('English dictation counts characters and keeps the full sentence', (
     tester,
   ) async {
@@ -4292,6 +4837,86 @@ void main() {
   });
 
   testWidgets(
+    'parent can resend verification after password sign-in without retyping',
+    (tester) async {
+      final session = _Session();
+      final scope = await _pumpApp(tester, session, width: 320);
+      final password = find.byType(TextField).last;
+      final resend = find.widgetWithText(
+        TextButton,
+        'Resend verification email',
+      );
+      expect(resend, findsNothing);
+      await tester.enterText(
+        find.byType(TextField).first,
+        ' parent@example.test ',
+      );
+      await tester.enterText(password, 'wrong');
+      await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
+      await tester.pumpAndSettle();
+      expect(resend, findsNothing);
+      await tester.enterText(password, 'synthetic-password');
+      await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Verify your email'), findsOneWidget);
+      expect(tester.widget<TextField>(password).controller!.text, isEmpty);
+      expect(session.repository.resendCount, 0);
+      await tester.ensureVisible(resend);
+      await tester.tap(resend);
+      await tester.pump();
+      expect(tester.widget<TextButton>(resend).onPressed, isNull);
+      expect(tester.widget<TextField>(password).controller!.text, isEmpty);
+      session.repository.verification.complete(true);
+      await tester.pumpAndSettle();
+      expect(session.repository.resendCount, 1);
+      expect(find.textContaining('inbox and spam folder'), findsOneWidget);
+      expect(session.actor, isNull);
+      for (final width in [320.0, 768.0, 1440.0]) {
+        tester.view.physicalSize = Size(width, 944);
+        scope.read(displayPreferencesProvider.notifier).setChinese(true);
+        await tester.pumpAndSettle();
+        expect(find.text('重發驗證電郵'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
+      scope.read(displayPreferencesProvider.notifier).setChinese(false);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Child'));
+      await tester.pumpAndSettle();
+      expect(resend, findsNothing);
+      expect(session.repository.discarded, isTrue);
+    },
+  );
+  testWidgets(
+    'Google verification uses the chosen account and clears after verification',
+    (tester) async {
+      final session = _Session();
+      await _pumpApp(tester, session);
+      final resend = find.text('Resend verification email');
+      await tester.tap(find.text('Continue with Google'));
+      await tester.pump();
+      session.repository.popup.completeError(
+        VerificationRequired(
+          'EMAIL_VERIFICATION_REQUIRED',
+          session.repository.pendingVerification,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('parent@example.test'), findsOneWidget);
+      expect(
+        tester.widget<TextField>(find.byType(TextField).first).controller!.text,
+        isEmpty,
+      );
+      await tester.tap(resend);
+      session.repository.verification.complete(false);
+      await tester.pumpAndSettle();
+      expect(session.repository.resendCount, 1);
+      expect(resend, findsNothing);
+      expect(find.textContaining('already verified'), findsOneWidget);
+      expect(session.repository.discarded, isTrue);
+      expect(session.actor, isNull);
+    },
+  );
+  testWidgets(
     'duplicate registration returns to Google sign-in and clears the password',
     (tester) async {
       final session = _Session();
@@ -4333,6 +4958,14 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Create an account'));
       await tester.pumpAndSettle();
       expect(session.repository.registeredEmail, 'parent@example.test');
+      expect(find.text('Resend verification email'), findsOneWidget);
+      await tester.enterText(
+        find.byType(TextField).first,
+        'different@example.test',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Resend verification email'), findsNothing);
+      expect(session.repository.discarded, isTrue);
       expect(find.text('Welcome back'), findsOneWidget);
       expect(
         tester.widget<TextField>(find.byType(TextField).last).controller!.text,

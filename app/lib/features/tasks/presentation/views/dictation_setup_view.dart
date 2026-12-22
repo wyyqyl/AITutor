@@ -13,6 +13,33 @@ import '../view_models/dictation_setup_view_model.dart';
 import '../view_models/task_view_models.dart';
 import 'dictation_review_sheet.dart';
 
+String passageLabel(BuildContext context, String stage) {
+  final c = context.copy;
+  return switch (stage) {
+    'checkup' => c.enCheckup,
+    'choice' => c.enPickSpelling,
+    'letters' => c.enLetters,
+    'word' => c.enWord,
+    'phrase' => c.enPhrase,
+    'cloze' => c.enClueLabel,
+    'sentence' => c.enSentences,
+    'break' => c.enRest,
+    _ => c.enPassage,
+  };
+}
+
+String? passageHelp(BuildContext context, String stage) {
+  final c = context.copy;
+  return switch (stage) {
+    'checkup' => c.enCheckupHelp,
+    'letters' => c.enLettersHelp,
+    'phrase' => c.enPhraseHelp,
+    'sentence' => c.enSentenceHelp,
+    'passage' => c.enPassageHelp,
+    _ => null,
+  };
+}
+
 class DictationSetupView extends HookConsumerWidget {
   const DictationSetupView({
     super.key,
@@ -30,7 +57,6 @@ class DictationSetupView extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.copy;
-    final keyboard = useState(false);
     final expanded = useState(false);
     final provider = dictationSetupViewModelProvider(session, task);
     return ref
@@ -43,19 +69,26 @@ class DictationSetupView extends HookConsumerWidget {
           ),
           data: (state) {
             final mode = state.preferences.mode;
-            final options =
-                state.preferences.modes[mode] ?? const DictationModeOptions();
+            final options = state.preferences.options;
             final voice = state.preferences.voice;
             final rate = state.preferences.rate;
             final setup = ref.read(provider.notifier);
             final learn = mode == 'learn';
             final count = state.list.total;
             final examActive = state.list.examActive;
+            final showingWords = expanded.value && state.list.words.isNotEmpty;
             final canType =
                 mode == 'practice' && !examActive && task.subject == 'english';
-            final typing = canType && keyboard.value;
+            final typing = canType && options.typing;
             final selected = selectedWords(state);
             final all = selected.length == count;
+            final currentStage = state.list.passage == null
+                ? null
+                : !all
+                ? 'passage'
+                : state.list.stages.contains(options.practiceStage)
+                ? options.practiceStage
+                : state.list.passage!.start;
             final summary = Text(
               c.dictationWordsSelected(selected.length, count),
               style: context.type.titleSmall,
@@ -110,13 +143,17 @@ class DictationSetupView extends HookConsumerWidget {
                             Tooltip(
                               message: c.dictationWords,
                               child: Semantics(
-                                expanded: expanded.value,
+                                expanded: showingWords,
                                 child: TextButton.icon(
                                   style: compact,
-                                  onPressed: () =>
-                                      expanded.value = !expanded.value,
+                                  onPressed: busy
+                                      ? null
+                                      : () {
+                                          expanded.value = !showingWords;
+                                          if (!showingWords) setup.loadWords();
+                                        },
                                   icon: Icon(
-                                    expanded.value
+                                    showingWords
                                         ? Icons.expand_less
                                         : Icons.expand_more,
                                   ),
@@ -137,8 +174,8 @@ class DictationSetupView extends HookConsumerWidget {
                             ),
                           ],
                         ),
-                        if (state.list.words.isNotEmpty) ...[
-                          if (expanded.value) words,
+                        if (count > 0) ...[
+                          if (showingWords) words,
                           Align(
                             alignment: AlignmentDirectional.centerStart,
                             child: TextButton.icon(
@@ -282,10 +319,54 @@ class DictationSetupView extends HookConsumerWidget {
                         SwitchListTile(
                           contentPadding: EdgeInsets.zero,
                           title: Text(c.enType, style: context.type.titleSmall),
-                          value: keyboard.value,
+                          value: options.typing,
                           onChanged: busy
                               ? null
-                              : (value) => keyboard.value = value,
+                              : (value) => setup.setOptions(
+                                  options.copyWith(typing: value),
+                                ),
+                        ),
+                      if (typing && currentStage != null)
+                        if (all)
+                          DropdownButtonFormField<String>(
+                            key: ValueKey(currentStage),
+                            isExpanded: true,
+                            initialValue: currentStage,
+                            decoration: InputDecoration(
+                              labelText: c.enStartStage,
+                              helperText: passageHelp(context, currentStage),
+                              helperMaxLines: 12,
+                            ),
+                            items: [
+                              for (final value in state.list.stages)
+                                DropdownMenuItem(
+                                  value: value,
+                                  child: Text(passageLabel(context, value)),
+                                ),
+                            ],
+                            onChanged: busy
+                                ? null
+                                : (value) => setup.setOptions(
+                                    options.copyWith(practiceStage: value),
+                                  ),
+                          )
+                        else
+                          Text(c.enSubset),
+                      if (!learn &&
+                          !examActive &&
+                          !(typing && currentStage == 'checkup'))
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(
+                            c.dictationRandomOrder,
+                            style: context.type.titleSmall,
+                          ),
+                          value: options.randomOrder,
+                          onChanged: busy
+                              ? null
+                              : (value) => setup.setOptions(
+                                  options.copyWith(randomOrder: value),
+                                ),
                         ),
                       DictationOptionsView(
                         mode: typing ? 'typing' : mode,
@@ -307,16 +388,24 @@ class DictationSetupView extends HookConsumerWidget {
                                 extra: (
                                   open: EnglishAction(
                                     action: 'open',
+                                    randomOrder: options.randomOrder,
+                                    practiceStage: currentStage,
+                                    readings: currentStage == null
+                                        ? null
+                                        : options.repetitions,
                                     positions: selected,
                                   ),
-                                  options: options.copyWith(voice: voice),
-                                  rate: rate,
-                                  voices: task.voices,
+                                  preferences: state.preferences,
+                                  task: task,
                                 ),
                               )
                             : () => run.start(
                                 StartDictation(
                                   mode: mode,
+                                  randomOrder:
+                                      !learn &&
+                                      !examActive &&
+                                      options.randomOrder,
                                   voice: voice,
                                   repetitions: options.repetitions.clamp(1, 5),
                                   secondsPerCharacter: options
@@ -326,9 +415,7 @@ class DictationSetupView extends HookConsumerWidget {
                                       ? null
                                       : selected,
                                 ),
-                                autoplay: options.autoplay,
-                                automaticNext: options.automaticNext,
-                                rate: rate,
+                                preferences: state.preferences,
                                 learnWords: learn && state.list.words.isNotEmpty
                                     ? [
                                         for (final index in selected)

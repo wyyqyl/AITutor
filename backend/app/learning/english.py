@@ -114,10 +114,175 @@ def custom_item(question):
     )
 
 
-def plan(spec):
+def passage_tokens(spec, sentences):
+    """Within a published version, a token's source start is its stable ID."""
+    text = spec.script.text
+    end = sentence = paragraph = 0
+    sentence_start = text.index(sentences[0])
+    sentence_end = sentence_start + len(sentences[0])
+    for chunk, value in enumerate(spec.words):
+        start = text.index(value, end)
+        if start >= sentence_end:
+            sentence += 1
+            sentence_start = start
+            sentence_end = start + len(sentences[sentence])
+        if chunk and re.search(
+            r"\n\s*\n", text[end:start].replace("\r\n", "\n").replace("\r", "\n")
+        ):
+            paragraph += 1
+        end = start + len(value)
+        for match in SPELLING_WORD.finditer(value.replace("’", "'")):
+            yield dict(
+                word=match[0],
+                start=start + match.start(),
+                end=start + match.end(),
+                paragraph=paragraph,
+                sentence=sentence,
+                chunk=chunk,
+                sentence_start=sentence_start,
+                chunk_start=start,
+            )
+
+
+def cloze_plan(spec, sentences, tokens, legacy):
+    first = {}
+    for token in tokens:
+        first.setdefault(token["word"], token)
+    groups = {}
+    for word in spec.script.targets:
+        token = first[word]
+        groups.setdefault(word if legacy else token["sentence"], []).append(token)
+    items = []
+    for group in groups.values():
+        group.sort(key=lambda t: t["start"])
+        for i in range(0, len(group), 2):
+            gaps = group[i : i + 2]
+            sentence = gaps[0]["sentence"]
+            prompt = sentences[sentence]
+            start = gaps[0]["sentence_start"]
+            for token in reversed(gaps):
+                prompt = prompt[: token["start"] - start] + "___" + prompt[token["end"] - start :]
+            item = spelling("\n".join(t["word"] for t in gaps), manual=bool(spec.english_pack))
+            item.update(context="cloze", prompt=prompt, cued=True, tokens=gaps)
+            if not legacy:
+                item["gaps"] = len(gaps)
+            items.append(item)
+    return items
+
+
+def passage_plan(spec, stage, checkup_order, legacy=False):
+    script = spec.script
+    clips = list(spec.spoken_words().values())
+    manual = bool(spec.english_pack)
+    sentences = spec.sentence_chunks()
+    tokens = list(passage_tokens(spec, sentences))
+    if stage == "cloze":
+        return cloze_plan(spec, sentences, tokens, legacy)
+    if stage == "passage":
+        targets = spec.words
+    elif stage == "sentence":
+        targets = list(dict.fromkeys(sentences))
+    elif stage == "phrase":
+        targets = list(dict.fromkeys(spec.words))
+    elif stage == "checkup":
+        targets = [script.targets[i] for i in checkup_order]
+    else:
+        targets = script.targets
+    items = []
+    for index, target in enumerate(targets):
+        item = spelling(target, manual=manual)
+        item.update(context=stage)
+        if stage == "sentence":
+            number = sentences.index(target)
+            item["tokens"] = [t for t in tokens if t["sentence"] == number]
+        elif stage in ("phrase", "passage"):
+            number = index if stage == "passage" else spec.words.index(target)
+            item["tokens"] = [t for t in tokens if t["chunk"] == number]
+        else:
+            item["tokens"] = [next(t for t in tokens if t["word"] == target)]
+        if stage == "letters":
+            gap = re.search("[aeiou]{1,2}", target, re.I)
+            a, b = gap.span() if gap else (0, 1)
+            item["prompt"] = target[:a] + "_" * (b - a) + target[b:]
+            item["spans"] = list(range(a, b))
+        elif stage == "choice":
+            i = len(target) // 2
+            distractor = target[:i] + target[i] + target[i:]
+            if len(target) > 3:
+                distractor = target[:i] + target[i + 1 :]
+            item["choices"] = sorted([target, distractor])
+        if not manual:
+            item["clip"] = index if stage == "passage" else clips.index(target)
+        items.append(item)
+    return items
+
+
+def plan(spec, stage=None, *, checkup_order=None, legacy=False):
+    if spec.script:
+        return passage_plan(spec, stage or "passage", checkup_order, legacy)
     if spec.words:
         return [spelling(word, manual=bool(spec.english_pack)) for word in spec.words]
     return [custom_item(question) for question in spec.sentences]
+
+
+def token_results(item, grade):
+    for i, token in enumerate(item.get("tokens", [])):
+        status = grade["status"]
+        if status == "miss":
+            if "gaps" in grade:
+                status = grade["gaps"][i]["status"]
+            elif item["context"] in ("sentence", "passage", "phrase"):
+                start = (
+                    token["offset"]
+                    if "offset" in token
+                    else token["start"]
+                    - token["sentence_start" if item["context"] == "sentence" else "chunk_start"]
+                )
+                if not any(
+                    e["start"] < start + len(token["word"]) and start < e["end"]
+                    for e in grade.get("edits", [])
+                ):
+                    status = "correct"
+        yield dict(**token, status=status)
+
+
+def comparisons(spec, token, used):
+    """Prefer fresh reviewed recordings. A printed frame can reuse the word clip."""
+    word = token["word"]
+    clips = list(spec.spoken_words().values())
+    result = []
+    for context, frames in (
+        ("phrase", ["the word ___", "the spelling of ___"]),
+        ("sentence", ["Can you spell ___?", "I can write ___."]),
+    ):
+        candidates = [
+            item
+            for item in passage_plan(spec, context, None)
+            if item["target"].casefold() not in used
+            and (
+                2 <= len(item["tokens"]) <= 4 and item["target"] not in spec.sentence_chunks()
+                if context == "phrase"
+                else len(item["tokens"]) >= 3
+            )
+            and any(t["word"] == word for t in item["tokens"])
+        ]
+        if candidates:
+            item = min(candidates, key=lambda item: len(item["tokens"]))
+        else:
+            frame = next((f for f in frames if f.replace("___", word).casefold() not in used), None)
+            if frame is None or word not in clips:
+                return []
+            item = spelling(frame.replace("___", word))
+            item.update(
+                context=context,
+                prompt=frame,
+                clip=clips.index(word),
+                tokens=[dict(token, offset=frame.index("___"))],
+            )
+        item.update(cued=True, comparison=True)
+        result.append(item)
+        used.add(item["target"].casefold())
+    return result
 
 
 def probe(item):
@@ -154,12 +319,97 @@ def edits(expected, actual):
     ]
 
 
+def passage_mark(target, given):
+    """Align whole words before comparing letters inside a replacement."""
+    token = re.compile(r"[^\W_]+(?:['-][^\W_]+)*")
+    source = list(token.finditer(target))
+    expected = [m[0].casefold() for m in source]
+    actual = [word.casefold() for word in token.findall(given)]
+    differences = []
+    uncertain = False
+
+    def add(kind, i, j, value):
+        start = source[i].start() if i < len(source) else len(target)
+        end = source[j - 1].end() if j > i else start
+        differences.append(
+            dict(kind=kind, start=start, end=end, actual=value, expected=target[start:end])
+        )
+
+    changes = [
+        op
+        for op in SequenceMatcher(None, expected, actual, autojunk=False).get_opcodes()
+        if op[0] != "equal"
+    ]
+    if (
+        len(changes) == 2
+        and {op[0] for op in changes} == {"insert", "delete"}
+        and sorted(expected) == sorted(actual)
+    ):
+        i, j = changes[0][1], changes[1][2]
+        add("transposed", i, j, " ".join(actual[i:j]))
+    else:
+        for op, a, b, c, d in changes:
+            if op == "replace":
+                uncertain |= b - a != d - c or b - a > 1
+                while a < b and c < d:
+                    add("substituted", a, a + 1, actual[c])
+                    differences[-1]["letters"] = edits(expected[a], actual[c])
+                    a += 1
+                    c += 1
+            for i in range(a, b):
+                add("omitted", i, i + 1, "")
+            for i in range(c, d):
+                repeated = (i > 0 and actual[i - 1] == actual[i]) or (
+                    i + 1 < len(actual) and actual[i + 1] == actual[i]
+                )
+                add("duplicated" if repeated else "inserted", b, b, actual[i])
+
+    capitals = None
+    punctuation = re.findall(r"[^\w\s]", target) == re.findall(r"[^\w\s]", given)
+    if expected == actual:
+        capitals = token.findall(target) == token.findall(given)
+        punctuation = " ".join(target.split()).casefold() == " ".join(given.split()).casefold()
+    return dict(
+        status="pending"
+        if uncertain
+        else "correct"
+        if not differences and capitals and punctuation
+        else "miss",
+        edits=differences,
+        capitals=capitals,
+        punctuation=punctuation,
+        occurrences=len(expected),
+        distinct=len(set(expected)),
+    )
+
+
 def mark(item, raw):
+    if item.get("gaps"):
+        answers = raw.split("\n") if raw is not None else []
+        results = [
+            mark(spelling(t["word"]), answers[i] if i < len(answers) else None)
+            for i, t in enumerate(item["tokens"])
+        ]
+        return dict(
+            status="unknown"
+            if raw is None
+            else "correct"
+            if all(g["status"] == "correct" for g in results)
+            else "miss",
+            gaps=results,
+        )
     if raw is None:
         return dict(status="unknown")
     target = clean(item["target"])
     given = clean(raw)
+    if item["context"] in ("phrase", "sentence", "passage"):
+        return passage_mark(target, given)
     if item["modality"] == "spelling":
+        if item["context"] == "letters":
+            prompt = item["prompt"]
+            width = prompt.count("_")
+            if len(given) <= width and len(given) < len(target):
+                given = prompt.replace("_" * width, given)
         expected = target.casefold()
         actual = given.casefold()
         changes = edits(expected, actual)

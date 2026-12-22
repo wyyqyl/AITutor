@@ -201,15 +201,13 @@ class _Preferences implements DictationPreferencesRepository {
   }
 
   @override
-  Future<DictationPreferences> read(String child, String subject) async =>
-      saved;
+  Future<DictationPreferences> read(
+    AssignedTask task, {
+    required bool useLegacy,
+  }) async => saved;
 
   @override
-  Future<void> write(
-    String child,
-    String subject,
-    DictationPreferences value,
-  ) async {
+  Future<void> write(AssignedTask task, DictationPreferences value) async {
     saved = value;
   }
 
@@ -467,6 +465,54 @@ void main() {
   );
 
   test(
+    'All dictation options round-trip per child, assignment and version',
+    () async {
+      final original = SharedPreferencesAsyncPlatform.instance;
+      SharedPreferencesAsyncPlatform.instance =
+          InMemorySharedPreferencesAsync.empty();
+      addTearDown(() => SharedPreferencesAsyncPlatform.instance = original);
+      final preferences = LocalDictationPreferences(SharedPreferencesAsync.new);
+      await preferences.preferences.setString(
+        'dictation.v1.${reviewTask.childId}.${reviewTask.subject}',
+        '{"mode":"exam"}',
+      );
+      expect(
+        (await preferences.read(reviewTask, useLegacy: true))?.mode,
+        'exam',
+      );
+      expect(await preferences.read(reviewTask, useLegacy: false), isNull);
+      const settings = DictationPreferences(
+        mode: 'practice',
+        voice: 'en',
+        rate: 0.6,
+        modes: {
+          'learn': DictationModeOptions(autoplay: false),
+          'practice': DictationModeOptions(
+            typing: true,
+            practiceStage: 'sentence',
+            randomOrder: true,
+            autoplay: false,
+            automaticNext: true,
+            repetitions: 4,
+            secondsPerCharacter: 7,
+          ),
+          'exam': DictationModeOptions(repetitions: 3),
+        },
+      );
+      await preferences.write(reviewTask, settings);
+      final reopened = LocalDictationPreferences(SharedPreferencesAsync.new);
+      expect(await reopened.read(reviewTask, useLegacy: true), settings);
+      for (final other in [
+        reviewTask.copyWith(childId: 'sibling'),
+        reviewTask.copyWith(id: 'other'),
+        reviewTask.copyWith(taskVersion: 2),
+      ]) {
+        expect(await reopened.read(other, useLegacy: false), isNull);
+      }
+    },
+  );
+
+  test(
     'review offsets persist separately per child, assignment and version',
     () async {
       final original = SharedPreferencesAsyncPlatform.instance;
@@ -699,20 +745,29 @@ void main() {
     tester.view.physicalSize = const Size(320, 840);
     await tester.pumpAndSettle();
     final advance = find.text('Go to the next word automatically');
+    final advanceSwitch = find.descendant(
+      of: find.widgetWithText(
+        SwitchListTile,
+        'Go to the next word automatically',
+      ),
+      matching: find.byType(Switch),
+    );
+    final random = find.widgetWithText(SwitchListTile, 'Random order');
     expect(find.text('Plays per word'), findsNothing);
     expect(
       tester.getCenter(advance).dy,
-      closeTo(tester.getCenter(find.byType(Switch)).dy, 1),
+      closeTo(tester.getCenter(advanceSwitch).dy, 1),
     );
     expect(tester.widget<FilterChip>(word).selected, isFalse);
     expect(tester.widget<Slider>(find.byType(Slider)).value, 2);
     expect(tester.widget<ChoiceChip>(cantonese).selected, isTrue);
-    await tap(find.byType(Switch));
+    await tap(advanceSwitch);
     expect(find.text('Plays per word'), findsOneWidget);
     expect(find.text('Writing time per character'), findsOneWidget);
     await tap(examMode);
     expect(tester.widget<ChoiceChip>(examMode).selected, isTrue);
     expect(startExam, findsOneWidget);
+    await tap(random);
     expect(tester.widget<FilterChip>(word).selected, isFalse);
     expect(paper, findsNothing);
     await tap(find.byTooltip('Increase Plays per word'));
@@ -729,12 +784,16 @@ void main() {
     await tap(find.text('Round settings'));
     expect(tester.widget<Slider>(find.byType(Slider)).value, 2);
     await tap(practiceMode);
-    expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+    expect(tester.widget<Switch>(advanceSwitch).value, isTrue);
+    expect(tester.widget<SwitchListTile>(random).value, isFalse);
     await tap(learnMode);
+    expect(random, findsNothing);
     expect(tester.widget<FilterChip>(word).selected, isFalse);
     expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
     await tap(examMode);
+    expect(tester.widget<SwitchListTile>(random).value, isTrue);
     await tap(startExam);
+    expect(tasks.started?.randomOrder, isTrue);
     expect(tasks.started?.positions, [1]);
     expect(tasks.started?.mode, 'exam');
     expect(tasks.started?.voice, 'yue');
